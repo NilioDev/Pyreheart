@@ -8,6 +8,7 @@ import tcod.console
 
 from pyreheart import config
 from pyreheart.render.tileset import font_codepoints
+from pyreheart.ui.panels import new_console  # noqa: F401  (kept for older imports)
 
 # Colours are (red, green, blue), each from 0 to 255.
 BACKGROUND = (10, 10, 16)
@@ -26,15 +27,6 @@ SAMPLE_GLYPHS = [
     ("≈", (70, 130, 220), "water"),
     ("@", (255, 255, 255), "you"),
 ]
-
-
-def new_console() -> tcod.console.Console:
-    """Create an empty console of the game's fixed grid size.
-
-    ``order="F"`` lets us address cells as [x, y] (column first), which reads
-    more naturally than [y, x].
-    """
-    return tcod.console.Console(config.GRID_WIDTH, config.GRID_HEIGHT, order="F")
 
 
 def draw_test_screen(console: tcod.console.Console) -> None:

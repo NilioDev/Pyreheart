@@ -2,8 +2,8 @@
 
 import numpy as np
 
-from pyreheart.worldgen.biomes import generate_biomes
-from pyreheart.worldgen.climate import generate_rainfall, generate_temperature
+from pyreheart.worldgen.biomes import generate_biomes, sea_is_frozen
+from pyreheart.worldgen.climate import generate_rainfall, generate_temperature, sea_temperature
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed, hash01
@@ -46,7 +46,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
 
     # Layer 2: climate, which follows from the height and the latitude.
     latitude = latitude_grid(width, height, pole)
-    climate_seed = derive_seed(seed, "climate")
+    climate_seed = _climate_seed(seed)
     temperature = generate_temperature(climate_seed, elevation, latitude)
     rainfall = generate_rainfall(climate_seed, elevation, latitude)
 
@@ -55,7 +55,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
 
     # Layer 4: biomes, the kind of landscape that all of the above adds up to.
     biome = generate_biomes(
-        derive_seed(seed, "biomes"), elevation, temperature, rainfall, water.flow, water.lake
+        _biome_seed(seed), elevation, temperature, rainfall, water.flow, water.lake
     )
     return World(
         seed=seed,
@@ -76,6 +76,32 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
 def world_problems(world: World) -> list[str]:
     """Return what is wrong with a world. An empty list means it is fine."""
     return elevation_problems(world.elevation, world.pole)
+
+
+def _climate_seed(seed: int) -> int:
+    """The seed of layer 2, worked out from the seed of the world."""
+    return derive_seed(seed, "climate")
+
+
+def _biome_seed(seed: int) -> int:
+    """The seed of layer 4, worked out from the seed of the world."""
+    return derive_seed(seed, "biomes")
+
+
+def sea_ice_beyond(world: World, xs, ys) -> np.ndarray:
+    """Return where the open sea is covered in pack ice, also beyond the map.
+
+    The world map is a window on a bigger sea. ``xs`` and ``ys`` are region
+    coordinates as whole numbers; they may lie outside the world. The answer
+    follows the same rules as the pack ice on the map, with the same seeds,
+    so the ice runs on past the edge of the map without a seam.
+    """
+    xs = np.asarray(xs, dtype=np.float64) + 0.5  # the middle of each region
+    ys = np.asarray(ys, dtype=np.float64) + 0.5
+    rows = np.clip(ys / world.height, 0.0, 1.0)  # 0 at the north edge, 1 at the south
+    latitude = 1.0 - rows if world.pole == "north" else rows
+    temperature = sea_temperature(_climate_seed(world.seed), xs, ys, latitude)
+    return sea_is_frozen(_biome_seed(world.seed), temperature, xs, ys)
 
 
 def elevation_problems(elevation: np.ndarray, pole: str) -> list[str]:

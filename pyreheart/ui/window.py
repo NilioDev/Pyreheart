@@ -29,11 +29,14 @@ FRAMES_PER_SECOND = 30
 
 def run_window(
     draw: Callable[[tcod.console.Console], None],
+    handle_event: Callable[[tcod.event.Event], None] | None = None,
     max_frames: int | None = None,
 ) -> None:
     """Open the window and keep drawing until the player quits.
 
     ``draw`` is a function that fills the console; it is called every frame.
+    ``handle_event`` is a function that gets every key press and mouse action
+    the window does not use itself. Mouse positions are given in grid cells.
     ``max_frames`` closes the window by itself after that many frames. Only
     automated checks use it; the game leaves it at None (run until quit).
     """
@@ -66,6 +69,10 @@ def run_window(
                     window = context.sdl_window
                     if window is not None:
                         window.fullscreen = not window.fullscreen
+                    continue
+                if handle_event is not None:
+                    # convert_event turns mouse positions from pixels into grid cells.
+                    handle_event(context.convert_event(event))
 
 
 def window_size_for_density(density: float) -> tuple[int, int]:

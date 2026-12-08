@@ -7,7 +7,7 @@ The most important promise of this package: the same seed always gives
 exactly the same world, on every computer.
 """
 
-from pyreheart.worldgen.generator import generate_world
+from pyreheart.worldgen.generator import generate_world, sea_ice_beyond
 from pyreheart.worldgen.world import World
 
-__all__ = ["World", "generate_world"]
+__all__ = ["World", "generate_world", "sea_ice_beyond"]

@@ -10,14 +10,18 @@ This is a working version with four views of the same world:
 Rivers and lakes are drawn on top in every view. A river is a line that runs
 from region to region without a break.
 
-The real look of the world map (biomes, shading, colour variation) comes in a
-later step and will replace the colours chosen here.
+Slopes are shaded: land that faces the light is a little lighter and land
+that faces away from it a little darker, which gives mountains and valleys
+their relief.
+
+The characters and colours are a first version and are still to be chosen.
 """
 
 import numpy as np
 import tcod.console
 
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
+from pyreheart.worldgen.generator import sea_ice_beyond
 from pyreheart.worldgen.noise import hash01
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
@@ -49,7 +53,8 @@ RIVER_CHARACTERS = {
 }  # fmt: skip
 
 # What lies beyond the edge of the world map: open sea, as far as the eye
-# can see. It looks the same as deep sea, so the edge of the world is invisible.
+# can see. It looks the same as deep sea, and near the pole the pack ice runs
+# on into it, so the edge of the world is invisible.
 OUTSIDE_WORLD = DEEP_SEA
 
 
@@ -106,6 +111,10 @@ BIOME_LOOK = {
 OWN_RELIEF = (Biome.GLACIER, Biome.ALPINE_MEADOW, Biome.MOUNTAINS, Biome.SNOW_PEAKS)
 COLOUR_VARIATION = 0.07  # how much lighter or darker one region can be than the next
 
+# Slope shading. The light comes from the north-west, the usual choice on maps.
+SHADE_PER_RISE = 1.6  # how much lighter a region gets for each step the land rises
+STRONGEST_SHADE = 0.26  # a slope is never lightened or darkened by more than this share
+
 
 def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.ndarray) -> np.ndarray:
     """Turn a grid of values into a grid of colours, blending between the stops."""
@@ -117,6 +126,22 @@ def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.nda
         blend = np.asarray(low_colour) + (np.asarray(high_colour) - np.asarray(low_colour)) * share
         colours = np.where((values >= low)[..., np.newaxis], blend, colours)
     return np.round(colours).astype(np.uint8)
+
+
+def slope_shade(elevation: np.ndarray) -> np.ndarray:
+    """Return how light every region is drawn: 1.0 is flat, above 1.0 is lit.
+
+    The light comes from the north-west. Where the land rises towards the
+    south-east, the slope faces the light and is drawn lighter; where it
+    falls, the slope lies in the shade and is drawn darker. The sea is flat.
+    """
+    ground = np.maximum(elevation, 0.0)
+    # Copy the border outwards so the regions on the edge have neighbours too.
+    padded = np.pad(ground, 1, mode="edge")
+    rise_east = padded[2:, 1:-1] - padded[:-2, 1:-1]
+    rise_south = padded[1:-1, 2:] - padded[1:-1, :-2]
+    rise = (rise_east + rise_south) / 2.0
+    return 1.0 + np.clip(rise * SHADE_PER_RISE, -STRONGEST_SHADE, STRONGEST_SHADE)
 
 
 def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -155,6 +180,13 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
         colours = colour_scale(stops, values)
         background[land] = colours[land]
         foreground[land] = (colours[land] * 0.7).astype(np.uint8)
+
+    if view in ("biome", "height"):
+        # Slopes that face the light are lighter, slopes in the shade darker.
+        land = world.land
+        shade = slope_shade(world.elevation)[land][:, np.newaxis]
+        foreground[land] = np.clip(foreground[land] * shade, 0, 255)
+        background[land] = np.clip(background[land] * shade, 0, 255)
 
     # Water lies on top of the land in every view.
     lake_character, lake_text_colour, lake_back_colour = LAKE
@@ -232,15 +264,23 @@ def draw_world(
     width: int,
     height: int,
     view: str = "biome",
+    cells: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
 ) -> None:
     """Draw a part of the world into a rectangle of the console.
 
     ``camera_x`` and ``camera_y`` say which region is shown in the top-left
     corner of the rectangle. ``x``, ``y``, ``width`` and ``height`` say where
     the rectangle is on the console. Beyond the world lies open sea.
+
+    ``cells`` is the answer of ``terrain_cells`` for this world and view. A
+    screen that draws the same world many times a second passes it in, so
+    the look of the world is worked out once and not again for every frame.
     """
     character, text_colour, back_colour = OUTSIDE_WORLD
     console.draw_rect(x, y, width, height, ord(character), fg=text_colour, bg=back_colour)
+
+    if view == "biome":
+        _draw_ice_beyond(console, world, camera_x, camera_y, x, y, width, height)
 
     # Work out which regions are both inside the world and inside the rectangle.
     first_x = max(camera_x, 0)
@@ -250,7 +290,7 @@ def draw_world(
     if first_x >= last_x or first_y >= last_y:
         return
 
-    characters, foreground, background = terrain_cells(world, view)
+    characters, foreground, background = cells or terrain_cells(world, view)
     on_screen = console.rgb[
         x + first_x - camera_x : x + last_x - camera_x,
         y + first_y - camera_y : y + last_y - camera_y,
@@ -258,6 +298,40 @@ def draw_world(
     on_screen["ch"] = characters[first_x:last_x, first_y:last_y]
     on_screen["fg"] = foreground[first_x:last_x, first_y:last_y]
     on_screen["bg"] = background[first_x:last_x, first_y:last_y]
+
+
+def _draw_ice_beyond(
+    console: tcod.console.Console,
+    world: World,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> None:
+    """Draw the pack ice on the open sea around the world map.
+
+    Without this the ice would stop in a straight line at the edge of the map.
+    """
+    # The region coordinates of every cell of the rectangle; those beyond the
+    # map are negative or larger than the world.
+    xs = camera_x + np.arange(width)[:, np.newaxis]
+    ys = camera_y + np.arange(height)[np.newaxis, :]
+    beyond = (xs < 0) | (xs >= world.width) | (ys < 0) | (ys >= world.height)
+    if not beyond.any():
+        return
+    ice = beyond & sea_ice_beyond(world, xs, ys)
+    # The same look as pack ice on the map, with the same choice of
+    # character and shade per region (see ``_paint_biomes``).
+    choices, text_colour, back_colour = BIOME_LOOK[Biome.PACK_ICE]
+    codes = np.array([ord(choice) for choice in choices])
+    pick = np.broadcast_to(hash01(101, xs, ys), ice.shape)[ice]
+    shade = 1.0 + COLOUR_VARIATION * (2.0 * np.broadcast_to(hash01(202, xs, ys), ice.shape)[ice] - 1.0)
+    on_screen = console.rgb[x : x + width, y : y + height]
+    on_screen["ch"][ice] = codes[(pick * len(codes)).astype(int)]
+    on_screen["fg"][ice] = np.clip(np.array(text_colour) * shade[:, np.newaxis], 0, 255)
+    on_screen["bg"][ice] = np.clip(np.array(back_colour) * shade[:, np.newaxis], 0, 255)
 
 
 def camera_for(world_size: int, view_size: int, focus: int) -> int:

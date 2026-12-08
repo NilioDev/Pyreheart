@@ -80,9 +80,24 @@ def generate_temperature(seed: int, elevation: np.ndarray, latitude: np.ndarray)
     cooling = COOLING_WITH_HEIGHT * np.maximum(elevation, 0.0)
     xs = np.arange(width, dtype=np.float64)[:, np.newaxis] + 0.5
     ys = np.arange(height, dtype=np.float64)[np.newaxis, :] + 0.5
-    # A little variation, so the temperature bands are not ruler-straight.
-    variation = 2.0 * fractal_noise(xs / 14.0, ys / 14.0, derive_seed(seed, "temperature"), 2)
+    variation = _temperature_variation(seed, xs, ys)
     return (sea_level - cooling + variation).astype(np.float32)
+
+
+def sea_temperature(seed: int, xs, ys, latitude) -> np.ndarray:
+    """Return the temperature of the sea surface at any spot, also off the map.
+
+    ``xs`` and ``ys`` are the middles of the regions (so 0.5 for the first
+    one) and may lie outside the world. On the map itself this gives exactly
+    the temperature that ``generate_temperature`` gives for the sea.
+    """
+    variation = _temperature_variation(seed, xs, ys)
+    return (_sea_level_temperature(latitude) + variation).astype(np.float32)
+
+
+def _temperature_variation(seed: int, xs, ys) -> np.ndarray:
+    """A little variation, so the temperature bands are not ruler-straight."""
+    return 2.0 * fractal_noise(xs / 14.0, ys / 14.0, derive_seed(seed, "temperature"), 2)
 
 
 def generate_rainfall(seed: int, elevation: np.ndarray, latitude: np.ndarray) -> np.ndarray:

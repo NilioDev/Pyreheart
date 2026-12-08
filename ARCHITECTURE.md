@@ -27,8 +27,10 @@ and bots check it and how screenshots are made.
 - `pyreheart/config.py`: the fixed numbers everyone shares (grid of 80 x 45 cells, 8 x 8 pixels per cell).
 - `pyreheart/render/tileset.py`: turns the font into pixel-exact 8 x 8 tiles.
 - `pyreheart/render/screenshot.py`: turns a console into a picture or a PNG file, without a window.
-- `pyreheart/ui/window.py`: opens the window, whole-number scaling (also with desktop scaling such as 125%), fullscreen, quit.
-- `pyreheart/ui/test_screen.py`: a temporary screen that shows the font and colours. The world map will replace it.
+- `pyreheart/ui/window.py`: opens the window, whole-number scaling (also with desktop scaling such as 125%), fullscreen, quit; hands key presses and mouse actions to the screen that is shown.
+- `pyreheart/ui/panels.py`: small building blocks every screen shares (rectangles, framed panels, the empty screen).
+- `pyreheart/ui/map_screen.py`: the world map screen: the map with a cursor, scrolling, the map views and the panel that tells what lies under the cursor.
+- `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/__main__.py`: the starting point of the program.
 - `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.
 - `pyreheart/worldgen/world.py`: the `World`, which holds everything known about one generated world.
@@ -38,7 +40,7 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/biomes.py`: layer 4, the biome of every region (from temperature, rain, height and water).
 - `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
-- `pyreheart/render/world_view.py`: draws the world map (a working version with four views: biome, height, temperature, rainfall).
+- `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading and a little colour variation per region.
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 

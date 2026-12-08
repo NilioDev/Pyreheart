@@ -7,7 +7,8 @@ text character. No sprites, no images.
 
 Very early development. The first goal is the overworld: a generated world map
 you can walk across while day, night, seasons and weather change around you.
-There is nothing to play yet.
+For now the game generates a world and lets you look around its map. There is
+nothing to play yet.
 
 ## Font
 

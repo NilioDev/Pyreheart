@@ -1,16 +1,35 @@
 """Starts Pyreheart.
 
 Run the game:                 python -m pyreheart
+Start with another world:     python -m pyreheart --seed 7
 Save a screenshot, no window: python -m pyreheart --screenshot shot.png
+Show the font test screen:    python -m pyreheart --test-screen
 """
 
 import argparse
 
-from pyreheart.ui.test_screen import draw_test_screen, new_console
+from pyreheart.render.world_view import VIEWS
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(prog="pyreheart", description="Pyreheart")
+    parser.add_argument(
+        "--seed",
+        type=int,
+        default=1,
+        help="the number the world is generated from (default: 1)",
+    )
+    parser.add_argument(
+        "--view",
+        choices=VIEWS,
+        default="biome",
+        help="the map view to start in (default: biome)",
+    )
+    parser.add_argument(
+        "--test-screen",
+        action="store_true",
+        help="show the font and colour test screen instead of the world map",
+    )
     parser.add_argument(
         "--screenshot",
         metavar="FILE",
@@ -24,19 +43,30 @@ def main() -> None:
     )
     args = parser.parse_args()
 
+    if args.test_screen:
+        from pyreheart.ui.test_screen import draw_test_screen
+
+        draw, handle_event = draw_test_screen, None
+    else:
+        from pyreheart.ui.map_screen import MapScreen
+
+        screen = MapScreen(seed=args.seed, view=args.view)
+        draw, handle_event = screen.draw, screen.handle_event
+
     if args.screenshot:
         # Imported here so that taking a screenshot never needs a display.
         from pyreheart.render.screenshot import save_screenshot
+        from pyreheart.ui.panels import new_console
 
         console = new_console()
-        draw_test_screen(console)
+        draw(console)
         path = save_screenshot(console, args.screenshot, scale=args.scale)
         print(f"Saved screenshot to {path}")
         return
 
     from pyreheart.ui.window import run_window
 
-    run_window(draw_test_screen)
+    run_window(draw, handle_event)
 
 
 if __name__ == "__main__":
