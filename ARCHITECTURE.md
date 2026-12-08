@@ -43,7 +43,7 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/biomes.py`: layer 4, the biome of every region (from temperature, rain, height and water).
 - `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
-- `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading and a little colour variation per region.
+- `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading, a little colour variation per region, and a last step that softens the colours and lets the characters fade into their ground so the map stays calm.
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 
