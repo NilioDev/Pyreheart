@@ -27,11 +27,11 @@ POLE_END_DEGREES = 85.0
 
 # The temperature at sea level along the continent, in degrees Celsius, as
 # (latitude, temperature) with latitude 0.0 at the warm end and 1.0 at the
-# pole end. It freezes from 0.86 on, so the frozen land stays one part of
+# pole end. It freezes from 0.89 on, so the frozen land stays one part of
 # the world and does not take over. Move that point to grow or shrink it.
 SEA_LEVEL_TEMPERATURES = [
-    (0.0, 27.0), (0.3, 20.0), (0.55, 12.0), (0.75, 5.0),
-    (0.86, 0.0), (0.94, -9.0), (1.0, -18.0),
+    (0.0, 27.0), (0.3, 20.0), (0.58, 12.0), (0.78, 6.0),
+    (0.89, 0.0), (0.95, -8.0), (1.0, -17.0),
 ]  # fmt: skip
 COOLING_WITH_HEIGHT = 20.0  # degrees colder on the highest peak than at sea level
 
