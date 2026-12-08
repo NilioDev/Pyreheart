@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Pyreheart
+Comment=A turn-based ASCII roguelike
+Exec=pyreheart
+Icon=pyreheart
+Categories=Game;RolePlaying;
+Terminal=false
