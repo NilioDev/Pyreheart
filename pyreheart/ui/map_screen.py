@@ -160,7 +160,6 @@ class MapScreen:
         return [
             f"Seed {world.seed}",
             f"{world.width} x {world.height} regions",
-            f"Pole: {world.pole}",
             "",
             f"View: {self.view}",
         ]

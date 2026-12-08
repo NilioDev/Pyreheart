@@ -6,7 +6,7 @@ from pyreheart.worldgen.biomes import generate_biomes, sea_is_frozen
 from pyreheart.worldgen.climate import generate_rainfall, generate_temperature, sea_temperature
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
-from pyreheart.worldgen.noise import derive_seed, hash01
+from pyreheart.worldgen.noise import derive_seed
 from pyreheart.worldgen.water import generate_water
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
 
@@ -16,6 +16,12 @@ from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude
 # villages and towns: the world must stay densely filled.
 DEFAULT_WIDTH = 64
 DEFAULT_HEIGHT = 88
+
+# The cold end of the continent. It is always the north, at the top of the
+# map: that is how people know maps, so a player sees at a glance that the
+# journey runs from the warm south up to the pole. (The layers below still
+# take the pole as a setting, but only the north is used and tested.)
+POLE = "north"
 
 # What every world must have. A candidate that fails is thrown away and the
 # next one is tried, so the player never gets a broken world.
@@ -33,8 +39,7 @@ class WorldGenerationError(Exception):
 
 def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_HEIGHT) -> World:
     """Build the world for this seed. The same seed always gives the same world."""
-    # The cold end of the continent is north or south, decided by the seed.
-    pole = "north" if hash01(derive_seed(seed, "pole"))[0] < 0.5 else "south"
+    pole = POLE
 
     # Layer 1: height. Try candidates until one passes all the checks.
     for attempt in range(MAX_ATTEMPTS):

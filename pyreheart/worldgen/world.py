@@ -26,7 +26,7 @@ class World:
     seed: int
     width: int  # number of regions from west to east
     height: int  # number of regions from north to south
-    pole: str  # "north" or "south": the cold end of the continent
+    pole: str  # the cold end of the continent; always "north" (see generator.POLE)
     elevation: np.ndarray  # height of every region, indexed [x, y]
     temperature: np.ndarray  # average temperature in degrees Celsius, [x, y]
     rainfall: np.ndarray  # rain in millimetres per year, [x, y]

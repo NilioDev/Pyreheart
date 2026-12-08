@@ -68,7 +68,7 @@ def overview(columns: int = 3) -> np.ndarray:
         console.print(x, y + height + 1, f"seed {seed}  {width} x {height}", fg=TEXT)
         rivers = round(100 * float(world.river.sum()) / float(world.land.sum()))
         console.print(
-            x, y + height + 2, f"land {land}%  rivers on {rivers}% of it  pole: {world.pole}", fg=DIM
+            x, y + height + 2, f"land {land}%  rivers on {rivers}% of it", fg=DIM
         )
     return console_to_pixels(console)
 
@@ -251,7 +251,7 @@ def climate_overview() -> np.ndarray:
             draw_world(console, world, 0, 0, x, y, width, height, view)
             console.print(x, y + height + 1, f"seed {seed}  {view}", fg=TEXT)
             if view == "rainfall":
-                console.print(x, y + height + 2, f"pole: {world.pole}   arrows: wind", fg=DIM)
+                console.print(x, y + height + 2, "arrows: wind", fg=DIM)
                 east = east_wind_share(world.latitude[0, :])
                 for world_y in range(1, height, 3):
                     arrow = "←" if east[world_y] > 0.6 else "→" if east[world_y] < 0.4 else "·"
