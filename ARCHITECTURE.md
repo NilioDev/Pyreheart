@@ -51,6 +51,10 @@ then climate, water and biomes. Height runs from -1.0 (deepest sea) through
 0.0 (sea level) to 1.0 (highest peak). Temperature is the yearly average in
 degrees Celsius, rainfall is in millimetres per year.
 
+Every world has the same share of land (47% of the map), and the continent
+and every island are at least 10 regions large, so there is always the same
+room to play in. Both numbers are settings in `worldgen/elevation.py`.
+
 Rules that keep worlds the same on every computer:
 
 - Random numbers come from a hash of the seed and a position, never from a

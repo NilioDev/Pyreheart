@@ -45,7 +45,9 @@ def test_it_gets_colder_towards_the_pole():
         assert fifths == sorted(fifths, reverse=True), f"seed {seed}: {fifths}"
         assert fifths[0] > 15.0  # the warm end is warm
         polar = world.land & (world.latitude >= 1.0 - POLAR_BAND)
-        assert float(world.temperature[polar].mean()) < -5.0  # the polar region is frozen
+        assert float(world.temperature[polar].mean()) < 0.0  # the polar region is frozen
+        far_end = world.land & (world.latitude >= 0.9)
+        assert float(world.temperature[far_end].mean()) < -8.0  # and bitterly cold at its end
 
 
 def test_mountains_are_colder_than_the_land_below():
@@ -98,7 +100,7 @@ def test_known_climate_does_not_change_by_accident():
     tenths = np.round(world.temperature.astype(np.float64) * 10).astype(np.int16)
     millimetres = np.round(world.rainfall.astype(np.float64)).astype(np.int16)
     code = hashlib.sha256(tenths.tobytes() + millimetres.tobytes()).hexdigest()[:16]
-    assert code == "5ebdd740b3e46748"
+    assert code == "8848bacf62ebe9e7"
 
 
 def test_colour_scale_blends_between_its_stops():

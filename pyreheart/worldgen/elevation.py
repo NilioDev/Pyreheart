@@ -12,12 +12,14 @@ How it is built:
 3. *Mountain ranges* are drawn as long lines that follow the continent, the
    way real ranges run along a coast. Height falls off to the sides, which
    gives foothills and then plains.
-4. The sea gets deeper the further it is from land.
+4. The sea is raised or lowered until every world has the same share of
+   land, and specks of land too small to be worth a visit sink into the sea.
+5. The sea gets deeper the further it is from land.
 """
 
 import numpy as np
 
-from pyreheart.worldgen.grid import connected_to_edge, distance_from
+from pyreheart.worldgen.grid import area_sizes, connected_to_edge, distance_from
 from pyreheart.worldgen.noise import (
     derive_seed,
     fractal_noise,
@@ -35,9 +37,16 @@ from pyreheart.worldgen.world import latitude_grid
 CONTINENT_WIDTH_SHARE = 0.56
 CONTINENT_LENGTH_SHARE = 0.42
 
+# Every world gets this share of the map as land, so no world is short of
+# room to play in. The sea is raised or lowered until it fits.
+LAND_SHARE = 0.47
+
 BAY_SIZE = 1.25  # how deep the large bays and peninsulas are, 0 = none
 COAST_ROUGHNESS = 0.55  # how ragged the coast is in the small, 0 = smooth
-ARCHIPELAGO_AMOUNT = 0.22  # lower = more small islands along the coast
+ARCHIPELAGO_AMOUNT = 0.05  # lower = more islands along the coast
+ARCHIPELAGO_ISLAND_SIZE = 8.0  # larger = fewer but bigger islands in a group
+# An island must be worth a visit: smaller specks of land sink into the sea.
+MIN_ISLAND_SIZE = 10  # regions
 SEA_MARGIN = 3  # cells at the map edge that are always sea
 
 RANGE_WIDTH = 2.1  # how many cells wide the core of a mountain range is
@@ -126,23 +135,43 @@ def _land_mask(seed, xs, ys, latitude, spine, width, height, pole) -> np.ndarray
     warm_edge = (height - 0.5 - ys) if pole == "north" else (ys - 0.5)
     edge = np.minimum(edge_x, warm_edge)
     score = score - 2.5 * (1.0 - smoothstep(SEA_MARGIN, SEA_MARGIN + 6.0, edge))
-    land = score > 0.0
 
-    land |= _large_islands(seed, xs, ys, spine, width, height, pole)
-
-    # Archipelagos: groups of small islands, in a belt just off the coast and
-    # only along some stretches of it.
-    bumps = fractal_noise(xs / 4.5, ys / 4.5, derive_seed(seed, "islets"), octaves=3)
+    large_islands = _large_islands(seed, xs, ys, spine, width, height, pole)
+    # Archipelagos: groups of islands, in a belt just off the coast and only
+    # along some stretches of it.
+    size = ARCHIPELAGO_ISLAND_SIZE
+    bumps = fractal_noise(xs / size, ys / size, derive_seed(seed, "islets"), octaves=3)
     stretches = fractal_noise(xs / 15.0, ys / 15.0, derive_seed(seed, "archipelagos"), octaves=2)
-    belt = (score > -1.1) & (score < -0.2)
-    land |= belt & (stretches > 0.0) & (bumps > ARCHIPELAGO_AMOUNT)
+    in_archipelago = (stretches > 0.0) & (bumps > ARCHIPELAGO_AMOUNT)
 
-    land &= edge >= SEA_MARGIN  # the outermost cells are always sea
+    def land_at(sea_level: float) -> np.ndarray:
+        """Return the land when the sea stands this high against the score."""
+        above = score - sea_level
+        land = above > 0.0
+        land |= large_islands
+        land |= (above > -1.1) & (above < -0.2) & in_archipelago
+        land &= edge >= SEA_MARGIN  # the outermost cells are always sea
+        # Water that is closed in by land is filled up. Lakes are made
+        # later, together with the rivers.
+        land = ~connected_to_edge(~land)
+        return land & (area_sizes(land) >= MIN_ISLAND_SIZE)
 
-    # Water that is closed in by land is filled up for now. Lakes are made
-    # later, together with the rivers.
-    ocean = connected_to_edge(~land)
-    return ~ocean
+    # Raise or lower the sea until the right share of the map is land. Each
+    # round halves the range in which the right sea level must lie. We keep
+    # the best try, because the land can change in jumps: an island appears,
+    # or a bay closes and fills up.
+    too_low, too_high = -1.5, 1.5
+    best = land_at(0.0)
+    for _ in range(12):
+        middle = (too_low + too_high) / 2.0
+        land = land_at(middle)
+        if abs(land.mean() - LAND_SHARE) < abs(best.mean() - LAND_SHARE):
+            best = land
+        if land.mean() > LAND_SHARE:
+            too_low = middle
+        else:
+            too_high = middle
+    return best
 
 
 def _large_islands(seed, xs, ys, spine, width, height, pole) -> np.ndarray:

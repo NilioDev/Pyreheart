@@ -3,7 +3,7 @@
 import numpy as np
 
 from pyreheart.worldgen.climate import generate_rainfall, generate_temperature
-from pyreheart.worldgen.elevation import generate_elevation
+from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed, hash01
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
@@ -17,7 +17,7 @@ DEFAULT_HEIGHT = 88
 
 # What every world must have. A candidate that fails is thrown away and the
 # next one is tried, so the player never gets a broken world.
-MIN_LAND_SHARE = 0.25  # at least this share of the map is land
+MAX_LAND_SHARE_ERROR = 0.015  # the land share may be this far off its target
 MIN_POLAR_LAND_SHARE = 0.4  # at least this share of the polar band is land
 MIN_MAIN_CONTINENT_SHARE = 0.8  # the continent holds this share of all land
 MIN_MOUNTAIN_SHARE = 0.03  # share of the land that is mountains, at least
@@ -66,8 +66,8 @@ def elevation_problems(elevation: np.ndarray, pole: str) -> list[str]:
     problems = []
     land = elevation > 0.0
     land_cells = int(land.sum())
-    if land_cells < MIN_LAND_SHARE * land.size:
-        problems.append("too little land")
+    if abs(land_cells / land.size - LAND_SHARE) > MAX_LAND_SHARE_ERROR:
+        problems.append("too little or too much land")
         return problems
 
     polar = latitude_grid(*elevation.shape, pole) >= 1.0 - POLAR_BAND
