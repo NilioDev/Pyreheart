@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from pyreheart.worldgen.biomes import generate_biomes
 from pyreheart.worldgen.climate import generate_rainfall, generate_temperature
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
@@ -51,6 +52,11 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
 
     # Layer 3: water, which follows the rain down the slopes to the sea.
     water = generate_water(derive_seed(seed, "water"), elevation, temperature, rainfall)
+
+    # Layer 4: biomes, the kind of landscape that all of the above adds up to.
+    biome = generate_biomes(
+        derive_seed(seed, "biomes"), elevation, temperature, rainfall, water.flow, water.lake
+    )
     return World(
         seed=seed,
         width=width,
@@ -63,6 +69,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
         flow=water.flow,
         river=water.river,
         lake=water.lake,
+        biome=biome,
     )
 
 

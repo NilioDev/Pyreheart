@@ -15,7 +15,7 @@ and bots check it and how screenshots are made.
 | --- | --- | --- |
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
-| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 3: height, climate, water) |
+| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 4: height, climate, water, biomes) |
 | `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | planned |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
@@ -35,9 +35,10 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/elevation.py`: layer 1, the height of the land and the depth of the sea.
 - `pyreheart/worldgen/climate.py`: layer 2, temperature and rainfall (wind, sea and rain shadow).
 - `pyreheart/worldgen/water.py`: layer 3, rivers and lakes (where the rain flows to).
+- `pyreheart/worldgen/biomes.py`: layer 4, the biome of every region (from temperature, rain, height and water).
 - `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
-- `pyreheart/render/world_view.py`: draws the world map (a working version with three views: height, temperature, rainfall).
+- `pyreheart/render/world_view.py`: draws the world map (a working version with four views: biome, height, temperature, rainfall).
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 
@@ -52,7 +53,9 @@ then climate, water and biomes. Height runs from -1.0 (deepest sea) through
 0.0 (sea level) to 1.0 (highest peak). Temperature is the yearly average in
 degrees Celsius, rainfall is in millimetres per year. Water flows from every
 region to one of its four neighbours (north, east, south or west), which is
-why a river can be drawn as an unbroken line.
+why a river can be drawn as an unbroken line. The biome of a region is
+stored as a number; `worldgen/biomes.py` lists the biomes and the rules that
+choose between them, `render/world_view.py` holds how each one looks.
 
 Every world has the same share of land (47% of the map), and the continent
 and every island are at least 10 regions large, so there is always the same

@@ -1,0 +1,115 @@
+"""Tests for layer 4 of the world: the biomes."""
+
+import hashlib
+
+import numpy as np
+
+from pyreheart.render.world_view import BIOME_LOOK, describe_terrain
+from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.biomes import BIOME_NAMES, Biome, generate_biomes
+
+SEEDS = range(1, 11)
+
+
+def biome_of(
+    temperature: float,
+    rainfall: float,
+    elevation: float = 0.1,
+    flow: float = 0.0,
+    lake: bool = False,
+    beside_lake: bool = False,
+) -> Biome:
+    """Return the biome of one region of a small hand-made world."""
+    shape = (5, 5)
+    is_lake = np.zeros(shape, dtype=bool)
+    is_lake[2, 2] = lake
+    is_lake[2, 3] = beside_lake
+    biomes = generate_biomes(
+        1,
+        np.full(shape, elevation, dtype=np.float32),
+        np.full(shape, temperature, dtype=np.float32),
+        np.full(shape, rainfall, dtype=np.float32),
+        np.full(shape, flow, dtype=np.float32),
+        is_lake,
+    )
+    return Biome(int(biomes[2, 2]))
+
+
+def test_temperature_and_rain_decide_the_biome():
+    assert biome_of(-15, 400) == Biome.ICE_SHEET
+    assert biome_of(-5, 600) == Biome.TUNDRA
+    assert biome_of(-5, 200) == Biome.POLAR_BARRENS
+    assert biome_of(0, 700) == Biome.TAIGA
+    assert biome_of(0, 300) == Biome.COLD_STEPPE
+    assert biome_of(10, 500) == Biome.GRASSLAND
+    assert biome_of(10, 200) == Biome.STEPPE
+    assert biome_of(10, 800) == Biome.FOREST
+    assert biome_of(10, 1500) == Biome.DEEP_FOREST
+    assert biome_of(22, 300) == Biome.DESERT
+    assert biome_of(22, 550) == Biome.SCRUBLAND
+    assert biome_of(22, 800) == Biome.SAVANNA
+    assert biome_of(22, 1200) == Biome.JUNGLE
+
+
+def test_the_same_rain_is_drier_where_it_is_warm():
+    """400 mm keeps cool land green but leaves warm land a desert."""
+    assert biome_of(8, 400) == Biome.GRASSLAND
+    assert biome_of(24, 400) == Biome.DESERT
+
+
+def test_height_gives_mountains_glaciers_and_alpine_meadows():
+    assert biome_of(5, 600, elevation=0.7) == Biome.MOUNTAINS
+    assert biome_of(-5, 600, elevation=0.7) == Biome.SNOW_PEAKS
+    assert biome_of(-12, 400, elevation=0.4) == Biome.GLACIER
+    # Cold hills in mild country are alpine; cold hills near the pole are tundra.
+    assert biome_of(0, 600, elevation=0.5) == Biome.ALPINE_MEADOW
+    assert biome_of(-8, 600, elevation=0.4) == Biome.TUNDRA
+
+
+def test_water_gives_ice_lakes_and_wetlands():
+    assert biome_of(10, 600, elevation=-0.3) == Biome.OCEAN
+    assert biome_of(-12, 300, elevation=-0.3) == Biome.PACK_ICE
+    assert biome_of(5, 600, lake=True) == Biome.LAKE
+    assert biome_of(-5, 600, lake=True) == Biome.FROZEN_LAKE
+    assert biome_of(10, 600, beside_lake=True) == Biome.MARSH
+    assert biome_of(0, 600, beside_lake=True) == Biome.BOG
+    assert biome_of(-5, 600, beside_lake=True) == Biome.FROZEN_BOG
+    assert biome_of(22, 800, flow=40.0) == Biome.SWAMP
+    # A large river does not soak the hills it runs through.
+    assert biome_of(10, 800, elevation=0.4, flow=40.0) == Biome.FOREST
+
+
+def test_every_biome_has_a_name_and_a_look():
+    for biome in Biome:
+        assert BIOME_NAMES[biome]
+        if biome not in (Biome.OCEAN, Biome.LAKE):  # these two use the sea and lake look
+            characters, text_colour, back_colour = BIOME_LOOK[biome]
+            assert characters and len(text_colour) == 3 and len(back_colour) == 3
+
+
+def test_every_world_has_sound_biomes():
+    water = {Biome.OCEAN, Biome.PACK_ICE}
+    lakes = {Biome.LAKE, Biome.FROZEN_LAKE}
+    always_there = [
+        Biome.ICE_SHEET, Biome.TUNDRA, Biome.TAIGA, Biome.GRASSLAND, Biome.FOREST,
+        Biome.DESERT, Biome.SAVANNA, Biome.JUNGLE, Biome.MOUNTAINS,
+    ]  # fmt: skip
+    for seed in SEEDS:
+        world = generate_world(seed)
+        assert world.biome.shape == world.elevation.shape
+        assert set(np.unique(world.biome[~world.land]).tolist()) <= {int(b) for b in water}
+        assert set(np.unique(world.biome[world.lake]).tolist()) <= {int(b) for b in lakes}
+        dry_land = world.land & ~world.lake
+        on_land = set(np.unique(world.biome[dry_land]).tolist())
+        assert not on_land & {int(b) for b in water | lakes}
+        for biome in always_there:
+            assert int(biome) in on_land, f"seed {seed} has no {BIOME_NAMES[biome]}"
+        # The info panel can name every region.
+        assert describe_terrain(world, world.width // 2, world.height // 2)
+
+
+def test_known_biomes_do_not_change_by_accident():
+    """Seed 1 must keep giving exactly these biomes (see the note in test_worldgen)."""
+    world = generate_world(1)
+    code = hashlib.sha256(world.biome.tobytes()).hexdigest()[:16]
+    assert code == "65c1f2299e4202d9"

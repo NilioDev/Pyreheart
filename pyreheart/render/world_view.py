@@ -1,7 +1,8 @@
 """Draws the world map onto a console.
 
-This is a working version with three views of the same world:
+This is a working version with four views of the same world:
 
+- "biome": the map itself, every kind of landscape in its own colours.
 - "height": sea, plains, hills and mountains.
 - "temperature": the land coloured from cold (white, blue) to hot (red).
 - "rainfall": the land coloured from dry (sand) to wet (deep green, teal).
@@ -16,6 +17,8 @@ later step and will replace the colours chosen here.
 import numpy as np
 import tcod.console
 
+from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
+from pyreheart.worldgen.noise import hash01
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
 
@@ -69,7 +72,39 @@ RAINFALL_COLOURS = [
     (2600.0, (20, 70, 130)),
 ]
 
-VIEWS = ("height", "temperature", "rainfall")
+VIEWS = ("biome", "height", "temperature", "rainfall")
+
+# The look of every biome: (characters, text colour, background colour).
+# A region gets one of the characters, so a forest is not one flat block;
+# a character that is listed twice is used twice as often.
+BIOME_LOOK = {
+    Biome.PACK_ICE: ("░░▒", (226, 238, 248), (84, 122, 168)),
+    Biome.FROZEN_LAKE: ("──═", (228, 240, 250), (150, 186, 214)),
+    Biome.ICE_SHEET: ("  ·", (196, 210, 230), (226, 232, 242)),
+    Biome.GLACIER: ("∩", (250, 252, 255), (176, 200, 228)),
+    Biome.POLAR_BARRENS: (":·.", (158, 158, 160), (100, 102, 108)),
+    Biome.TUNDRA: ('"·,', (158, 168, 126), (98, 110, 94)),
+    Biome.FROZEN_BOG: ('~"', (158, 184, 190), (72, 96, 106)),
+    Biome.TAIGA: ("↑↑♠", (46, 104, 80), (24, 58, 50)),
+    Biome.COLD_STEPPE: ('"·', (176, 170, 124), (106, 106, 78)),
+    Biome.BOG: ('~"τ', (120, 128, 76), (58, 64, 46)),
+    Biome.ALPINE_MEADOW: ("∩", (146, 174, 108), (72, 100, 66)),
+    Biome.GRASSLAND: ('."', (98, 158, 66), (46, 96, 42)),
+    Biome.STEPPE: ('"·', (190, 180, 96), (116, 112, 58)),
+    Biome.FOREST: ("♣♠", (48, 134, 52), (24, 74, 32)),
+    Biome.DEEP_FOREST: ("♣♠♣", (26, 100, 44), (12, 50, 26)),
+    Biome.MARSH: ('"~', (98, 158, 118), (38, 78, 66)),
+    Biome.DESERT: ("·∙.", (236, 212, 138), (194, 164, 96)),
+    Biome.SCRUBLAND: ('τ"·', (186, 158, 90), (140, 106, 64)),
+    Biome.SAVANNA: ('"τ"', (198, 188, 76), (122, 130, 50)),
+    Biome.JUNGLE: ("♠♣¶", (36, 176, 66), (10, 84, 32)),
+    Biome.SWAMP: ('♣~"', (66, 138, 86), (20, 62, 50)),
+    Biome.MOUNTAINS: ("▲", (150, 150, 156), (62, 60, 58)),
+    Biome.SNOW_PEAKS: ("▲", (240, 240, 245), (92, 90, 92)),
+}
+# Biomes that keep their own character on high ground.
+OWN_RELIEF = (Biome.GLACIER, Biome.ALPINE_MEADOW, Biome.MOUNTAINS, Biome.SNOW_PEAKS)
+COLOUR_VARIATION = 0.07  # how much lighter or darker one region can be than the next
 
 
 def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.ndarray) -> np.ndarray:
@@ -84,7 +119,7 @@ def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.nda
     return np.round(colours).astype(np.uint8)
 
 
-def terrain_cells(world: World, view: str = "height") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the character, text colour and background colour of every region.
 
     All three are grids indexed [x, y], just like the world itself.
@@ -109,7 +144,9 @@ def terrain_cells(world: World, view: str = "height") -> tuple[np.ndarray, np.nd
         foreground[where] = text_colour
         background[where] = back_colour
 
-    if view != "height":
+    if view == "biome":
+        _paint_biomes(world, characters, foreground, background)
+    elif view != "height":
         # Keep the sea and the terrain characters, but colour the land by
         # the chosen measure. The characters become a darker shade of it.
         values = world.temperature if view == "temperature" else world.rainfall
@@ -121,15 +158,45 @@ def terrain_cells(world: World, view: str = "height") -> tuple[np.ndarray, np.nd
 
     # Water lies on top of the land in every view.
     lake_character, lake_text_colour, lake_back_colour = LAKE
-    characters[world.lake] = ord(lake_character)
-    foreground[world.lake] = lake_text_colour
-    background[world.lake] = lake_back_colour
+    open_lake = world.lake
+    if view == "biome":
+        open_lake = world.lake & (world.biome != int(Biome.FROZEN_LAKE))  # ice has its own look
+    characters[open_lake] = ord(lake_character)
+    foreground[open_lake] = lake_text_colour
+    background[open_lake] = lake_back_colour
     sides = river_sides(world)
     for x, y in zip(*np.nonzero(world.river)):
         characters[x, y] = ord(RIVER_CHARACTERS[int(sides[x, y])])
         great = world.flow[x, y] >= GREAT_RIVER_FLOW
         foreground[x, y] = GREAT_RIVER_COLOUR if great else RIVER_COLOUR
     return characters, foreground, background
+
+
+def _paint_biomes(
+    world: World, characters: np.ndarray, foreground: np.ndarray, background: np.ndarray
+) -> None:
+    """Give every region the look of its biome, in place."""
+    xs = np.arange(world.width)[:, np.newaxis]
+    ys = np.arange(world.height)[np.newaxis, :]
+    # Two fixed random numbers per region: one picks the character, one the
+    # shade. They only depend on the position, so the map never flickers.
+    pick = hash01(101, xs, ys)
+    shade = 1.0 + COLOUR_VARIATION * (2.0 * hash01(202, xs, ys) - 1.0)
+    hills = (world.elevation >= HILL_LEVEL) & (world.elevation < MOUNTAIN_LEVEL)
+
+    for biome, (choices, text_colour, back_colour) in BIOME_LOOK.items():
+        where = world.biome == int(biome)
+        if not where.any():
+            continue
+        codes = np.array([ord(choice) for choice in choices])
+        characters[where] = codes[(pick[where] * len(codes)).astype(int)]
+        if biome not in OWN_RELIEF:
+            characters[where & hills] = ord("∩")
+        foreground[where] = np.clip(np.array(text_colour) * shade[where][:, np.newaxis], 0, 255)
+        background[where] = np.clip(np.array(back_colour) * shade[where][:, np.newaxis], 0, 255)
+        # Hills stand out a little lighter than the flat land around them.
+        lighter = where & hills
+        foreground[lighter] = np.clip(foreground[lighter] * 1.1, 0, 255)
 
 
 def river_sides(world: World) -> np.ndarray:
@@ -164,7 +231,7 @@ def draw_world(
     y: int,
     width: int,
     height: int,
-    view: str = "height",
+    view: str = "biome",
 ) -> None:
     """Draw a part of the world into a rectangle of the console.
 
@@ -207,11 +274,12 @@ def camera_for(world_size: int, view_size: int, focus: int) -> int:
 def describe_terrain(world: World, x: int, y: int) -> str:
     """Return a short name for the terrain of one region, for the info panel."""
     height = float(world.elevation[x, y])
-    if world.lake[x, y]:
-        return "Lake"
-    if world.river[x, y]:
-        return f"{_land_name(height)}, river"
-    return _land_name(height)
+    if height <= 0.0 and world.biome[x, y] == Biome.OCEAN:
+        return _land_name(height)  # deep sea, sea or shallows
+    name = BIOME_NAMES[Biome(int(world.biome[x, y]))]
+    if HILL_LEVEL <= height < MOUNTAIN_LEVEL and world.biome[x, y] not in OWN_RELIEF:
+        name = f"{name} hills"
+    return f"{name}, river" if world.river[x, y] else name
 
 
 def _land_name(height: float) -> str:

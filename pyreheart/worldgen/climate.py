@@ -47,9 +47,10 @@ COAST_REACH = 5.0  # how many regions inland that extra rain reaches
 STEADY_WIND = 0.85  # the main wind blows this share of the time, the opposite the rest
 
 # How wet each belt of latitude is, as (degrees, wetness). The dry belt
-# around 30 degrees is where the Sahara lies on Earth.
+# around 30 degrees is where the Sahara lies on Earth; it is dry enough here
+# for a real desert between the jungle and the temperate lands.
 RAIN_BELTS = [
-    (15.0, 1.0), (22.0, 0.8), (30.0, 0.55), (40.0, 0.8),
+    (15.0, 1.0), (23.0, 0.9), (28.0, 0.4), (33.0, 0.3), (40.0, 0.75),
     (50.0, 1.0), (60.0, 0.9), (70.0, 0.7), (85.0, 0.45),
 ]  # fmt: skip
 

@@ -21,7 +21,7 @@ POLAR_BAND = 0.2
 
 @dataclass
 class World:
-    """One generated world. A later step adds biomes."""
+    """One generated world."""
 
     seed: int
     width: int  # number of regions from west to east
@@ -34,6 +34,7 @@ class World:
     flow: np.ndarray  # how much water passes through every region, [x, y]
     river: np.ndarray  # True where a river runs, [x, y]
     lake: np.ndarray  # True where a lake lies, [x, y]
+    biome: np.ndarray  # the kind of landscape: a number of Biome in biomes.py, [x, y]
 
     @property
     def land(self) -> np.ndarray:
