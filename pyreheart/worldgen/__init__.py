@@ -1,0 +1,13 @@
+"""Builds the world from a seed. Nothing in this package draws anything.
+
+The world is built in layers that each use the layers before them:
+height first, later climate, water and biomes (see DESIGN.md).
+
+The most important promise of this package: the same seed always gives
+exactly the same world, on every computer.
+"""
+
+from pyreheart.worldgen.generator import generate_world
+from pyreheart.worldgen.world import World
+
+__all__ = ["World", "generate_world"]

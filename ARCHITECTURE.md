@@ -15,11 +15,12 @@ and bots check it and how screenshots are made.
 | --- | --- | --- |
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
-| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | planned |
+| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layer 1: height) |
 | `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | planned |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
 | `docs/screenshots/` | Screenshots that show each visual step. | started |
+| `tools/` | Helper scripts for development, such as making preview pictures. | started |
 
 ## Files so far
 
@@ -29,6 +30,35 @@ and bots check it and how screenshots are made.
 - `pyreheart/ui/window.py`: opens the window, whole-number scaling (also with desktop scaling such as 125%), fullscreen, quit.
 - `pyreheart/ui/test_screen.py`: a temporary screen that shows the font and colours. The world map will replace it.
 - `pyreheart/__main__.py`: the starting point of the program.
+- `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.
+- `pyreheart/worldgen/world.py`: the `World`, which holds everything known about one generated world.
+- `pyreheart/worldgen/elevation.py`: layer 1, the height of the land and the depth of the sea.
+- `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
+- `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
+- `pyreheart/render/world_view.py`: draws the world map (a working version that shows height only).
+- `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
+- `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
+
+## The world
+
+The world map is a grid of *regions*. Everything known about the world is
+stored as grids of numbers (numpy arrays) indexed `[x, y]`: x from west to
+east, y from north to south, the same order the screen uses.
+
+The world is built in layers, each using the ones before it: height first,
+then climate, water and biomes. Height runs from -1.0 (deepest sea) through
+0.0 (sea level) to 1.0 (highest peak).
+
+Rules that keep worlds the same on every computer:
+
+- Random numbers come from a hash of the seed and a position, never from a
+  generator that depends on the order of the calls.
+- Every part of the generator gets its own seed (`derive_seed`), so changing
+  one part does not shift the randomness of another.
+- The maths only uses plus, minus, times, divide and square root. Functions
+  like sine can differ in the last digit between computers.
+- A test holds the fingerprint of a known world, so worlds never change by
+  accident.
 
 ## The screen
 
@@ -46,6 +76,7 @@ python -m venv .venv
 .venv/bin/python -m pyreheart                            # open the game window
 .venv/bin/python -m pyreheart --screenshot shot.png      # save a screenshot, no window
 .venv/bin/pytest                                         # run the tests
+.venv/bin/python tools/world_previews.py                 # remake the world pictures
 ```
 
 Keys in the window: `F11` or `Alt+Enter` for fullscreen, `Esc` to quit.

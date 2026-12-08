@@ -18,8 +18,8 @@ dev = ["pytest>=8"]
 requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
-[tool.setuptools]
-packages = ["pyreheart", "pyreheart.render", "pyreheart.ui"]
+[tool.setuptools.packages.find]
+include = ["pyreheart*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
