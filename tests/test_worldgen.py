@@ -11,7 +11,7 @@ from pyreheart.worldgen.grid import connected_to_edge, distance_from, largest_ar
 from pyreheart.worldgen.noise import derive_seed, gradient_noise, hash01, hash_u64
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND
 
-SHAPES = [(64, 64), (48, 96)]
+SHAPES = [(64, 88), (64, 64), (48, 96)]  # the chosen size first, then two others
 SEEDS = range(1, 31)
 
 
@@ -54,6 +54,7 @@ def test_known_worlds_do_not_change_by_accident():
     worlds, update the codes below. If it fails for any other reason, worlds
     are no longer the same everywhere, and that must be fixed.
     """
+    assert fingerprint(generate_world(1)) == "1f1bb6edfc050271"  # the default size
     assert fingerprint(generate_world(1, 64, 64)) == "bcb921ee0673ab78"
     assert fingerprint(generate_world(1, 48, 96)) == "0eae1de271198865"
 
@@ -82,6 +83,11 @@ def test_every_world_is_sound(width, height):
         # There are mountains, and they stand on land.
         assert (world.elevation >= MOUNTAIN_LEVEL).any()
     assert poles == {"north", "south"}  # both kinds of world occur
+
+
+def test_default_world_size():
+    world = generate_world(1)
+    assert (world.width, world.height) == (64, 88)
 
 
 def test_latitude_points_to_the_pole():

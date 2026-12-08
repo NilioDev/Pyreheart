@@ -7,9 +7,12 @@ from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed, hash01
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World
 
-# The size of the world map in regions. Both are easy to change here.
+# The size of the world map in regions. Chosen from screenshots: long enough
+# for a stretched-out continent, wide enough to fill the screen nicely. Both
+# are easy to change here, and will be looked at again once the world gets
+# villages and towns: the world must stay densely filled.
 DEFAULT_WIDTH = 64
-DEFAULT_HEIGHT = 64
+DEFAULT_HEIGHT = 88
 
 # What every world must have. A candidate that fails is thrown away and the
 # next one is tried, so the player never gets a broken world.

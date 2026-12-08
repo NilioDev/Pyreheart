@@ -3,7 +3,7 @@
 Run from the repository root:  python tools/world_previews.py
 
 It writes these pictures:
-- Overviews: whole worlds for several seeds, in two map shapes.
+- Overview: whole worlds for several seeds.
 - Layouts: one world in the game screen, inside two sketches of the future
   interface.
 - Sizes: one seed in several world sizes, both as whole worlds side by side
@@ -20,9 +20,9 @@ from pyreheart.render.screenshot import console_to_pixels
 from pyreheart.render.world_view import draw_world
 from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, draw_mockup, new_screen
 from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.generator import DEFAULT_HEIGHT, DEFAULT_WIDTH
 
 OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
-SHAPES = [(64, 64), (48, 96)]
 OVERVIEW_SEEDS = [1, 2, 3, 4, 5, 6]
 SCREEN_SEED = 4
 SIZE_CANDIDATES = [(48, 96), (64, 64), (64, 88), (80, 80)]
@@ -36,9 +36,9 @@ def save(pixels: np.ndarray, name: str, scale: int = 2) -> None:
     print(f"Saved {OUTPUT / name}")
 
 
-def overview(shape: tuple[int, int], columns: int = 3) -> np.ndarray:
+def overview(columns: int = 3) -> np.ndarray:
     """Draw whole worlds in a grid, one per seed, with a caption each."""
-    width, height = shape
+    width, height = DEFAULT_WIDTH, DEFAULT_HEIGHT
     gap = 2
     cell_height = height + 4  # the world plus two caption lines and spacing
     rows = -(-len(OVERVIEW_SEEDS) // columns)  # divide, rounding up
@@ -58,17 +58,14 @@ def overview(shape: tuple[int, int], columns: int = 3) -> np.ndarray:
 
 
 def game_screens() -> np.ndarray:
-    """Draw the four game screens (2 shapes x 2 layouts) in one picture."""
-    rows = []
+    """Draw one world in the game screen, in both interface sketches."""
+    world = generate_world(SCREEN_SEED)
+    screens = []
     for layout in ("bottom", "sidebar"):
-        screens = []
-        for width, height in SHAPES:
-            world = generate_world(SCREEN_SEED, width, height)
-            console = new_screen()
-            draw_mockup(console, world, width // 2, height // 2, layout)
-            screens.append(console_to_pixels(console))
-        rows.append(np.concatenate(screens, axis=1))
-    return np.concatenate(rows, axis=0)
+        console = new_screen()
+        draw_mockup(console, world, world.width // 2, world.height // 2, layout)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=1)
 
 
 def sizes_whole() -> np.ndarray:
@@ -104,8 +101,7 @@ def sizes_in_game_screen() -> np.ndarray:
 
 
 def main() -> None:
-    for width, height in SHAPES:
-        save(overview((width, height)), f"worlds-{width}x{height}.png")
+    save(overview(), "worlds.png")
     save(game_screens(), "world-in-game-screen.png")
     save(sizes_whole(), "world-sizes-whole.png")
     save(sizes_in_game_screen(), "world-sizes-in-game-screen.png")
