@@ -25,8 +25,14 @@ from pyreheart.worldgen.noise import derive_seed, fractal_noise, smoothstep
 WARM_END_DEGREES = 15.0
 POLE_END_DEGREES = 85.0
 
-SEA_LEVEL_WARMTH = 27.0  # degrees Celsius at sea level at the warm end
-SEA_LEVEL_COLD = -18.0  # degrees Celsius at sea level at the pole end
+# The temperature at sea level along the continent, in degrees Celsius, as
+# (latitude, temperature) with latitude 0.0 at the warm end and 1.0 at the
+# pole end. It freezes from 0.86 on, so the frozen land stays one part of
+# the world and does not take over. Move that point to grow or shrink it.
+SEA_LEVEL_TEMPERATURES = [
+    (0.0, 27.0), (0.3, 20.0), (0.55, 12.0), (0.75, 5.0),
+    (0.86, 0.0), (0.94, -9.0), (1.0, -18.0),
+]  # fmt: skip
 COOLING_WITH_HEIGHT = 20.0  # degrees colder on the highest peak than at sea level
 
 WETTEST_RAINFALL = 2800.0  # millimetres of rain per year, as a scale for the rest
@@ -105,10 +111,7 @@ def generate_rainfall(seed: int, elevation: np.ndarray, latitude: np.ndarray) ->
 
 def _sea_level_temperature(latitude) -> np.ndarray:
     """Temperature at sea level: warm at the warm end, freezing at the pole."""
-    latitude = np.asarray(latitude, dtype=np.float64)
-    # The curve is flatter in the warm part and steeper towards the pole.
-    towards_pole = latitude * (0.25 + 0.75 * latitude)
-    return SEA_LEVEL_WARMTH + (SEA_LEVEL_COLD - SEA_LEVEL_WARMTH) * towards_pole
+    return _curve(SEA_LEVEL_TEMPERATURES, latitude)
 
 
 def _rain_from_wind(ground: np.ndarray, is_sea: np.ndarray, from_west: bool) -> np.ndarray:
