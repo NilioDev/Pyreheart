@@ -1,10 +1,7 @@
 # Pyreheart
 
-Pyreheart is a turn-based ASCII roguelike. It plays like Diablo 2 and Grim Dawn,
-in a randomly generated, deadly world that looks like Dwarf Fortress and comes
-alive through light, weather and effects.
-
-Everything you see in the game is a text character. No sprites, no images.
+Pyreheart is a turn-based ASCII roguelike. Everything you see in the game is a
+text character. No sprites, no images.
 
 ## Status
 
