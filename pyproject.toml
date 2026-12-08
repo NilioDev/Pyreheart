@@ -1,0 +1,25 @@
+[project]
+name = "pyreheart"
+version = "0.0.1"
+description = "A turn-based ASCII roguelike in a generated, deadly world."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "tcod>=20.1",     # console, window, input (later: field of view, pathfinding)
+    "numpy>=2",      # fast maths on whole grids at once
+    "pillow>=10",    # turns the font into tiles and saves screenshots as PNG
+    "fonttools>=4",  # reads which characters the font contains
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["pyreheart", "pyreheart.render", "pyreheart.ui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
