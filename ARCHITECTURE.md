@@ -26,7 +26,7 @@ and bots check it and how screenshots are made.
 - `pyreheart/config.py`: the fixed numbers everyone shares (grid of 80 x 45 cells, 8 x 8 pixels per cell).
 - `pyreheart/render/tileset.py`: turns the font into pixel-exact 8 x 8 tiles.
 - `pyreheart/render/screenshot.py`: turns a console into a picture or a PNG file, without a window.
-- `pyreheart/ui/window.py`: opens the window, whole-number scaling, fullscreen, quit.
+- `pyreheart/ui/window.py`: opens the window, whole-number scaling (also with desktop scaling such as 125%), fullscreen, quit.
 - `pyreheart/ui/test_screen.py`: a temporary screen that shows the font and colours. The world map will replace it.
 - `pyreheart/__main__.py`: the starting point of the program.
 

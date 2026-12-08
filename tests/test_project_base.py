@@ -7,6 +7,7 @@ from pyreheart import config
 from pyreheart.render.screenshot import console_to_pixels, save_screenshot
 from pyreheart.render.tileset import font_codepoints, load_tileset
 from pyreheart.ui.test_screen import draw_test_screen, new_console
+from pyreheart.ui.window import window_size_for_density
 
 
 def test_grid_is_16_by_9():
@@ -76,3 +77,17 @@ def test_same_screen_gives_the_same_picture():
     draw_test_screen(first)
     draw_test_screen(second)
     assert np.array_equal(console_to_pixels(first), console_to_pixels(second))
+
+
+def test_window_uses_whole_pixels_with_desktop_scaling():
+    """With desktop scaling (125%, 150%, ...) the zoom in real pixels stays whole."""
+    assert window_size_for_density(1.0) == (1280, 720)  # 2x, no scaling
+    assert window_size_for_density(1.25) == (1024, 576)  # 1024 * 1.25 = 1280 real pixels, 2x
+    assert window_size_for_density(1.5) == (1280, 720)  # 1280 * 1.5 = 1920 real pixels, 3x
+    assert window_size_for_density(2.0) == (1280, 720)  # 2560 real pixels, 4x
+    for density in (1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0):
+        width, height = window_size_for_density(density)
+        # The real pixels must be enough for a whole-number zoom of 640 x 360.
+        zoom = int(width * density) // 640
+        assert zoom >= 2
+        assert int(height * density) // 360 == zoom

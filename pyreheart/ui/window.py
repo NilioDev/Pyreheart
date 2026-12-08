@@ -3,8 +3,16 @@
 The window always shows the full 80 x 45 grid. It is scaled by whole numbers
 only (2x, 3x, ...), so the font stays sharp. Any space that is left over, for
 example on an ultra-wide monitor, becomes a black border.
+
+Desktop scaling: many desktops enlarge everything, for example to 125%. The
+window then has two sizes: the size the desktop talks about ("desktop units")
+and the number of real pixels on the monitor. At 125% a window of 1280 units
+is 1600 real pixels wide. If we ignored this, the desktop would stretch our
+picture by 1.25 and the font would turn blurry. So we ask for the real pixels
+(the "high DPI" flag below) and do our whole-number scaling on those.
 """
 
+import math
 from collections.abc import Callable
 
 import tcod.console
@@ -36,8 +44,13 @@ def run_window(
         tileset=load_tileset(),
         title=config.WINDOW_TITLE,
         vsync=True,
-        sdl_window_flags=tcod.context.SDL_WINDOW_RESIZABLE,
+        # ALLOW_HIGHDPI: give us the real pixels of the monitor (see the top
+        # of this file), instead of letting the desktop stretch the picture.
+        sdl_window_flags=(
+            tcod.context.SDL_WINDOW_RESIZABLE | tcod.context.SDL_WINDOW_ALLOW_HIGHDPI
+        ),
     ) as context:
+        _fit_window_to_real_pixels(context)
         frames = 0
         while max_frames is None or frames < max_frames:
             draw(console)
@@ -53,6 +66,36 @@ def run_window(
                     window = context.sdl_window
                     if window is not None:
                         window.fullscreen = not window.fullscreen
+
+
+def window_size_for_density(density: float) -> tuple[int, int]:
+    """Return the window size, in desktop units, that gives a sharp picture.
+
+    ``density`` is how many real pixels fit in one desktop unit: 1.0 without
+    desktop scaling, 1.25 at 125%, 2.0 at 200%.
+
+    We first pick the whole-number zoom in real pixels (never bigger than the
+    default would look), then work back to the desktop units that hold exactly
+    that many pixels. Rounding up keeps the window from ending up one pixel
+    too small, which would make the zoom drop a step.
+    """
+    zoom = max(1, math.floor(config.DEFAULT_WINDOW_SCALE * density))
+    width = math.ceil(config.BASE_PIXEL_WIDTH * zoom / density)
+    height = math.ceil(config.BASE_PIXEL_HEIGHT * zoom / density)
+    return width, height
+
+
+def _fit_window_to_real_pixels(context: tcod.context.Context) -> None:
+    """Resize the new window so the grid fills it at a whole-number zoom."""
+    window, renderer = context.sdl_window, context.sdl_renderer
+    if window is None or renderer is None:
+        return
+    tcod.event.get()  # let the desktop tell us about the window first
+    # Compare the two sizes of the window to find the desktop scaling.
+    density = renderer.output_size[0] / window.size[0]
+    wanted = window_size_for_density(density)
+    if window.size != wanted:
+        window.size = wanted
 
 
 def _wants_to_quit(event: tcod.event.Event) -> bool:
