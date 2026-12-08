@@ -10,6 +10,9 @@ It writes these pictures:
   and as they sit in the game screen.
 - Climate: height, temperature and rainfall of the same worlds side by side,
   as whole worlds and in the game screen.
+- Map screen: the real world map screen of the game, at the north and the
+  south of one world.
+- Relief: one world without slope shading, with it, and with stronger shading.
 """
 
 from pathlib import Path
@@ -19,8 +22,10 @@ import numpy as np
 import tcod.console
 from PIL import Image
 
+from pyreheart.render import world_view
 from pyreheart.render.screenshot import console_to_pixels
 from pyreheart.render.world_view import VIEWS, draw_world, terrain_cells
+from pyreheart.ui.map_screen import MapScreen
 from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, TITLE, draw_mockup, new_screen
 from pyreheart.worldgen import generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
@@ -265,6 +270,40 @@ def climate_in_game_screen() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def map_screen() -> np.ndarray:
+    """Draw the real map screen twice: the cold north and the warm south of a world."""
+    screen = MapScreen(seed=SCREEN_SEED)
+    screens = []
+    for step_x, step_y in ((-6, -1000), (4, 1000)):
+        screen.move_cursor(step_x, step_y)  # all the way north, then all the way south
+        screen.move_cursor(0, 12 if step_y < 0 else -12)
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
+
+
+def relief() -> np.ndarray:
+    """Draw one world three times: no slope shading, as built, and stronger."""
+    world = generate_world(SCREEN_SEED)
+    built = world_view.SHADE_PER_RISE
+    choices = [("no shading", 0.0), ("shading as built", built), ("strong shading", built * 2)]
+    gap = 2
+    console = tcod.console.Console(
+        gap + len(choices) * (world.width + gap), world.height + 4, order="F"
+    )
+    console.clear(bg=BACKGROUND)
+    for index, (label, strength) in enumerate(choices):
+        x = gap + index * (world.width + gap)
+        # The strength is a fixed setting of the game; it is only changed
+        # here, for the length of one drawing, to show the difference.
+        world_view.SHADE_PER_RISE = strength
+        draw_world(console, world, 0, 0, x, 1, world.width, world.height)
+        console.print(x, world.height + 2, label, fg=TEXT)
+    world_view.SHADE_PER_RISE = built
+    return console_to_pixels(console)
+
+
 def main() -> None:
     save(overview(), "worlds.png")
     save(game_screens(), "world-in-game-screen.png")
@@ -274,6 +313,8 @@ def main() -> None:
     save(climate_in_game_screen(), "climate-in-game-screen.png")
     save(water_in_game_screen(), "water-in-game-screen.png")
     save(biome_legend(), "biome-legend.png")
+    save(map_screen(), "map-screen.png")
+    save(relief(), "relief.png")
 
 
 if __name__ == "__main__":

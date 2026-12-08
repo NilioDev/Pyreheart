@@ -11,35 +11,13 @@ layouts are sketched so they can be compared:
 The real interface is designed later; this file will be replaced then.
 """
 
-from dataclasses import dataclass
-
 import tcod.console
 
-from pyreheart import config
 from pyreheart.render.world_view import camera_for, describe_terrain, draw_world
+from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel, new_console
 from pyreheart.worldgen.world import World
 
-BACKGROUND = (10, 10, 16)
-FRAME = (90, 90, 110)
-TITLE = (200, 170, 110)
-TEXT = (170, 170, 185)
-DIM = (95, 95, 115)
 PLAYER = (255, 255, 255)
-
-
-@dataclass(frozen=True)
-class Rect:
-    """A rectangle on the screen, in cells."""
-
-    x: int
-    y: int
-    width: int
-    height: int
-
-    @property
-    def inner(self) -> "Rect":
-        """The space inside the frame of this rectangle."""
-        return Rect(self.x + 1, self.y + 1, self.width - 2, self.height - 2)
 
 
 # For each layout: where the map goes, whether it has a frame, and the other
@@ -94,7 +72,7 @@ def draw_mockup(
     """
     console.clear(bg=BACKGROUND)
     if LAYOUTS[layout]["map_frame"]:
-        _draw_panel(console, LAYOUTS[layout]["map"], "WORLD MAP")
+        draw_panel(console, LAYOUTS[layout]["map"], "WORLD MAP")
     area = _map_view(layout)
     camera_x = camera_for(world.width, area.width, focus_x)
     camera_y = camera_for(world.height, area.height, focus_y)
@@ -104,7 +82,7 @@ def draw_mockup(
     console.print(area.x + focus_x - camera_x, area.y + focus_y - camera_y, "@", fg=PLAYER)
 
     for rect, title in LAYOUTS[layout]["panels"]:
-        _draw_panel(console, rect, title)
+        draw_panel(console, rect, title)
         inner = rect.inner
         if title == "LOCATION":
             # The one panel that already shows something real.
@@ -123,12 +101,6 @@ def draw_mockup(
             console.print(inner.x + 1, inner.y + 1, "(later)", fg=DIM)
 
 
-def _draw_panel(console: tcod.console.Console, rect: Rect, title: str) -> None:
-    """Draw an empty frame with a title in its top edge."""
-    console.draw_frame(rect.x, rect.y, rect.width, rect.height, fg=FRAME, bg=BACKGROUND)
-    console.print(rect.x + 2, rect.y, f" {title} ", fg=TITLE, bg=BACKGROUND)
-
-
 def new_screen() -> tcod.console.Console:
     """Create an empty console of the game's fixed grid size."""
-    return tcod.console.Console(config.GRID_WIDTH, config.GRID_HEIGHT, order="F")
+    return new_console()
