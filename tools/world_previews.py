@@ -10,8 +10,8 @@ It writes these pictures:
   and as they sit in the game screen.
 - Climate: height, temperature and rainfall of the same worlds side by side,
   as whole worlds and in the game screen.
-- Map screen: the real world map screen of the game, at the north and the
-  south of one world.
+- Map screen: the real world map screen of the game, at the start of a
+  journey and some days later.
 - Relief: one world without slope shading, with it, and with stronger shading.
 """
 
@@ -271,12 +271,13 @@ def climate_in_game_screen() -> np.ndarray:
 
 
 def map_screen() -> np.ndarray:
-    """Draw the real map screen twice: the cold north and the warm south of a world."""
+    """Draw the real map screen twice: at the start of a journey and some days in."""
     screen = MapScreen(seed=SCREEN_SEED)
     screens = []
-    for step_x, step_y in ((-6, -1000), (4, 1000)):
-        screen.move_cursor(step_x, step_y)  # all the way north, then all the way south
-        screen.move_cursor(0, 12 if step_y < 0 else -12)
+    for steps in (0, 30):
+        for _ in range(steps):
+            screen.walk(0, -1)  # north; a step into water simply does nothing
+            screen.walk(1, -1)
         console = new_screen()
         screen.draw(console)
         screens.append(console_to_pixels(console))

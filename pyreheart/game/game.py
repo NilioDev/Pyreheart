@@ -1,0 +1,95 @@
+"""One game in progress: the world, where the player is and what time it is."""
+
+from dataclasses import dataclass, field
+
+from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
+from pyreheart.game.travel import (
+    blocked_because,
+    minutes_to_cross,
+    starting_region,
+)
+from pyreheart.worldgen import World, generate_world
+from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
+
+MESSAGES_KEPT = 50  # older messages are forgotten
+
+
+@dataclass(frozen=True)
+class Step:
+    """What happened when the player tried to do something."""
+
+    moved: bool  # did the player end up in another region?
+    minutes: int  # how much time passed
+    message: str | None  # what the player is told, if anything
+
+
+@dataclass
+class Game:
+    """The whole state of one game. The rules change it, the screens show it."""
+
+    world: World
+    player_x: int
+    player_y: int
+    clock: Clock = field(default_factory=Clock)
+    turn: int = 0  # how many turns the player has taken
+    messages: list[str] = field(default_factory=list)  # the newest message is last
+
+    @classmethod
+    def new(cls, seed: int) -> "Game":
+        """Start a new game in the world of this seed."""
+        world = generate_world(seed)
+        x, y = starting_region(world)
+        game = cls(world, x, y)
+        game._tell(f"Your journey begins in the {_biome_name(world, x, y)}.")
+        return game
+
+    def step(self, step_x: int, step_y: int) -> Step:
+        """Try to walk one region. A step that succeeds is one turn.
+
+        ``step_x`` and ``step_y`` are -1, 0 or 1: one region west or east,
+        north or south. Walking into water does nothing and costs no time.
+        """
+        x, y = self.player_x + step_x, self.player_y + step_y
+        reason = blocked_because(self.world, x, y)
+        if reason is not None:
+            self._tell(reason)
+            return Step(moved=False, minutes=0, message=reason)
+
+        diagonal = step_x != 0 and step_y != 0
+        minutes = minutes_to_cross(self.world, x, y, diagonal)
+        before = self.world.biome[self.player_x, self.player_y]
+        self.player_x, self.player_y = x, y
+        self._pass_turn(minutes)
+        message = None
+        if self.world.biome[x, y] != before:
+            # Only a change of landscape is worth a message.
+            message = _entering(self.world, x, y)
+            self._tell(message)
+        return Step(moved=True, minutes=minutes, message=message)
+
+    def wait(self) -> Step:
+        """Stay where you are for an hour. Waiting is one turn too."""
+        self._pass_turn(MINUTES_PER_HOUR)
+        return Step(moved=False, minutes=MINUTES_PER_HOUR, message=None)
+
+    def _pass_turn(self, minutes: int) -> None:
+        self.clock.advance(minutes)
+        self.turn += 1
+
+    def _tell(self, message: str) -> None:
+        if self.messages and self.messages[-1] == message:
+            return  # do not say the same thing twice in a row
+        self.messages.append(message)
+        del self.messages[:-MESSAGES_KEPT]
+
+
+def _biome_name(world: World, x: int, y: int) -> str:
+    """The name of the biome of a region, in small letters."""
+    return BIOME_NAMES[Biome(int(world.biome[x, y]))].lower()
+
+
+def _entering(world: World, x: int, y: int) -> str:
+    """The message for walking into another kind of landscape."""
+    if world.biome[x, y] == Biome.FROZEN_LAKE:
+        return "You step onto the frozen lake."
+    return f"You enter the {_biome_name(world, x, y)}."

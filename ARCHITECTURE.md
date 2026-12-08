@@ -16,7 +16,7 @@ and bots check it and how screenshots are made.
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
 | `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 4: height, climate, water, biomes) |
-| `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | planned |
+| `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | started (the player on the world map, travel time, the clock) |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
 | `docs/screenshots/` | Screenshots that show each visual step. | started |
@@ -29,7 +29,10 @@ and bots check it and how screenshots are made.
 - `pyreheart/render/screenshot.py`: turns a console into a picture or a PNG file, without a window.
 - `pyreheart/ui/window.py`: opens the window, whole-number scaling (also with desktop scaling such as 125%), fullscreen, quit; hands key presses and mouse actions to the screen that is shown.
 - `pyreheart/ui/panels.py`: small building blocks every screen shares (rectangles, framed panels, the empty screen).
-- `pyreheart/ui/map_screen.py`: the world map screen: the map with a cursor, scrolling, the map views and the panel that tells what lies under the cursor.
+- `pyreheart/ui/map_screen.py`: the world map screen: the map with the player on it, walking, scrolling, looking with the mouse, the map views and the panels with the time, the messages and the location.
+- `pyreheart/game/game.py`: one game in progress: the world, where the player is, the clock, the turn counter and the messages. Walking and waiting are turns.
+- `pyreheart/game/travel.py`: where the player can walk, how long crossing a region takes per biome, and where a journey starts.
+- `pyreheart/game/clock.py`: the clock of the game world (days, hours, minutes).
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/__main__.py`: the starting point of the program.
 - `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.

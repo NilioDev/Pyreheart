@@ -1,89 +1,103 @@
-"""Tests for the world map screen: cursor, scrolling, views and the info panel."""
+"""Tests for the world map screen: walking, scrolling, looking and the panels."""
 
 import numpy as np
 import pytest
 import tcod.event
 
 from pyreheart.render.world_view import VIEWS, describe_terrain, slope_shade
-from pyreheart.ui.map_screen import CURSOR_BACK, LOCATION_PANEL, MAP_AREA, SCROLL_MARGIN, MapScreen
+from pyreheart.ui.map_screen import (
+    JOURNEY_PANEL,
+    LOCATION_PANEL,
+    LOOK_BACK,
+    MAP_AREA,
+    MESSAGES_PANEL,
+    PLAYER_BACK,
+    SCROLL_MARGIN,
+    MapScreen,
+)
 from pyreheart.ui.panels import new_console
 
 
 @pytest.fixture
 def screen():
-    """A map screen on world 1, looking at its middle in the biome view."""
+    """A map screen with a new game in world 1."""
     return MapScreen(seed=1)
 
 
-def key(sym, shift=False, repeat=False):
+def key(sym, repeat=False):
     """Make the event of one key press, as the window would hand it over."""
-    mod = tcod.event.Modifier.SHIFT if shift else tcod.event.Modifier.NONE
-    return tcod.event.KeyDown(scancode=tcod.event.Scancode.UNKNOWN, sym=sym, mod=mod, repeat=repeat)
+    return tcod.event.KeyDown(
+        scancode=tcod.event.Scancode.UNKNOWN, sym=sym, mod=tcod.event.Modifier.NONE, repeat=repeat
+    )
 
 
 def text_in(console, rect):
-    """Return the text of a panel as one string per row."""
-    rows = console.rgb["ch"][rect.x : rect.x + rect.width, rect.y : rect.y + rect.height]
-    return ["".join(chr(code) for code in rows[:, y]) for y in range(rect.height)]
+    """Return the text of a panel as one string."""
+    cells = console.rgb["ch"][rect.x : rect.x + rect.width, rect.y : rect.y + rect.height]
+    return "\n".join("".join(chr(code) for code in cells[:, y]) for y in range(rect.height))
 
 
-def test_cursor_never_leaves_the_world(screen):
-    world = screen.world
-    screen.move_cursor(-1000, -1000)
-    assert (screen.cursor_x, screen.cursor_y) == (0, 0)
-    screen.move_cursor(1000, 1000)
-    assert (screen.cursor_x, screen.cursor_y) == (world.width - 1, world.height - 1)
+def player_cell(screen):
+    """The cell of the screen where the player is drawn."""
+    game = screen.game
+    return (game.player_x - screen.camera_x, game.player_y - screen.camera_y)
 
 
-def test_map_scrolls_along_with_the_cursor(screen):
-    world = screen.world
-    start = screen.camera_y
-    screen.move_cursor(0, 1)
-    assert screen.camera_y == start  # one step in the middle of the view: no scrolling
-    for _ in range(MAP_AREA.height):
-        screen.move_cursor(0, 1)
-    # The view has followed, and the cursor kept its distance from the edge.
-    assert screen.camera_y > start
-    assert screen.cursor_y - screen.camera_y == MAP_AREA.height - 1 - SCROLL_MARGIN
-    # At the far end the view stops at the edge of the world.
-    screen.move_cursor(0, 1000)
+def test_keys_walk_the_player(screen):
+    game = screen.game
+    x, y = game.player_x, game.player_y
+    screen.handle_event(key(tcod.event.KeySym.UP))
+    screen.handle_event(key(tcod.event.KeySym.KP_8, repeat=True))  # a held key keeps walking
+    assert (game.player_x, game.player_y) == (x, y - 2)
+    assert game.turn == 2
+    screen.handle_event(key(tcod.event.KeySym.KP_9))  # the numpad also walks diagonally
+    assert (game.player_x, game.player_y) == (x + 1, y - 3)
+    screen.handle_event(key(tcod.event.KeySym.PERIOD))  # wait
+    assert game.turn == 4 and (game.player_x, game.player_y) == (x + 1, y - 3)
+
+
+def test_map_scrolls_along_with_the_player(screen):
+    game, world = screen.game, screen.world
+    # The journey starts in the south, so the view starts at the south edge.
     assert screen.camera_y == world.height - MAP_AREA.height
-    screen.move_cursor(0, -1000)
-    assert screen.camera_y == 0
+    for _ in range(40):
+        screen.walk(0, -1)
+        screen.walk(-1, 0)  # sidestep, in case something blocks the way north
+        # The player always stays in view.
+        assert 0 <= game.player_y - screen.camera_y < MAP_AREA.height
+    assert screen.camera_y < world.height - MAP_AREA.height  # the view has followed
+    # While walking north the player keeps a margin to the top edge of the view.
+    assert game.player_y - screen.camera_y >= SCROLL_MARGIN or screen.camera_y == 0
 
 
-def test_mouse_points_without_scrolling(screen):
-    camera = (screen.camera_x, screen.camera_y)
-    screen.point_at(MAP_AREA.width // 2, 0)  # the top row of the map area
-    assert (screen.camera_x, screen.camera_y) == camera
-    assert screen.cursor_y == screen.camera_y
-    # Pointing at the bar below the map leaves the cursor where it is.
-    before = (screen.cursor_x, screen.cursor_y)
-    screen.point_at(LOCATION_PANEL.x + 3, LOCATION_PANEL.y + 3)
-    assert (screen.cursor_x, screen.cursor_y) == before
-    # Pointing at the open sea beside the world picks the nearest region.
+def test_mouse_looks_without_walking_or_scrolling(screen):
+    game = screen.game
+    before = (game.player_x, game.player_y, game.turn, screen.camera_x, screen.camera_y)
+    screen.handle_event(tcod.event.MouseMotion(position=tcod.event.Point(40.5, 3.2)))
+    assert screen.look == (40 + screen.camera_x, 3 + screen.camera_y)
+    assert (game.player_x, game.player_y, game.turn, screen.camera_x, screen.camera_y) == before
+    console = new_console()
+    screen.draw(console)
+    assert tuple(console.rgb["bg"][40, 3]) == LOOK_BACK
+    panel = text_in(console, LOCATION_PANEL)
+    assert "LOOKING AT" in panel
+    assert describe_terrain(screen.world, *screen.look) in panel
+    # Pointing at the open sea beside the world looks at the nearest region.
     screen.point_at(0, 10)
-    assert screen.cursor_x == 0
+    assert screen.look[0] == 0
+    # Pointing at the bar, or walking on, stops the looking.
+    screen.point_at(LOCATION_PANEL.x + 3, LOCATION_PANEL.y + 3)
+    assert screen.look is None
+    screen.point_at(40, 3)
+    screen.walk(0, -1)
+    assert screen.look is None
 
 
-def test_mouse_wheel_scrolls_and_keeps_the_cursor_in_view(screen):
-    screen.handle_event(tcod.event.MouseWheel(x=0, y=-100, flipped=False))  # far down
-    assert screen.camera_y == screen.world.height - MAP_AREA.height
-    assert screen.camera_y <= screen.cursor_y < screen.camera_y + MAP_AREA.height
+def test_mouse_wheel_scrolls_and_the_next_step_comes_back(screen):
     screen.handle_event(tcod.event.MouseWheel(x=0, y=100, flipped=False))  # far up
     assert screen.camera_y == 0
-    assert screen.cursor_y < MAP_AREA.height
-
-
-def test_keys_move_the_cursor_and_shift_moves_it_faster(screen):
-    x, y = screen.cursor_x, screen.cursor_y
-    screen.handle_event(key(tcod.event.KeySym.RIGHT))
-    screen.handle_event(key(tcod.event.KeySym.DOWN, repeat=True))  # a held key keeps moving
-    assert (screen.cursor_x, screen.cursor_y) == (x + 1, y + 1)
-    screen.handle_event(key(tcod.event.KeySym.LEFT, shift=True))
-    assert screen.cursor_x == x + 1 - 5
-    screen.handle_event(key(tcod.event.KeySym.KP_7))  # the numpad also moves diagonally
-    assert (screen.cursor_x, screen.cursor_y) == (x - 5, y)
+    screen.walk(0, -1)
+    assert 0 <= screen.game.player_y - screen.camera_y < MAP_AREA.height
 
 
 def test_tab_goes_through_all_views_and_back(screen):
@@ -97,23 +111,31 @@ def test_tab_goes_through_all_views_and_back(screen):
     assert screen.view == VIEWS[0]
 
 
-def test_n_makes_the_next_world():
-    screen = MapScreen(seed=3)
-    screen.move_cursor(5, 5)
+def test_n_starts_a_new_game_in_the_next_world(screen):
+    screen.walk(0, -1)
     screen.handle_event(key(tcod.event.KeySym.N))
-    world = screen.world
-    assert world.seed == 4
-    assert (screen.cursor_x, screen.cursor_y) == (world.width // 2, world.height // 2)
+    assert screen.world.seed == 2
+    assert screen.game.turn == 0
 
 
-def test_screen_shows_the_cursor_and_what_lies_under_it(screen):
+def test_screen_shows_the_player_the_time_and_the_messages(screen):
     console = new_console()
     screen.draw(console)
-    cursor_cell = (screen.cursor_x - screen.camera_x, screen.cursor_y - screen.camera_y)
-    assert tuple(console.rgb["bg"][cursor_cell]) == CURSOR_BACK
-    panel = "\n".join(text_in(console, LOCATION_PANEL))
-    assert describe_terrain(screen.world, screen.cursor_x, screen.cursor_y) in panel
-    assert f"Region {screen.cursor_x}, {screen.cursor_y}" in panel
+    cell = player_cell(screen)
+    assert console.rgb["ch"][cell] == ord("@")
+    assert tuple(console.rgb["bg"][cell]) == PLAYER_BACK
+    assert "Day 1, 08:00" in text_in(console, JOURNEY_PANEL)
+    assert "Your journey begins" in text_in(console, MESSAGES_PANEL)
+    location = text_in(console, LOCATION_PANEL)
+    game = screen.game
+    assert "LOCATION" in location
+    assert describe_terrain(screen.world, game.player_x, game.player_y) in location
+    assert "Cross" in location
+    # After a step the clock on the screen has moved on.
+    screen.walk(0, -1)
+    screen.draw(console)
+    assert game.clock.describe() in text_in(console, JOURNEY_PANEL)
+    assert "Turn 1" in text_in(console, JOURNEY_PANEL)
     # Every view can be drawn.
     for view in VIEWS:
         screen.view = view
