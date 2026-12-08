@@ -2,10 +2,11 @@
 
 import numpy as np
 
+from pyreheart.worldgen.climate import generate_rainfall, generate_temperature
 from pyreheart.worldgen.elevation import generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed, hash01
-from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World
+from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
 
 # The size of the world map in regions. Chosen from screenshots: long enough
 # for a stretched-out continent, wide enough to fill the screen nicely. Both
@@ -33,29 +34,48 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
     # The cold end of the continent is north or south, decided by the seed.
     pole = "north" if hash01(derive_seed(seed, "pole"))[0] < 0.5 else "south"
 
+    # Layer 1: height. Try candidates until one passes all the checks.
     for attempt in range(MAX_ATTEMPTS):
         elevation = generate_elevation(derive_seed(seed, "elevation", attempt), width, height, pole)
-        world = World(seed=seed, width=width, height=height, pole=pole, elevation=elevation)
-        if not world_problems(world):
-            return world
-    raise WorldGenerationError(f"no acceptable world for seed {seed} at {width}x{height}")
+        if not elevation_problems(elevation, pole):
+            break
+    else:
+        raise WorldGenerationError(f"no acceptable world for seed {seed} at {width}x{height}")
+
+    # Layer 2: climate, which follows from the height and the latitude.
+    latitude = latitude_grid(width, height, pole)
+    climate_seed = derive_seed(seed, "climate")
+    return World(
+        seed=seed,
+        width=width,
+        height=height,
+        pole=pole,
+        elevation=elevation,
+        temperature=generate_temperature(climate_seed, elevation, latitude),
+        rainfall=generate_rainfall(climate_seed, elevation, latitude),
+    )
 
 
 def world_problems(world: World) -> list[str]:
     """Return what is wrong with a world. An empty list means it is fine."""
+    return elevation_problems(world.elevation, world.pole)
+
+
+def elevation_problems(elevation: np.ndarray, pole: str) -> list[str]:
+    """Return what is wrong with a height map. An empty list means it is fine."""
     problems = []
-    land = world.land
+    land = elevation > 0.0
     land_cells = int(land.sum())
     if land_cells < MIN_LAND_SHARE * land.size:
         problems.append("too little land")
         return problems
 
-    polar = world.latitude >= 1.0 - POLAR_BAND
+    polar = latitude_grid(*elevation.shape, pole) >= 1.0 - POLAR_BAND
     if int((land & polar).sum()) < MIN_POLAR_LAND_SHARE * int(polar.sum()):
         problems.append("polar region too small")
     if largest_area_size(land) < MIN_MAIN_CONTINENT_SHARE * land_cells:
         problems.append("land is too scattered")
-    mountain_cells = int((world.elevation >= MOUNTAIN_LEVEL).sum())
+    mountain_cells = int((elevation >= MOUNTAIN_LEVEL).sum())
     if not MIN_MOUNTAIN_SHARE * land_cells <= mountain_cells <= MAX_MOUNTAIN_SHARE * land_cells:
         problems.append("too few or too many mountains")
     return problems

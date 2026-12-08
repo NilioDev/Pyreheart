@@ -1,8 +1,13 @@
 """Draws the world map onto a console.
 
-This is a working version that only shows height: sea, plains, hills and
-mountains. The real look of the world map (biomes, shading, colour variation)
-comes in a later step and will replace the colours chosen here.
+This is a working version with three views of the same world:
+
+- "height": sea, plains, hills and mountains.
+- "temperature": the land coloured from cold (white, blue) to hot (red).
+- "rainfall": the land coloured from dry (sand) to wet (deep green, teal).
+
+The real look of the world map (biomes, shading, colour variation) comes in a
+later step and will replace the colours chosen here.
 """
 
 import numpy as np
@@ -26,7 +31,41 @@ PEAKS = ("▲", (240, 240, 245), (92, 90, 92))
 OUTSIDE_WORLD = DEEP_SEA
 
 
-def terrain_cells(world: World) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+# Colour scales as (value, colour) pairs; colours in between are blended.
+TEMPERATURE_COLOURS = [
+    (-25.0, (235, 240, 250)),
+    (-10.0, (150, 185, 235)),
+    (0.0, (70, 130, 200)),
+    (8.0, (60, 150, 110)),
+    (15.0, (120, 170, 60)),
+    (21.0, (215, 190, 60)),
+    (27.0, (205, 80, 45)),
+]
+RAINFALL_COLOURS = [
+    (0.0, (214, 190, 130)),
+    (250.0, (190, 175, 100)),
+    (500.0, (140, 160, 70)),
+    (1000.0, (60, 130, 60)),
+    (1700.0, (25, 105, 95)),
+    (2600.0, (20, 70, 130)),
+]
+
+VIEWS = ("height", "temperature", "rainfall")
+
+
+def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.ndarray) -> np.ndarray:
+    """Turn a grid of values into a grid of colours, blending between the stops."""
+    values = np.asarray(values, dtype=np.float64)
+    colours = np.empty((*values.shape, 3), dtype=np.float64)
+    colours[...] = stops[0][1]
+    for (low, low_colour), (high, high_colour) in zip(stops, stops[1:]):
+        share = np.clip((values - low) / (high - low), 0.0, 1.0)[..., np.newaxis]
+        blend = np.asarray(low_colour) + (np.asarray(high_colour) - np.asarray(low_colour)) * share
+        colours = np.where((values >= low)[..., np.newaxis], blend, colours)
+    return np.round(colours).astype(np.uint8)
+
+
+def terrain_cells(world: World, view: str = "height") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the character, text colour and background colour of every region.
 
     All three are grids indexed [x, y], just like the world itself.
@@ -50,6 +89,16 @@ def terrain_cells(world: World) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         characters[where] = ord(character)
         foreground[where] = text_colour
         background[where] = back_colour
+
+    if view != "height":
+        # Keep the sea and the terrain characters, but colour the land by
+        # the chosen measure. The characters become a darker shade of it.
+        values = world.temperature if view == "temperature" else world.rainfall
+        stops = TEMPERATURE_COLOURS if view == "temperature" else RAINFALL_COLOURS
+        land = world.land
+        colours = colour_scale(stops, values)
+        background[land] = colours[land]
+        foreground[land] = (colours[land] * 0.7).astype(np.uint8)
     return characters, foreground, background
 
 
@@ -62,6 +111,7 @@ def draw_world(
     y: int,
     width: int,
     height: int,
+    view: str = "height",
 ) -> None:
     """Draw a part of the world into a rectangle of the console.
 
@@ -80,7 +130,7 @@ def draw_world(
     if first_x >= last_x or first_y >= last_y:
         return
 
-    characters, foreground, background = terrain_cells(world)
+    characters, foreground, background = terrain_cells(world, view)
     on_screen = console.rgb[
         x + first_x - camera_x : x + last_x - camera_x,
         y + first_y - camera_y : y + last_y - camera_y,
