@@ -23,6 +23,7 @@ from pyreheart.render.world_view import VIEWS, draw_world
 from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, draw_mockup, new_screen
 from pyreheart.worldgen import generate_world
 from pyreheart.worldgen.climate import east_wind_share
+from pyreheart.worldgen.grid import area_sizes
 from pyreheart.worldgen.generator import DEFAULT_HEIGHT, DEFAULT_WIDTH
 
 OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
@@ -58,7 +59,10 @@ def overview(columns: int = 3) -> np.ndarray:
         draw_world(console, world, 0, 0, x, y, width, height)
         land = round(100 * float(world.land.mean()))
         console.print(x, y + height + 1, f"seed {seed}  {width} x {height}", fg=TEXT)
-        console.print(x, y + height + 2, f"land {land}%  pole: {world.pole}", fg=DIM)
+        rivers = round(100 * float(world.river.sum()) / float(world.land.sum()))
+        console.print(
+            x, y + height + 2, f"land {land}%  rivers on {rivers}% of it  pole: {world.pole}", fg=DIM
+        )
     return console_to_pixels(console)
 
 
@@ -71,6 +75,24 @@ def game_screens() -> np.ndarray:
         draw_mockup(console, world, world.width // 2, world.height // 2, layout)
         screens.append(console_to_pixels(console))
     return np.concatenate(screens, axis=1)
+
+
+def water_in_game_screen() -> np.ndarray:
+    """Draw two parts of one world in the game screen: a lake and a large river."""
+    world = generate_world(SCREEN_SEED)
+    lake_sizes = area_sizes(world.lake)
+    lake_x, lake_y = (int(v) for v in np.unravel_index(lake_sizes.argmax(), lake_sizes.shape))
+    # The largest river in a different part of the world than that lake.
+    rows = np.arange(world.height)[np.newaxis, :]
+    elsewhere = world.river & (np.abs(rows - lake_y) >= 30)
+    river_flow = np.where(elsewhere, world.flow, 0.0)
+    river_x, river_y = (int(v) for v in np.unravel_index(river_flow.argmax(), river_flow.shape))
+    screens = []
+    for focus_x, focus_y in ((lake_x, lake_y), (river_x, river_y)):
+        console = new_screen()
+        draw_mockup(console, world, focus_x, focus_y, "bottom")
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
 
 
 def sizes_whole() -> np.ndarray:
@@ -151,6 +173,7 @@ def main() -> None:
     save(sizes_in_game_screen(), "world-sizes-in-game-screen.png")
     save(climate_overview(), "climate.png")
     save(climate_in_game_screen(), "climate-in-game-screen.png")
+    save(water_in_game_screen(), "water-in-game-screen.png")
 
 
 if __name__ == "__main__":

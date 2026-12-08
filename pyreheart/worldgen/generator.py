@@ -6,6 +6,7 @@ from pyreheart.worldgen.climate import generate_rainfall, generate_temperature
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed, hash01
+from pyreheart.worldgen.water import generate_water
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
 
 # The size of the world map in regions. Chosen from screenshots: long enough
@@ -45,14 +46,23 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
     # Layer 2: climate, which follows from the height and the latitude.
     latitude = latitude_grid(width, height, pole)
     climate_seed = derive_seed(seed, "climate")
+    temperature = generate_temperature(climate_seed, elevation, latitude)
+    rainfall = generate_rainfall(climate_seed, elevation, latitude)
+
+    # Layer 3: water, which follows the rain down the slopes to the sea.
+    water = generate_water(derive_seed(seed, "water"), elevation, temperature, rainfall)
     return World(
         seed=seed,
         width=width,
         height=height,
         pole=pole,
         elevation=elevation,
-        temperature=generate_temperature(climate_seed, elevation, latitude),
-        rainfall=generate_rainfall(climate_seed, elevation, latitude),
+        temperature=temperature,
+        rainfall=rainfall,
+        downstream=water.downstream,
+        flow=water.flow,
+        river=water.river,
+        lake=water.lake,
     )
 
 
