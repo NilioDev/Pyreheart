@@ -13,15 +13,17 @@ It writes these pictures:
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import tcod.console
 from PIL import Image
 
 from pyreheart.render.screenshot import console_to_pixels
-from pyreheart.render.world_view import VIEWS, draw_world
-from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, draw_mockup, new_screen
+from pyreheart.render.world_view import VIEWS, draw_world, terrain_cells
+from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, TITLE, draw_mockup, new_screen
 from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.climate import east_wind_share
 from pyreheart.worldgen.grid import area_sizes
 from pyreheart.worldgen.generator import DEFAULT_HEIGHT, DEFAULT_WIDTH
@@ -93,6 +95,103 @@ def water_in_game_screen() -> np.ndarray:
         draw_mockup(console, world, focus_x, focus_y, "bottom")
         screens.append(console_to_pixels(console))
     return np.concatenate(screens, axis=0)
+
+
+# The biomes in the order of the legend, each with a line on where it is found.
+LEGEND = [
+    ("POLAR: FROZEN ALL YEAR", [
+        (Biome.ICE_SHEET, "the coldest lowland"),
+        (Biome.GLACIER, "ice on polar hills and peaks"),
+        (Biome.PACK_ICE, "frozen sea"),
+        (Biome.TUNDRA, "moss and low shrubs"),
+        (Biome.POLAR_BARRENS, "tundra country, too dry"),
+        (Biome.FROZEN_BOG, "tundra soaked by water"),
+        (Biome.FROZEN_LAKE, "a lake under ice"),
+    ]),
+    ("COLD: LONG WINTERS", [
+        (Biome.TAIGA, "dark needle forest"),
+        (Biome.COLD_STEPPE, "taiga country, too dry"),
+        (Biome.BOG, "taiga soaked by water"),
+        (Biome.ALPINE_MEADOW, "cold because it lies high"),
+    ]),
+    ("TEMPERATE", [
+        (Biome.GRASSLAND, "open green land"),
+        (Biome.STEPPE, "dry grass"),
+        (Biome.FOREST, "leaf forest"),
+        (Biome.DEEP_FOREST, "the wettest, oldest forest"),
+        (Biome.MARSH, "lowland soaked by water"),
+    ]),
+    ("WARM", [
+        (Biome.DESERT, "hardly any rain"),
+        (Biome.SCRUBLAND, "dry, thorny bush"),
+        (Biome.SAVANNA, "grass with scattered trees"),
+        (Biome.JUNGLE, "hot and very wet"),
+        (Biome.SWAMP, "warm lowland under water"),
+    ]),
+    ("HIGH GROUND AND WATER", [
+        (Biome.MOUNTAINS, "bare rock"),
+        (Biome.SNOW_PEAKS, "mountains under snow"),
+        (Biome.LAKE, "open water"),
+    ]),
+]  # fmt: skip
+LEGEND_SEEDS = range(1, 21)
+
+
+def biome_legend() -> np.ndarray:
+    """Draw every biome as a small sample, with its name and its share of the land."""
+    # How much of the land each biome covers, on average over a number of worlds.
+    share = dict.fromkeys(Biome, 0.0)
+    for seed in LEGEND_SEEDS:
+        world = generate_world(seed)
+        for biome in Biome:
+            cells = world.biome == int(biome)
+            whole = ~world.land if biome == Biome.PACK_ICE else world.land
+            share[biome] += float((cells & whole).sum()) / float(whole.sum()) / len(LEGEND_SEEDS)
+
+    sample_width, sample_height = 8, 2
+    column_width = 50
+    columns = [LEGEND[:2], LEGEND[2:]]  # polar and cold on the left, the rest on the right
+    tallest = max(sum(2 + 3 * len(biomes) for _, biomes in column) for column in columns)
+    console = tcod.console.Console(2 + column_width * len(columns), tallest + 1, order="F")
+    console.clear(bg=BACKGROUND)
+    for number, column in enumerate(columns):
+        x, y = 2 + number * column_width, 1
+        for title, biomes in column:
+            console.print(x, y, title, fg=TITLE)
+            y += 2
+            y = _legend_entries(console, x, y, biomes, share, sample_width, sample_height)
+    note = f"Share of the land, average of {len(LEGEND_SEEDS)} worlds."
+    console.print(2, console.height - 2, note, fg=DIM)
+    return console_to_pixels(console)
+
+
+def _legend_entries(console, x, y, biomes, share, sample_width, sample_height) -> int:
+    """Draw the entries of one group of the legend; return the row below them."""
+    for biome, where in biomes:
+        # A tiny flat world of one biome, drawn the same way as the real map.
+        sample = SimpleNamespace(
+            width=sample_width,
+            height=sample_height,
+            elevation=np.full((sample_width, sample_height), 0.1, dtype=np.float32),
+            biome=np.full((sample_width, sample_height), int(biome), dtype=np.int8),
+            lake=np.full((sample_width, sample_height), biome == Biome.LAKE),
+            river=np.zeros((sample_width, sample_height), dtype=bool),
+            downstream=np.full((sample_width, sample_height), -1, dtype=np.int8),
+            flow=np.zeros((sample_width, sample_height), dtype=np.float32),
+            land=np.ones((sample_width, sample_height), dtype=bool),
+        )
+        if biome in (Biome.MOUNTAINS, Biome.SNOW_PEAKS):
+            sample.elevation[:] = 0.7
+        characters, foreground, background = terrain_cells(sample, "biome")
+        cells = console.rgb[x : x + sample_width, y : y + sample_height]
+        cells["ch"], cells["fg"], cells["bg"] = characters, foreground, background
+        unit = "of the sea" if biome == Biome.PACK_ICE else ""
+        percent = round(100 * share[biome])
+        amount = f"{percent}%" if percent >= 1 else "under 1%"
+        console.print(x + sample_width + 2, y, BIOME_NAMES[biome], fg=TEXT)
+        console.print(x + sample_width + 2, y + 1, f"{where} · {amount} {unit}".rstrip(), fg=DIM)
+        y += 3
+    return y
 
 
 def sizes_whole() -> np.ndarray:
@@ -174,6 +273,7 @@ def main() -> None:
     save(climate_overview(), "climate.png")
     save(climate_in_game_screen(), "climate-in-game-screen.png")
     save(water_in_game_screen(), "water-in-game-screen.png")
+    save(biome_legend(), "biome-legend.png")
 
 
 if __name__ == "__main__":

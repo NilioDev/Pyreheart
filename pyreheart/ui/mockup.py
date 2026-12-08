@@ -85,7 +85,7 @@ def draw_mockup(
     focus_x: int,
     focus_y: int,
     layout: str,
-    view: str = "height",
+    view: str = "biome",
 ) -> None:
     """Draw the world inside the outlines of a layout.
 
