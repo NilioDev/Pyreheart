@@ -93,7 +93,6 @@ def draw_mockup(
                 f"Temp   {round(float(world.temperature[focus_x, focus_y]))}°C",
                 f"Rain   {round(float(world.rainfall[focus_x, focus_y]))} mm",
                 f"Seed {world.seed}   {world.width} x {world.height}",
-                f"Pole: {world.pole}",
             ]
             for row, line in enumerate(lines[: inner.height - 1]):
                 console.print(inner.x + 1, inner.y + 1 + row, line, fg=TEXT)

@@ -68,10 +68,9 @@ def test_known_worlds_do_not_change_by_accident():
 @pytest.mark.parametrize("width,height", SHAPES)
 def test_every_world_is_sound(width, height):
     """Many seeds: each world passes the generator's own checks and more."""
-    poles = set()
     for seed in SEEDS:
         world = generate_world(seed, width, height)
-        poles.add(world.pole)
+        assert world.pole == "north"  # the pole is always at the top of the map
         assert world.elevation.shape == (width, height)
         assert world.elevation.min() >= -1.0 and world.elevation.max() <= 1.0
         assert world_problems(world) == []
@@ -92,7 +91,6 @@ def test_every_world_is_sound(width, height):
         assert area_sizes(land)[land].min() >= MIN_ISLAND_SIZE
         # There are mountains, and they stand on land.
         assert (world.elevation >= MOUNTAIN_LEVEL).any()
-    assert poles == {"north", "south"}  # both kinds of world occur
 
 
 def test_default_world_size():
