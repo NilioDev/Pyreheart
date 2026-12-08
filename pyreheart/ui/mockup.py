@@ -3,10 +3,10 @@
 Nothing here works yet: the panels are empty frames with a title. Two
 layouts are sketched so they can be compared:
 
+- "bottom": the map over the full width of the screen with one bar along the
+  bottom, closer to Diablo. This is the direction Nilio prefers.
 - "sidebar": a panel on the right and a message log below the map, the
   classic roguelike layout.
-- "bottom": the map over the full width with one bar along the bottom, closer
-  to Diablo.
 
 The real interface is designed later; this file will be replaced then.
 """
@@ -16,7 +16,7 @@ from dataclasses import dataclass
 import tcod.console
 
 from pyreheart import config
-from pyreheart.render.world_view import describe_terrain, draw_world
+from pyreheart.render.world_view import camera_for, describe_terrain, draw_world
 from pyreheart.worldgen.world import World
 
 BACKGROUND = (10, 10, 16)
@@ -42,10 +42,21 @@ class Rect:
         return Rect(self.x + 1, self.y + 1, self.width - 2, self.height - 2)
 
 
-# For each layout: where the map goes, and the other panels with their titles.
+# For each layout: where the map goes, whether it has a frame, and the other
+# panels with their titles.
 LAYOUTS = {
+    "bottom": {
+        "map": Rect(0, 0, 80, 35),
+        "map_frame": False,
+        "panels": [
+            (Rect(0, 35, 20, 10), "CHARACTER"),
+            (Rect(20, 35, 38, 10), "MESSAGES"),
+            (Rect(58, 35, 22, 10), "LOCATION"),
+        ],
+    },
     "sidebar": {
         "map": Rect(0, 0, 58, 38),
+        "map_frame": True,
         "panels": [
             (Rect(58, 0, 22, 14), "CHARACTER"),
             (Rect(58, 14, 22, 12), "LOCATION"),
@@ -53,21 +64,19 @@ LAYOUTS = {
             (Rect(0, 38, 80, 7), "MESSAGES"),
         ],
     },
-    "bottom": {
-        "map": Rect(0, 0, 80, 35),
-        "panels": [
-            (Rect(0, 35, 20, 10), "CHARACTER"),
-            (Rect(20, 35, 38, 10), "MESSAGES"),
-            (Rect(58, 35, 22, 10), "LOCATION"),
-        ],
-    },
 }
+
+
+def _map_view(layout: str) -> Rect:
+    """Return the part of the screen where the world itself is drawn."""
+    map_rect = LAYOUTS[layout]["map"]
+    return map_rect.inner if LAYOUTS[layout]["map_frame"] else map_rect
 
 
 def map_view_size(layout: str) -> tuple[int, int]:
     """Return how many regions of the world fit in the map panel (width, height)."""
-    inner = LAYOUTS[layout]["map"].inner
-    return inner.width, inner.height
+    view = _map_view(layout)
+    return view.width, view.height
 
 
 def draw_mockup(
@@ -75,17 +84,17 @@ def draw_mockup(
 ) -> None:
     """Draw the world inside the outlines of a layout.
 
-    ``focus_x`` and ``focus_y`` are the region the view is centred on; an "@"
-    marks it, where the player would stand.
+    ``focus_x`` and ``focus_y`` are the region the view follows; an "@" marks
+    it, where the player would stand.
     """
     console.clear(bg=BACKGROUND)
-    map_rect = LAYOUTS[layout]["map"]
-    _draw_panel(console, map_rect, "WORLD MAP")
-    view = map_rect.inner
-    camera_x = focus_x - view.width // 2
-    camera_y = focus_y - view.height // 2
+    if LAYOUTS[layout]["map_frame"]:
+        _draw_panel(console, LAYOUTS[layout]["map"], "WORLD MAP")
+    view = _map_view(layout)
+    camera_x = camera_for(world.width, view.width, focus_x)
+    camera_y = camera_for(world.height, view.height, focus_y)
     draw_world(console, world, camera_x, camera_y, view.x, view.y, view.width, view.height)
-    console.print(view.x + view.width // 2, view.y + view.height // 2, "@", fg=PLAYER)
+    console.print(view.x + focus_x - camera_x, view.y + focus_y - camera_y, "@", fg=PLAYER)
 
     for rect, title in LAYOUTS[layout]["panels"]:
         _draw_panel(console, rect, title)

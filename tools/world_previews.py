@@ -2,10 +2,12 @@
 
 Run from the repository root:  python tools/world_previews.py
 
-It writes two kinds of pictures:
-- An overview: whole worlds for several seeds, in both map shapes.
-- Game screens: one world as it sits in the screen, inside the outlines of
-  the future interface, for both map shapes and both layouts.
+It writes these pictures:
+- Overviews: whole worlds for several seeds, in two map shapes.
+- Layouts: one world in the game screen, inside two sketches of the future
+  interface.
+- Sizes: one seed in several world sizes, both as whole worlds side by side
+  and as they sit in the game screen.
 """
 
 from pathlib import Path
@@ -23,6 +25,7 @@ OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 SHAPES = [(64, 64), (48, 96)]
 OVERVIEW_SEEDS = [1, 2, 3, 4, 5, 6]
 SCREEN_SEED = 4
+SIZE_CANDIDATES = [(48, 96), (64, 64), (64, 88), (80, 80)]
 
 
 def save(pixels: np.ndarray, name: str, scale: int = 2) -> None:
@@ -57,7 +60,7 @@ def overview(shape: tuple[int, int], columns: int = 3) -> np.ndarray:
 def game_screens() -> np.ndarray:
     """Draw the four game screens (2 shapes x 2 layouts) in one picture."""
     rows = []
-    for layout in ("sidebar", "bottom"):
+    for layout in ("bottom", "sidebar"):
         screens = []
         for width, height in SHAPES:
             world = generate_world(SCREEN_SEED, width, height)
@@ -68,10 +71,44 @@ def game_screens() -> np.ndarray:
     return np.concatenate(rows, axis=0)
 
 
+def sizes_whole() -> np.ndarray:
+    """Draw one seed in every candidate size, side by side at the same scale."""
+    gap = 2
+    tallest = max(height for _, height in SIZE_CANDIDATES)
+    total_width = gap + sum(width + gap for width, _ in SIZE_CANDIDATES)
+    console = tcod.console.Console(total_width, tallest + 6, order="F")
+    console.clear(bg=BACKGROUND)
+    x = gap
+    for width, height in SIZE_CANDIDATES:
+        world = generate_world(SCREEN_SEED, width, height)
+        draw_world(console, world, 0, 0, x, 1, width, height)
+        land_regions = int(world.land.sum())
+        console.print(x, tallest + 2, f"{width} x {height}", fg=TEXT)
+        console.print(x, tallest + 3, f"{width * height} regions", fg=DIM)
+        console.print(x, tallest + 4, f"{land_regions} of them land", fg=DIM)
+        x += width + gap
+    return console_to_pixels(console)
+
+
+def sizes_in_game_screen() -> np.ndarray:
+    """Draw the candidate sizes in the game screen with the bar at the bottom."""
+    screens = []
+    for width, height in SIZE_CANDIDATES:
+        world = generate_world(SCREEN_SEED, width, height)
+        console = new_screen()
+        draw_mockup(console, world, width // 2, height // 2, "bottom")
+        screens.append(console_to_pixels(console))
+    top = np.concatenate(screens[:2], axis=1)
+    bottom = np.concatenate(screens[2:], axis=1)
+    return np.concatenate([top, bottom], axis=0)
+
+
 def main() -> None:
     for width, height in SHAPES:
         save(overview((width, height)), f"worlds-{width}x{height}.png")
     save(game_screens(), "world-in-game-screen.png")
+    save(sizes_whole(), "world-sizes-whole.png")
+    save(sizes_in_game_screen(), "world-sizes-in-game-screen.png")
 
 
 if __name__ == "__main__":

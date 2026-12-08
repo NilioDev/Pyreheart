@@ -21,7 +21,9 @@ HILLS = ("∩", (128, 126, 78), (46, 70, 36))
 MOUNTAINS = ("▲", (150, 150, 156), (62, 60, 58))
 PEAKS = ("▲", (240, 240, 245), (92, 90, 92))
 
-OUTSIDE_WORLD = (" ", (0, 0, 0), (6, 6, 10))
+# What lies beyond the edge of the world map: open sea, as far as the eye
+# can see. It looks the same as deep sea, so the edge of the world is invisible.
+OUTSIDE_WORLD = DEEP_SEA
 
 
 def terrain_cells(world: World) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -65,7 +67,7 @@ def draw_world(
 
     ``camera_x`` and ``camera_y`` say which region is shown in the top-left
     corner of the rectangle. ``x``, ``y``, ``width`` and ``height`` say where
-    the rectangle is on the console. Parts beyond the world stay dark.
+    the rectangle is on the console. Beyond the world lies open sea.
     """
     character, text_colour, back_colour = OUTSIDE_WORLD
     console.draw_rect(x, y, width, height, ord(character), fg=text_colour, bg=back_colour)
@@ -86,6 +88,17 @@ def draw_world(
     on_screen["ch"] = characters[first_x:last_x, first_y:last_y]
     on_screen["fg"] = foreground[first_x:last_x, first_y:last_y]
     on_screen["bg"] = background[first_x:last_x, first_y:last_y]
+
+
+def camera_for(world_size: int, view_size: int, focus: int) -> int:
+    """Return where the view starts along one direction (x or y).
+
+    The view is centred on ``focus``, but it never slides past the edge of
+    the world. A world smaller than the view is centred in it.
+    """
+    if world_size <= view_size:
+        return -((view_size - world_size) // 2)
+    return min(max(focus - view_size // 2, 0), world_size - view_size)
 
 
 def describe_terrain(world: World, x: int, y: int) -> str:
