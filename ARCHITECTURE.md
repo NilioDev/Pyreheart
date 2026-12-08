@@ -15,7 +15,7 @@ and bots check it and how screenshots are made.
 | --- | --- | --- |
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
-| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layer 1: height) |
+| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 and 2: height, climate) |
 | `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | planned |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
@@ -33,9 +33,10 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.
 - `pyreheart/worldgen/world.py`: the `World`, which holds everything known about one generated world.
 - `pyreheart/worldgen/elevation.py`: layer 1, the height of the land and the depth of the sea.
+- `pyreheart/worldgen/climate.py`: layer 2, temperature and rainfall (wind, sea and rain shadow).
 - `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
-- `pyreheart/render/world_view.py`: draws the world map (a working version that shows height only).
+- `pyreheart/render/world_view.py`: draws the world map (a working version with three views: height, temperature, rainfall).
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 
@@ -47,7 +48,8 @@ east, y from north to south, the same order the screen uses.
 
 The world is built in layers, each using the ones before it: height first,
 then climate, water and biomes. Height runs from -1.0 (deepest sea) through
-0.0 (sea level) to 1.0 (highest peak).
+0.0 (sea level) to 1.0 (highest peak). Temperature is the yearly average in
+degrees Celsius, rainfall is in millimetres per year.
 
 Rules that keep worlds the same on every computer:
 

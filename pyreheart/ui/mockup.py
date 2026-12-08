@@ -80,7 +80,12 @@ def map_view_size(layout: str) -> tuple[int, int]:
 
 
 def draw_mockup(
-    console: tcod.console.Console, world: World, focus_x: int, focus_y: int, layout: str
+    console: tcod.console.Console,
+    world: World,
+    focus_x: int,
+    focus_y: int,
+    layout: str,
+    view: str = "height",
 ) -> None:
     """Draw the world inside the outlines of a layout.
 
@@ -90,11 +95,13 @@ def draw_mockup(
     console.clear(bg=BACKGROUND)
     if LAYOUTS[layout]["map_frame"]:
         _draw_panel(console, LAYOUTS[layout]["map"], "WORLD MAP")
-    view = _map_view(layout)
-    camera_x = camera_for(world.width, view.width, focus_x)
-    camera_y = camera_for(world.height, view.height, focus_y)
-    draw_world(console, world, camera_x, camera_y, view.x, view.y, view.width, view.height)
-    console.print(view.x + focus_x - camera_x, view.y + focus_y - camera_y, "@", fg=PLAYER)
+    area = _map_view(layout)
+    camera_x = camera_for(world.width, area.width, focus_x)
+    camera_y = camera_for(world.height, area.height, focus_y)
+    draw_world(
+        console, world, camera_x, camera_y, area.x, area.y, area.width, area.height, view
+    )
+    console.print(area.x + focus_x - camera_x, area.y + focus_y - camera_y, "@", fg=PLAYER)
 
     for rect, title in LAYOUTS[layout]["panels"]:
         _draw_panel(console, rect, title)
@@ -105,9 +112,9 @@ def draw_mockup(
                 f"Region {focus_x}, {focus_y}",
                 describe_terrain(world, focus_x, focus_y),
                 f"Height {float(world.elevation[focus_x, focus_y]):+.2f}",
-                "",
-                f"Seed {world.seed}",
-                f"World {world.width} x {world.height}",
+                f"Temp   {round(float(world.temperature[focus_x, focus_y]))}°C",
+                f"Rain   {round(float(world.rainfall[focus_x, focus_y]))} mm",
+                f"Seed {world.seed}   {world.width} x {world.height}",
                 f"Pole: {world.pole}",
             ]
             for row, line in enumerate(lines[: inner.height - 1]):
