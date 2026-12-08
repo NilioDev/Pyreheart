@@ -6,8 +6,14 @@ import numpy as np
 import pytest
 
 from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.elevation import LAND_SHARE, MIN_ISLAND_SIZE
 from pyreheart.worldgen.generator import world_problems
-from pyreheart.worldgen.grid import connected_to_edge, distance_from, largest_area_size
+from pyreheart.worldgen.grid import (
+    area_sizes,
+    connected_to_edge,
+    distance_from,
+    largest_area_size,
+)
 from pyreheart.worldgen.noise import derive_seed, gradient_noise, hash01, hash_u64
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND
 
@@ -54,9 +60,9 @@ def test_known_worlds_do_not_change_by_accident():
     worlds, update the codes below. If it fails for any other reason, worlds
     are no longer the same everywhere, and that must be fixed.
     """
-    assert fingerprint(generate_world(1)) == "1f1bb6edfc050271"  # the default size
-    assert fingerprint(generate_world(1, 64, 64)) == "bcb921ee0673ab78"
-    assert fingerprint(generate_world(1, 48, 96)) == "0eae1de271198865"
+    assert fingerprint(generate_world(1)) == "6b8b33bb058cf4fa"  # the default size
+    assert fingerprint(generate_world(1, 64, 64)) == "f5c905b9446c1576"
+    assert fingerprint(generate_world(1, 48, 96)) == "063a076419515132"
 
 
 @pytest.mark.parametrize("width,height", SHAPES)
@@ -80,6 +86,10 @@ def test_every_world_is_sound(width, height):
         # The polar region has enough land for a whole act.
         polar = world.latitude >= 1.0 - POLAR_BAND
         assert (land & polar).sum() >= 0.4 * polar.sum()
+        # Every world has the same share of land to play in.
+        assert abs(float(land.mean()) - LAND_SHARE) <= 0.015
+        # No specks of land: the continent and every island are worth a visit.
+        assert area_sizes(land)[land].min() >= MIN_ISLAND_SIZE
         # There are mountains, and they stand on land.
         assert (world.elevation >= MOUNTAIN_LEVEL).any()
     assert poles == {"north", "south"}  # both kinds of world occur
@@ -110,3 +120,5 @@ def test_grid_helpers():
     reached = connected_to_edge(ring)
     assert reached[0, 0] and not reached[2, 2]
     assert largest_area_size(ring) == 16
+    sizes = area_sizes(ring)
+    assert sizes[0, 0] == 16 and sizes[2, 2] == 1 and sizes[1, 1] == 0

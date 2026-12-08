@@ -51,24 +51,35 @@ def connected_to_edge(mask: np.ndarray) -> np.ndarray:
         reached = grown
 
 
-def largest_area_size(mask: np.ndarray) -> int:
-    """Return the number of cells in the largest connected area of ``mask``."""
+def area_sizes(mask: np.ndarray) -> np.ndarray:
+    """Return for every cell of ``mask`` the size of the connected area it is in.
+
+    Cells are connected when they touch side to side, not corner to corner.
+    Cells outside the mask get 0. With land as the mask, this tells for
+    every region how large the continent or island is that it belongs to.
+    """
     width, height = mask.shape
+    sizes = np.zeros(mask.shape, dtype=np.int64)
     seen = np.zeros_like(mask)
-    largest = 0
     for start_x, start_y in zip(*np.nonzero(mask)):
         if seen[start_x, start_y]:
             continue
         # Walk outwards from this cell to every cell connected to it.
-        size = 0
-        queue = deque([(int(start_x), int(start_y))])
+        area = [(int(start_x), int(start_y))]
         seen[start_x, start_y] = True
+        queue = deque(area)
         while queue:
             x, y = queue.popleft()
-            size += 1
             for nx, ny in ((x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)):
                 if 0 <= nx < width and 0 <= ny < height and mask[nx, ny] and not seen[nx, ny]:
                     seen[nx, ny] = True
+                    area.append((nx, ny))
                     queue.append((nx, ny))
-        largest = max(largest, size)
-    return largest
+        for x, y in area:
+            sizes[x, y] = len(area)
+    return sizes
+
+
+def largest_area_size(mask: np.ndarray) -> int:
+    """Return the number of cells in the largest connected area of ``mask``."""
+    return int(area_sizes(mask).max())
