@@ -6,6 +6,9 @@ This is a working version with three views of the same world:
 - "temperature": the land coloured from cold (white, blue) to hot (red).
 - "rainfall": the land coloured from dry (sand) to wet (deep green, teal).
 
+Rivers and lakes are drawn on top in every view. A river is a line that runs
+from region to region without a break.
+
 The real look of the world map (biomes, shading, colour variation) comes in a
 later step and will replace the colours chosen here.
 """
@@ -13,6 +16,7 @@ later step and will replace the colours chosen here.
 import numpy as np
 import tcod.console
 
+from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
 
 PEAK_LEVEL = 0.8  # mountains from here up are drawn as snowy peaks
@@ -25,6 +29,21 @@ PLAINS = (".", (58, 104, 54), (30, 66, 34))
 HILLS = ("∩", (128, 126, 78), (46, 70, 36))
 MOUNTAINS = ("▲", (150, 150, 156), (62, 60, 58))
 PEAKS = ("▲", (240, 240, 245), (92, 90, 92))
+LAKE = ("~", (120, 170, 225), (44, 92, 158))
+
+RIVER_COLOUR = (96, 160, 232)
+GREAT_RIVER_COLOUR = (170, 214, 250)
+GREAT_RIVER_FLOW = 60.0  # rivers that carry at least this much water are drawn brighter
+
+# The line character for a river, by the sides of the region it touches.
+# The key adds up 1 for north, 2 for east, 4 for south and 8 for west.
+RIVER_CHARACTERS = {
+    1: "│", 4: "│", 5: "│",
+    2: "─", 8: "─", 10: "─",
+    3: "└", 9: "┘", 6: "┌", 12: "┐",
+    7: "├", 13: "┤", 14: "┬", 11: "┴",
+    15: "┼",
+}  # fmt: skip
 
 # What lies beyond the edge of the world map: open sea, as far as the eye
 # can see. It looks the same as deep sea, so the edge of the world is invisible.
@@ -99,7 +118,41 @@ def terrain_cells(world: World, view: str = "height") -> tuple[np.ndarray, np.nd
         colours = colour_scale(stops, values)
         background[land] = colours[land]
         foreground[land] = (colours[land] * 0.7).astype(np.uint8)
+
+    # Water lies on top of the land in every view.
+    lake_character, lake_text_colour, lake_back_colour = LAKE
+    characters[world.lake] = ord(lake_character)
+    foreground[world.lake] = lake_text_colour
+    background[world.lake] = lake_back_colour
+    sides = river_sides(world)
+    for x, y in zip(*np.nonzero(world.river)):
+        characters[x, y] = ord(RIVER_CHARACTERS[int(sides[x, y])])
+        great = world.flow[x, y] >= GREAT_RIVER_FLOW
+        foreground[x, y] = GREAT_RIVER_COLOUR if great else RIVER_COLOUR
     return characters, foreground, background
+
+
+def river_sides(world: World) -> np.ndarray:
+    """Return for every river region which of its sides the river touches.
+
+    A river touches the side where its water leaves, and every side where a
+    river or a lake flows in. The answer adds up 1 for north, 2 for east,
+    4 for south and 8 for west, which is the key of RIVER_CHARACTERS.
+    """
+    sides = np.zeros(world.river.shape, dtype=np.int8)
+    wet = world.river | world.lake
+    for x, y in zip(*np.nonzero(wet)):
+        direction = int(world.downstream[x, y])
+        if direction == NO_FLOW:
+            continue
+        if world.river[x, y]:
+            sides[x, y] |= 1 << direction
+        # The region the water flows into is touched on the opposite side.
+        step_x, step_y = DIRECTIONS[direction]
+        next_x, next_y = x + step_x, y + step_y
+        if 0 <= next_x < world.width and 0 <= next_y < world.height and world.river[next_x, next_y]:
+            sides[next_x, next_y] |= 1 << ((direction + 2) % 4)
+    return sides
 
 
 def draw_world(
@@ -154,6 +207,15 @@ def camera_for(world_size: int, view_size: int, focus: int) -> int:
 def describe_terrain(world: World, x: int, y: int) -> str:
     """Return a short name for the terrain of one region, for the info panel."""
     height = float(world.elevation[x, y])
+    if world.lake[x, y]:
+        return "Lake"
+    if world.river[x, y]:
+        return f"{_land_name(height)}, river"
+    return _land_name(height)
+
+
+def _land_name(height: float) -> str:
+    """Return the name of the terrain at a height."""
     if height <= -0.45:
         return "Deep sea"
     if height <= -0.17:
