@@ -21,6 +21,7 @@ import numpy as np
 import tcod.console
 
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
+from pyreheart.worldgen.generator import sea_ice_beyond
 from pyreheart.worldgen.noise import hash01
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
@@ -52,7 +53,8 @@ RIVER_CHARACTERS = {
 }  # fmt: skip
 
 # What lies beyond the edge of the world map: open sea, as far as the eye
-# can see. It looks the same as deep sea, so the edge of the world is invisible.
+# can see. It looks the same as deep sea, and near the pole the pack ice runs
+# on into it, so the edge of the world is invisible.
 OUTSIDE_WORLD = DEEP_SEA
 
 
@@ -277,6 +279,9 @@ def draw_world(
     character, text_colour, back_colour = OUTSIDE_WORLD
     console.draw_rect(x, y, width, height, ord(character), fg=text_colour, bg=back_colour)
 
+    if view == "biome":
+        _draw_ice_beyond(console, world, camera_x, camera_y, x, y, width, height)
+
     # Work out which regions are both inside the world and inside the rectangle.
     first_x = max(camera_x, 0)
     first_y = max(camera_y, 0)
@@ -293,6 +298,40 @@ def draw_world(
     on_screen["ch"] = characters[first_x:last_x, first_y:last_y]
     on_screen["fg"] = foreground[first_x:last_x, first_y:last_y]
     on_screen["bg"] = background[first_x:last_x, first_y:last_y]
+
+
+def _draw_ice_beyond(
+    console: tcod.console.Console,
+    world: World,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> None:
+    """Draw the pack ice on the open sea around the world map.
+
+    Without this the ice would stop in a straight line at the edge of the map.
+    """
+    # The region coordinates of every cell of the rectangle; those beyond the
+    # map are negative or larger than the world.
+    xs = camera_x + np.arange(width)[:, np.newaxis]
+    ys = camera_y + np.arange(height)[np.newaxis, :]
+    beyond = (xs < 0) | (xs >= world.width) | (ys < 0) | (ys >= world.height)
+    if not beyond.any():
+        return
+    ice = beyond & sea_ice_beyond(world, xs, ys)
+    # The same look as pack ice on the map, with the same choice of
+    # character and shade per region (see ``_paint_biomes``).
+    choices, text_colour, back_colour = BIOME_LOOK[Biome.PACK_ICE]
+    codes = np.array([ord(choice) for choice in choices])
+    pick = np.broadcast_to(hash01(101, xs, ys), ice.shape)[ice]
+    shade = 1.0 + COLOUR_VARIATION * (2.0 * np.broadcast_to(hash01(202, xs, ys), ice.shape)[ice] - 1.0)
+    on_screen = console.rgb[x : x + width, y : y + height]
+    on_screen["ch"][ice] = codes[(pick * len(codes)).astype(int)]
+    on_screen["fg"][ice] = np.clip(np.array(text_colour) * shade[:, np.newaxis], 0, 255)
+    on_screen["bg"][ice] = np.clip(np.array(back_colour) * shade[:, np.newaxis], 0, 255)
 
 
 def camera_for(world_size: int, view_size: int, focus: int) -> int:

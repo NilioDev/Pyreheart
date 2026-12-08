@@ -5,7 +5,7 @@ import hashlib
 import numpy as np
 
 from pyreheart.render.world_view import BIOME_LOOK, describe_terrain
-from pyreheart.worldgen import generate_world
+from pyreheart.worldgen import generate_world, sea_ice_beyond
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome, generate_biomes
 
 SEEDS = range(1, 11)
@@ -113,3 +113,20 @@ def test_known_biomes_do_not_change_by_accident():
     world = generate_world(1)
     code = hashlib.sha256(world.biome.tobytes()).hexdigest()[:16]
     assert code == "65c1f2299e4202d9"
+
+
+def test_pack_ice_runs_on_beyond_the_map_without_a_seam():
+    for seed in (1, 2, 3):
+        world = generate_world(seed)
+        xs = np.arange(world.width)[:, np.newaxis]
+        ys = np.arange(world.height)[np.newaxis, :]
+        frozen = sea_ice_beyond(world, xs, ys)
+        # On the map the rule for the sea beyond gives exactly the pack ice
+        # that is there, so the ice continues across the edge unbroken.
+        sea = ~world.land
+        assert np.array_equal(frozen[sea], world.biome[sea] == int(Biome.PACK_ICE))
+        # Beyond the edge there is ice next to the pole and none at the warm end.
+        beside = np.arange(-8, 0)[:, np.newaxis]
+        pole_row, warm_row = (0, world.height - 1) if world.pole == "north" else (world.height - 1, 0)
+        assert sea_ice_beyond(world, beside, np.array([[pole_row]])).all()
+        assert not sea_ice_beyond(world, beside, np.array([[warm_row]])).any()

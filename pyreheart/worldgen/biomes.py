@@ -172,20 +172,29 @@ def generate_biomes(
         (high & polar, Biome.GLACIER),
     ]
 
-    # Water comes last, so nothing paints over it. The edge of the sea ice is
-    # ragged, not a straight line across the map.
+    # Water comes last, so nothing paints over it.
     width, height = elevation.shape
     xs = np.arange(width, dtype=np.float64)[:, np.newaxis] + 0.5
     ys = np.arange(height, dtype=np.float64)[np.newaxis, :] + 0.5
-    ragged = fractal_noise(xs / 6.0, ys / 6.0, seed, 3)
     rules += [
         (lake, Biome.LAKE),
         (lake & (temperature < FROZEN_LAKE_BELOW), Biome.FROZEN_LAKE),
         (is_sea, Biome.OCEAN),
-        (is_sea & (temperature + PACK_ICE_RAGGED * ragged < PACK_ICE_BELOW), Biome.PACK_ICE),
+        (is_sea & sea_is_frozen(seed, temperature, xs, ys), Biome.PACK_ICE),
     ]
 
     biome = np.zeros(elevation.shape, dtype=np.int8)
     for where, kind in rules:
         biome[where] = int(kind)
     return biome
+
+
+def sea_is_frozen(seed: int, temperature, xs, ys) -> np.ndarray:
+    """Return where sea of this temperature is covered in pack ice.
+
+    The edge of the ice is ragged, not a straight line across the map.
+    ``xs`` and ``ys`` are the middles of the regions and may lie outside the
+    world, so the ice can be continued beyond the edge of the map.
+    """
+    ragged = fractal_noise(xs / 6.0, ys / 6.0, seed, 3)
+    return temperature + PACK_ICE_RAGGED * ragged < PACK_ICE_BELOW
