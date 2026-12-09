@@ -1,4 +1,4 @@
-"""Layer 5 of the world: mountain passes.
+"""Layer 6 of the world: mountain passes.
 
 Mountains are a wall on the world map: they cannot be walked across. A pass
 is a way through that wall. The generator opens two kinds:

@@ -1,4 +1,4 @@
-"""Tests for layer 5 of the world: mountains as a wall, and the passes through it."""
+"""Tests for layer 6 of the world: mountains as a wall, and the passes through it."""
 
 import hashlib
 

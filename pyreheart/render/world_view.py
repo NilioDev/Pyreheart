@@ -452,6 +452,8 @@ def describe_terrain(world: World, x: int, y: int) -> str:
     name = BIOME_NAMES[Biome(int(world.biome[x, y]))]
     if world.mountain_pass[x, y]:
         name = "Mountain pass"
+    if world.delta[x, y]:
+        return "River delta"  # where the great river meets the sea
     if HILL_LEVEL <= height < MOUNTAIN_LEVEL and world.biome[x, y] not in OWN_RELIEF:
         name = f"{name} hills"
     return f"{name}, river" if world.river[x, y] else name

@@ -15,7 +15,7 @@ and bots check it and how screenshots are made.
 | --- | --- | --- |
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
-| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 5: height, climate, water, biomes, mountain passes) |
+| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 6: height, climate, water, biomes, the great river, mountain passes) |
 | `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | started (the player on the world map, travel time, the clock, events) |
 | `pyreheart/sound/` | Turns the events of the game into a soundscape. The game works without it. | started (the framework; the pieces come later) |
 | `sound/` | The sound host that runs the Klankwerk engine beside the game (see `sound/README.md`). | started |
@@ -49,7 +49,8 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/climate.py`: layer 2, temperature and rainfall (wind, sea and rain shadow).
 - `pyreheart/worldgen/water.py`: layer 3, rivers and lakes (where the rain flows to).
 - `pyreheart/worldgen/biomes.py`: layer 4, the biome of every region (from temperature, rain, height and water).
-- `pyreheart/worldgen/passes.py`: layer 5, the passes through the mountains (where a range closes land off, and as a shortcut through a long range).
+- `pyreheart/worldgen/delta.py`: layer 5, the great river of the jungle and its delta (picks the stream with the most water that reaches the sea in the jungle on a south coast, and remembers the region where it meets the sea).
+- `pyreheart/worldgen/passes.py`: layer 6, the passes through the mountains (where a range closes land off, and as a shortcut through a long range).
 - `pyreheart/worldgen/grid.py`: helpers for distances, connected areas and walking steps on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
 - `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading, a little colour variation per region, and a last step that softens the colours and lets the characters fade into their ground so the map stays calm.

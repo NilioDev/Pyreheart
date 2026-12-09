@@ -4,6 +4,7 @@ import numpy as np
 
 from pyreheart.worldgen.biomes import generate_biomes, sea_is_frozen
 from pyreheart.worldgen.climate import generate_rainfall, generate_temperature, sea_temperature
+from pyreheart.worldgen.delta import generate_great_river
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed
@@ -64,7 +65,12 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
         _biome_seed(seed), elevation, temperature, rainfall, water.flow, water.lake
     )
 
-    # Layer 5: passes, the ways through the mountains.
+    # Layer 5: the great river of the jungle, and where it meets the sea.
+    great = generate_great_river(
+        elevation, biome, water.downstream, water.flow, water.river, water.lake
+    )
+
+    # Layer 6: passes, the ways through the mountains.
     mountain_pass = generate_passes(elevation, biome)
     return World(
         seed=seed,
@@ -76,9 +82,10 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
         rainfall=rainfall,
         downstream=water.downstream,
         flow=water.flow,
-        river=water.river,
+        river=great.river,
         lake=water.lake,
         biome=biome,
+        delta=great.delta,
         mountain_pass=mountain_pass,
     )
 

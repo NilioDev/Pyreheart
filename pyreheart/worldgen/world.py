@@ -35,6 +35,7 @@ class World:
     river: np.ndarray  # True where a river runs, [x, y]
     lake: np.ndarray  # True where a lake lies, [x, y]
     biome: np.ndarray  # the kind of landscape: a number of Biome in biomes.py, [x, y]
+    delta: np.ndarray  # True where the great jungle river meets the sea: its delta, [x, y]
     mountain_pass: np.ndarray  # True where a pass leads through the mountains, [x, y]
 
     @property
