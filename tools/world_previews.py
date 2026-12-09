@@ -19,6 +19,8 @@ It writes these pictures:
   far north, where the winter day is short.
 - Day and night: the map screen at six moments of one day, and whole worlds
   at sunrise in summer and in winter.
+- Seasons: a whole world halfway through each season, and the map screen in
+  the north at noon in each season.
 """
 
 from pathlib import Path
@@ -394,6 +396,44 @@ def sunrise_over_the_world() -> np.ndarray:
     return console_to_pixels(console)
 
 
+SEASON_MIDDLES = [("Spring", 0.125), ("Summer", 0.375), ("Autumn", 0.625), ("Winter", 0.875)]
+
+
+def seasons_whole() -> np.ndarray:
+    """Draw a whole world halfway through each of the four seasons, side by side."""
+    world = generate_world(SCREEN_SEED)
+    gap = 2
+    console = tcod.console.Console(
+        gap + len(SEASON_MIDDLES) * (world.width + gap), world.height + 4, order="F"
+    )
+    console.clear(bg=BACKGROUND)
+    for index, (label, year_phase) in enumerate(SEASON_MIDDLES):
+        x = gap + index * (world.width + gap)
+        cells = terrain_cells(world, "biome", year_phase)
+        draw_world(console, world, 0, 0, x, 1, world.width, world.height, cells=cells)
+        console.print(x, world.height + 2, label, fg=TEXT)
+    return console_to_pixels(console)
+
+
+def seasons_in_game_screen() -> np.ndarray:
+    """Draw the map screen in the north at noon, halfway through each season, two by two."""
+    screen = MapScreen(seed=SCREEN_SEED)
+    world, game = screen.world, screen.game
+    # Stand in the north, on the first land that can be walked there.
+    game.player_x, game.player_y = next(
+        (x, y) for y in range(22, world.height) for x in range(20, world.width) if can_enter(world, x, y)
+    )
+    screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+    screens = []
+    for _, year_phase in SEASON_MIDDLES:
+        game.clock.minutes = round(year_phase * MINUTES_PER_YEAR) + 12 * 60
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    rows = [np.concatenate(screens[index : index + 2], axis=1) for index in (0, 2)]
+    return np.concatenate(rows, axis=0)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -431,6 +471,8 @@ def main() -> None:
     save(calendar_and_sun(), "calendar-and-sun.png")
     save(day_and_night(), "day-and-night.png", scale=1)
     save(sunrise_over_the_world(), "sunrise-over-the-world.png")
+    save(seasons_whole(), "seasons-whole-world.png")
+    save(seasons_in_game_screen(), "seasons-in-game-screen.png", scale=1)
 
 
 if __name__ == "__main__":

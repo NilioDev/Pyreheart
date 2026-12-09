@@ -52,6 +52,11 @@ class Clock:
         return (self.day - 1) % DAYS_PER_SEASON + 1
 
     @property
+    def day_of_year(self) -> int:
+        """The day within the year, from 1 to DAYS_PER_YEAR."""
+        return (self.day - 1) % DAYS_PER_YEAR + 1
+
+    @property
     def year_phase(self) -> float:
         """How far the year is: 0.0 on the first morning of spring, almost 1.0 at the end of winter."""
         return self.minutes % MINUTES_PER_YEAR / MINUTES_PER_YEAR

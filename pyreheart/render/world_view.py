@@ -23,6 +23,7 @@ read as quiet areas. Rivers and mountains stay crisp.
 import numpy as np
 import tcod.console
 
+from pyreheart.render.season_look import paint_season
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.generator import sea_ice_beyond
 from pyreheart.worldgen.noise import hash01
@@ -187,10 +188,17 @@ def slope_shade(elevation: np.ndarray) -> np.ndarray:
     return 1.0 + np.clip(rise * SHADE_PER_RISE, -STRONGEST_SHADE, STRONGEST_SHADE)
 
 
-def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def terrain_cells(
+    world: World, view: str = "biome", year_phase: float | None = None
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the character, text colour and background colour of every region.
 
     All three are grids indexed [x, y], just like the world itself.
+
+    ``year_phase`` is the time of year (see ``Clock.year_phase``). With it,
+    the biome view shows the season: snow where it freezes and plants in the
+    colours of the season. Without it, the world looks as on an average
+    summer day. The chart views never change with the season.
     """
     height = world.elevation
     characters = np.zeros(height.shape, dtype=np.int32)
@@ -251,6 +259,9 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
         characters[x, y] = ord(LINE_CHARACTERS[int(sides[x, y])])
         great = world.flow[x, y] >= GREAT_RIVER_FLOW
         foreground[x, y] = GREAT_RIVER_COLOUR if great else RIVER_COLOUR
+
+    if view == "biome" and year_phase is not None:
+        foreground, background = paint_season(world, year_phase, foreground, background)
 
     # Rivers and mountains keep their full contrast; everything else is calmed.
     crisp = world.river | (height >= MOUNTAIN_LEVEL)

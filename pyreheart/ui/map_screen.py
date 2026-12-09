@@ -18,12 +18,14 @@ import tcod.event
 
 from pyreheart.game import Game
 from pyreheart.game.clock import (
+    DAYS_PER_YEAR,
     MINUTES_PER_DAY,
     MINUTES_PER_HOUR,
     Clock,
     describe_duration,
     describe_hour,
 )
+from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.light import light_the_map
@@ -112,8 +114,10 @@ class MapScreen:
         self._lit_minutes = float(self.game.clock.minutes)
         self._lit_at = self._real_time()
         self.sound.follow(self.game)  # the sound of where the journey begins
-        # The look of the world per view, worked out once (see ``_cells``).
-        self._cells_per_view: dict[str, tuple] = {}
+        # The look of the world that was drawn last, and what it was the look
+        # of: the view and the day of the year (see ``_cells``).
+        self._cells_drawn: tuple | None = None
+        self._cells_are_of: tuple | None = None
         # The region the mouse points at, or None while the player walks.
         self.look: tuple[int, int] | None = None
         self.camera_x = camera_for(self.world.width, MAP_AREA.width, self.game.player_x)
@@ -249,14 +253,18 @@ class MapScreen:
         return Clock(round(self._lit_minutes))
 
     def _cells(self) -> tuple:
-        """Return the look of the whole world in the current view.
+        """Return the look of the whole world in the current view, in this season.
 
         Working it out takes a moment, and the screen is drawn 30 times a
-        second, so the answer is kept until the world changes.
+        second, so the answer is kept. The normal map changes with the
+        season, a little every day; the chart views never change.
         """
-        if self.view not in self._cells_per_view:
-            self._cells_per_view[self.view] = terrain_cells(self.world, self.view)
-        return self._cells_per_view[self.view]
+        day = self.game.clock.day_of_year if self.view == LIT_VIEW else None
+        if self._cells_are_of != (self.view, day):
+            year_phase = None if day is None else (day - 0.5) / DAYS_PER_YEAR
+            self._cells_drawn = terrain_cells(self.world, self.view, year_phase)
+            self._cells_are_of = (self.view, day)
+        return self._cells_drawn
 
     def _on_screen(self, world_x: int, world_y: int) -> tuple[int, int] | None:
         """Return the cell of the screen that shows a region, if it is in view."""
@@ -305,11 +313,13 @@ class MapScreen:
         else:
             travel = "No way through"
         sun = daylight_now(world, x, y, self.game.clock)
+        # The temperature of this time of year, not the average of the region.
+        temperature = float(temperature_now(world, self.game.clock.year_phase)[x, y])
         return [
             describe_terrain(world, x, y),
             f"Region {x}, {y}",
             f"Height {float(world.elevation[x, y]):+.2f}",
-            f"Temp   {round(float(world.temperature[x, y]))}°C",
+            f"Temp   {round(temperature)}°C",
             f"Rain   {round(float(world.rainfall[x, y]))} mm",
             f"Sun    {describe_hour(sun.sunrise)}-{describe_hour(sun.sunset)}",
             travel,
