@@ -6,9 +6,14 @@ import tcod.console
 from pyreheart.render.world_view import (
     BIOME_LOOK,
     DEEP_SEA,
+    LINE_CHARACTERS,
+    ROAD_COLOUR,
     RIVER_COLOUR,
+    VIEWS,
     calm_colours,
     camera_for,
+    describe_terrain,
+    pass_sides,
     draw_world,
     terrain_cells,
 )
@@ -53,6 +58,36 @@ def test_pack_ice_is_drawn_on_the_sea_beside_the_pole():
     # The other views show plain sea, on the map and beyond it.
     draw_world(console, world, -8, 0, 0, 0, 80, 35, view="height")
     assert console.rgb["ch"][0, 0] == ord(DEEP_SEA[0])
+
+
+def test_a_mountain_pass_is_drawn_as_a_road_and_named():
+    world = generate_world(2)
+    sides = pass_sides(world)
+    x, y = (int(values[0]) for values in np.nonzero(world.mountain_pass & ~world.river))
+    for view in VIEWS:
+        characters, foreground, _ = terrain_cells(world, view)
+        assert chr(characters[x, y]) == LINE_CHARACTERS[int(sides[x, y])]
+        assert tuple(foreground[x, y]) == tuple(calm_colours(ROAD_COLOUR, ROAD_COLOUR)[0])
+    assert describe_terrain(world, x, y) == "Mountain pass"
+
+
+def test_the_road_through_a_pass_is_an_unbroken_line():
+    opposite = {1: 4, 2: 8, 4: 1, 8: 2}
+    step = {1: (0, -1), 2: (1, 0), 4: (0, 1), 8: (-1, 0)}
+    for seed in range(1, 11):
+        world = generate_world(seed)
+        sides = pass_sides(world)
+        for x, y in zip(*np.nonzero(world.mountain_pass)):
+            touched = [side for side in step if sides[x, y] & side]
+            assert len(touched) >= 2, f"seed {seed}: the road at {x}, {y} has a loose end"
+            for side in touched:
+                next_x, next_y = x + step[side][0], y + step[side][1]
+                if world.mountain_pass[next_x, next_y]:
+                    # The next region of the pass takes the road over on the facing side.
+                    assert sides[next_x, next_y] & opposite[side]
+                else:
+                    # The road ends on land that can be walked, never against a wall.
+                    assert world.biome[next_x, next_y] not in (Biome.MOUNTAINS, Biome.SNOW_PEAKS)
 
 
 def test_colours_are_softened_and_characters_fade_into_their_ground():

@@ -15,7 +15,7 @@ and bots check it and how screenshots are made.
 | --- | --- | --- |
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
-| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 4: height, climate, water, biomes) |
+| `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 5: height, climate, water, biomes, mountain passes) |
 | `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | started (the player on the world map, travel time, the clock) |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
@@ -31,7 +31,7 @@ and bots check it and how screenshots are made.
 - `pyreheart/ui/panels.py`: small building blocks every screen shares (rectangles, framed panels, the empty screen).
 - `pyreheart/ui/map_screen.py`: the world map screen: the map with the player on it, walking, scrolling, looking with the mouse, the map views and the panels with the time, the messages and the location.
 - `pyreheart/game/game.py`: one game in progress: the world, where the player is, the clock, the turn counter and the messages. Walking and waiting are turns.
-- `pyreheart/game/travel.py`: where the player can walk, how long crossing a region takes per biome, and where a journey starts.
+- `pyreheart/game/travel.py`: where the player can walk (not into water, and through mountains only by a pass), how long crossing a region takes per biome, and where a journey starts.
 - `pyreheart/game/clock.py`: the clock of the game world (days, hours, minutes).
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/__main__.py`: the starting point of the program.
@@ -41,7 +41,8 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/climate.py`: layer 2, temperature and rainfall (wind, sea and rain shadow).
 - `pyreheart/worldgen/water.py`: layer 3, rivers and lakes (where the rain flows to).
 - `pyreheart/worldgen/biomes.py`: layer 4, the biome of every region (from temperature, rain, height and water).
-- `pyreheart/worldgen/grid.py`: helpers for distances and connected areas on a grid.
+- `pyreheart/worldgen/passes.py`: layer 5, the passes through the mountains (where a range closes land off, and as a shortcut through a long range).
+- `pyreheart/worldgen/grid.py`: helpers for distances, connected areas and walking steps on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
 - `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading, a little colour variation per region, and a last step that softens the colours and lets the characters fade into their ground so the map stays calm.
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
@@ -54,13 +55,19 @@ stored as grids of numbers (numpy arrays) indexed `[x, y]`: x from west to
 east, y from north to south, the same order the screen uses.
 
 The world is built in layers, each using the ones before it: height first,
-then climate, water and biomes. Height runs from -1.0 (deepest sea) through
+then climate, water, biomes and mountain passes. Height runs from -1.0 (deepest sea) through
 0.0 (sea level) to 1.0 (highest peak). Temperature is the yearly average in
 degrees Celsius, rainfall is in millimetres per year. Water flows from every
 region to one of its four neighbours (north, east, south or west), which is
 why a river can be drawn as an unbroken line. The biome of a region is
 stored as a number; `worldgen/biomes.py` lists the biomes and the rules that
 choose between them, `render/world_view.py` holds how each one looks.
+
+Mountains are a wall on the world map. The only way through is a mountain
+pass, stored as a grid that is True where a pass runs. The generator opens a
+pass where mountains close a piece of land off completely, and where a thin,
+low place in a range saves a long way around. A small valley with no way in
+stays hidden. The settings are in `worldgen/passes.py`.
 
 Every world has the same share of land (47% of the map), and the continent
 and every island are at least 10 regions large, so there is always the same

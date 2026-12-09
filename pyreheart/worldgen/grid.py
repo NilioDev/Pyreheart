@@ -83,3 +83,48 @@ def area_sizes(mask: np.ndarray) -> np.ndarray:
 def largest_area_size(mask: np.ndarray) -> int:
     """Return the number of cells in the largest connected area of ``mask``."""
     return int(area_sizes(mask).max())
+
+
+# The eight ways to step from a cell: the four straight ones first.
+STEPS = ((0, -1), (1, 0), (0, 1), (-1, 0), (1, -1), (1, 1), (-1, 1), (-1, -1))
+
+
+def can_step(open_cells: np.ndarray, x: int, y: int, step_x: int, step_y: int) -> bool:
+    """True when one can step from the cell (x, y) to its neighbour.
+
+    The neighbour must be open. A diagonal step also needs room: it cannot
+    squeeze between two closed cells that touch corner to corner, or a chain
+    of mountains drawn diagonally would not be a wall.
+    """
+    width, height = open_cells.shape
+    next_x, next_y = x + step_x, y + step_y
+    if not (0 <= next_x < width and 0 <= next_y < height) or not open_cells[next_x, next_y]:
+        return False
+    if step_x != 0 and step_y != 0:
+        return bool(open_cells[next_x, y] or open_cells[x, next_y])
+    return True
+
+
+def walking_areas(open_cells: np.ndarray) -> np.ndarray:
+    """Number the areas of open cells that can be walked without leaving them.
+
+    Closed cells get 0, the first area 1, the next 2 and so on. Two cells are
+    in the same area when one can be reached from the other with the steps
+    that ``can_step`` allows.
+    """
+    areas = np.zeros(open_cells.shape, dtype=np.int32)
+    count = 0
+    for start_x, start_y in zip(*np.nonzero(open_cells)):
+        if areas[start_x, start_y]:
+            continue
+        count += 1
+        areas[start_x, start_y] = count
+        queue = deque([(int(start_x), int(start_y))])
+        while queue:
+            x, y = queue.popleft()
+            for step_x, step_y in STEPS:
+                next_x, next_y = x + step_x, y + step_y
+                if can_step(open_cells, x, y, step_x, step_y) and not areas[next_x, next_y]:
+                    areas[next_x, next_y] = count
+                    queue.append((next_x, next_y))
+    return areas

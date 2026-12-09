@@ -30,8 +30,11 @@ SCROLL_MARGIN = 6
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
 
+# The "@" stands on the ground of its region. It is white, except on light
+# ground such as snow and ice, where a white "@" would be invisible.
 PLAYER_TEXT = (255, 255, 255)
-PLAYER_BACK = (12, 12, 18)  # a dark cell, so the "@" also shows on snow
+PLAYER_TEXT_ON_LIGHT = (16, 16, 28)
+LIGHT_GROUND = 140  # ground brighter than this (0 to 255) counts as light
 LOOK_TEXT = (24, 10, 0)
 LOOK_BACK = (255, 128, 40)
 
@@ -176,8 +179,14 @@ class MapScreen:
 
     def _draw_player(self, console: tcod.console.Console) -> None:
         cell = self._on_screen(self.game.player_x, self.game.player_y)
-        if cell is not None:
-            console.print(*cell, "@", fg=PLAYER_TEXT, bg=PLAYER_BACK)
+        if cell is None:
+            return
+        # Leave the ground as it is and pick the colour that shows best on it.
+        red, green, blue = (int(value) for value in console.rgb["bg"][cell])
+        brightness = 0.30 * red + 0.59 * green + 0.11 * blue
+        colour = PLAYER_TEXT_ON_LIGHT if brightness > LIGHT_GROUND else PLAYER_TEXT
+        console.rgb["ch"][cell] = ord("@")
+        console.rgb["fg"][cell] = colour
 
     def _draw_look(self, console: tcod.console.Console) -> None:
         """Mark the region the mouse points at, keeping its character readable."""

@@ -8,7 +8,8 @@ This is a working version with four views of the same world:
 - "rainfall": the land coloured from dry (sand) to wet (deep green, teal).
 
 Rivers and lakes are drawn on top in every view. A river is a line that runs
-from region to region without a break.
+from region to region without a break. A mountain pass is drawn the same
+way, as a piece of road through the mountains, also in every view.
 
 Slopes are shaded: land that faces the light is a little lighter and land
 that faces away from it a little darker, which gives mountains and valleys
@@ -25,6 +26,7 @@ import tcod.console
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.generator import sea_ice_beyond
 from pyreheart.worldgen.noise import hash01
+from pyreheart.worldgen.passes import WATER_BIOMES, mountain_wall
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
 
@@ -39,14 +41,19 @@ HILLS = ("∩", (128, 126, 78), (46, 70, 36))
 MOUNTAINS = ("▲", (150, 150, 156), (62, 60, 58))
 PEAKS = ("▲", (240, 240, 245), (92, 90, 92))
 LAKE = ("~", (120, 170, 225), (44, 92, 158))
+# A pass through the mountains is a piece of road: a line in the colour of a
+# trodden path, on ground a little warmer than the grey rock beside it. The
+# line itself comes from LINE_CHARACTERS, like a river.
+ROAD_COLOUR = (226, 204, 150)
+PASS_GROUND = (84, 74, 60)
 
 RIVER_COLOUR = (96, 160, 232)
 GREAT_RIVER_COLOUR = (170, 214, 250)
 GREAT_RIVER_FLOW = 60.0  # rivers that carry at least this much water are drawn brighter
 
-# The line character for a river, by the sides of the region it touches.
-# The key adds up 1 for north, 2 for east, 4 for south and 8 for west.
-RIVER_CHARACTERS = {
+# The line character for a river or a road, by the sides of the region it
+# touches. The key adds up 1 for north, 2 for east, 4 for south and 8 for west.
+LINE_CHARACTERS = {
     1: "│", 4: "│", 5: "│",
     2: "─", 8: "─", 10: "─",
     3: "└", 9: "┘", 6: "┌", 12: "┐",
@@ -224,6 +231,13 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
         foreground[land] = np.clip(foreground[land] * shade, 0, 255)
         background[land] = np.clip(background[land] * shade, 0, 255)
 
+    # A pass shows as a road through the mountains in every view.
+    road = pass_sides(world)
+    for x, y in zip(*np.nonzero(world.mountain_pass)):
+        characters[x, y] = ord(LINE_CHARACTERS[int(road[x, y])])
+    foreground[world.mountain_pass] = ROAD_COLOUR
+    background[world.mountain_pass] = PASS_GROUND
+
     # Water lies on top of the land in every view.
     lake_character, lake_text_colour, lake_back_colour = LAKE
     open_lake = world.lake
@@ -234,7 +248,7 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
     background[open_lake] = lake_back_colour
     sides = river_sides(world)
     for x, y in zip(*np.nonzero(world.river)):
-        characters[x, y] = ord(RIVER_CHARACTERS[int(sides[x, y])])
+        characters[x, y] = ord(LINE_CHARACTERS[int(sides[x, y])])
         great = world.flow[x, y] >= GREAT_RIVER_FLOW
         foreground[x, y] = GREAT_RIVER_COLOUR if great else RIVER_COLOUR
 
@@ -276,7 +290,7 @@ def river_sides(world: World) -> np.ndarray:
 
     A river touches the side where its water leaves, and every side where a
     river or a lake flows in. The answer adds up 1 for north, 2 for east,
-    4 for south and 8 for west, which is the key of RIVER_CHARACTERS.
+    4 for south and 8 for west, which is the key of LINE_CHARACTERS.
     """
     sides = np.zeros(world.river.shape, dtype=np.int8)
     wet = world.river | world.lake
@@ -291,6 +305,44 @@ def river_sides(world: World) -> np.ndarray:
         next_x, next_y = x + step_x, y + step_y
         if 0 <= next_x < world.width and 0 <= next_y < world.height and world.river[next_x, next_y]:
             sides[next_x, next_y] |= 1 << ((direction + 2) % 4)
+    return sides
+
+
+# The four sides of a region as (step east, step south), in the order of the
+# keys of LINE_CHARACTERS: north is 1, east 2, south 4, west 8.
+_SIDES = ((0, -1), (1, 0), (0, 1), (-1, 0))
+
+
+def pass_sides(world: World) -> np.ndarray:
+    """Return for every region of a pass which of its sides the road touches.
+
+    The road runs on into the next region of the pass. At an end of the pass
+    it runs out onto the open land, straight on where it can. The answer adds
+    up 1 for north, 2 for east, 4 for south and 8 for west, which is the key
+    of LINE_CHARACTERS.
+    """
+    passes = world.mountain_pass
+    water = np.isin(world.biome, [int(kind) for kind in WATER_BIOMES])
+    open_land = ~water & ~mountain_wall(world.biome)
+
+    def is_true(grid: np.ndarray, x: int, y: int) -> bool:
+        return 0 <= x < world.width and 0 <= y < world.height and bool(grid[x, y])
+
+    sides = np.zeros(passes.shape, dtype=np.int8)
+    for x, y in zip(*np.nonzero(passes)):
+        along = [n for n, (dx, dy) in enumerate(_SIDES) if is_true(passes, x + dx, y + dy)]
+        out = [n for n, (dx, dy) in enumerate(_SIDES) if is_true(open_land, x + dx, y + dy)]
+        touched = set(along)
+        if len(along) == 1:
+            # An end of the pass: straight on if open land lies there, else any open side.
+            straight_on = (along[0] + 2) % 4
+            touched.add(straight_on if straight_on in out or not out else out[0])
+        elif not along:
+            # A pass of one region: from open land to the open land across from it.
+            across = [n for n in out if (n + 2) % 4 in out]
+            touched.update(across[:1] + [(n + 2) % 4 for n in across[:1]] or out or [0, 2])
+        for n in touched:
+            sides[x, y] |= 1 << n
     return sides
 
 
@@ -398,6 +450,8 @@ def describe_terrain(world: World, x: int, y: int) -> str:
     if height <= 0.0 and world.biome[x, y] == Biome.OCEAN:
         return _land_name(height)  # deep sea, sea or shallows
     name = BIOME_NAMES[Biome(int(world.biome[x, y]))]
+    if world.mountain_pass[x, y]:
+        name = "Mountain pass"
     if HILL_LEVEL <= height < MOUNTAIN_LEVEL and world.biome[x, y] not in OWN_RELIEF:
         name = f"{name} hills"
     return f"{name}, river" if world.river[x, y] else name

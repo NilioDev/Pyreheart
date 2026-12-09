@@ -2,18 +2,21 @@
 
 A region of the world map is a large piece of land; crossing one on foot
 takes hours. How many depends on the landscape: open grassland is quick,
-a swamp or a mountain range is slow. Open water cannot be crossed at all.
+a swamp is slow. Open water cannot be crossed at all, and mountains are a
+wall: the only way through them is a mountain pass.
 """
 
 import numpy as np
 
 from pyreheart.game.clock import MINUTES_PER_HOUR
 from pyreheart.worldgen.biomes import Biome
-from pyreheart.worldgen.grid import area_sizes
+from pyreheart.worldgen.grid import walking_areas
+from pyreheart.worldgen.passes import mountain_wall
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
 
 # Hours it takes to cross one region on foot, for every biome that can be
-# walked. These are first guesses, to be tuned by playing.
+# walked. These are first guesses, to be tuned by playing. Mountains and snow
+# peaks can only be crossed where a pass runs; their hours are for the pass.
 HOURS_TO_CROSS = {
     Biome.GRASSLAND: 3, Biome.STEPPE: 3, Biome.SAVANNA: 3, Biome.COLD_STEPPE: 3,
     Biome.FOREST: 4, Biome.SCRUBLAND: 4, Biome.TUNDRA: 4, Biome.POLAR_BARRENS: 4,
@@ -36,6 +39,7 @@ BLOCKED_BECAUSE = {
     Biome.LAKE: "The lake blocks the way.",
 }
 OFF_THE_MAP = "Only open sea lies that way."
+MOUNTAINS_BLOCK = "Too steep to climb. Find a pass."
 
 
 def in_world(world: World, x: int, y: int) -> bool:
@@ -47,7 +51,33 @@ def blocked_because(world: World, x: int, y: int) -> str | None:
     """Return why a region cannot be entered, or None when it can."""
     if not in_world(world, x, y):
         return OFF_THE_MAP
+    if is_mountain_wall(world, x, y):
+        return MOUNTAINS_BLOCK
     return BLOCKED_BECAUSE.get(Biome(int(world.biome[x, y])))
+
+
+def is_mountain_wall(world: World, x: int, y: int) -> bool:
+    """True when this region is mountains without a pass."""
+    return bool(mountain_wall(world.biome[x, y]) and not world.mountain_pass[x, y])
+
+
+def step_blocked_because(world: World, x: int, y: int, step_x: int, step_y: int) -> str | None:
+    """Return why a step from the region (x, y) cannot be taken, or None when it can.
+
+    ``step_x`` and ``step_y`` are -1, 0 or 1. The region stepped into must be
+    open. A diagonal step also needs room: it cannot squeeze between two
+    closed regions that touch corner to corner, or a range of mountains
+    drawn diagonally would not be a wall.
+    """
+    reason = blocked_because(world, x + step_x, y + step_y)
+    if reason is not None or step_x == 0 or step_y == 0:
+        return reason
+    beside = blocked_because(world, x + step_x, y)
+    above = blocked_because(world, x, y + step_y)
+    if beside is None or above is None:
+        return None
+    # Mountains are the reason worth telling when they are one of the two.
+    return MOUNTAINS_BLOCK if MOUNTAINS_BLOCK in (beside, above) else beside
 
 
 def can_enter(world: World, x: int, y: int) -> bool:
@@ -70,20 +100,23 @@ def minutes_to_cross(world: World, x: int, y: int, diagonal: bool = False) -> in
 def walkable(world: World) -> np.ndarray:
     """Return a grid that is True for every region the player can enter."""
     blocked = [int(biome) for biome in BLOCKED_BECAUSE]
-    return ~np.isin(world.biome, blocked)
+    wall = mountain_wall(world.biome) & ~world.mountain_pass
+    return ~np.isin(world.biome, blocked) & ~wall
 
 
 def starting_region(world: World) -> tuple[int, int]:
     """Return the region where a new journey begins.
 
     The journey runs from the warm end of the continent to the pole, so it
-    begins as far from the pole as possible: on the main continent, on easy
-    lowland, in the row closest to the warm end, in the middle of the land
-    that lies in that row.
+    begins as far from the pole as possible: in the largest piece of the
+    world that can be walked, on easy lowland, in the row closest to the warm
+    end, in the middle of the land that lies in that row.
     """
-    sizes = area_sizes(world.land)
-    continent = world.land & (sizes == sizes.max())
-    easy = continent & walkable(world) & (world.elevation < HILL_LEVEL) & ~world.river
+    areas = walking_areas(walkable(world))
+    sizes = np.bincount(areas.ravel())
+    sizes[0] = 0  # number 0 is everything that cannot be walked
+    mainland = areas == int(sizes.argmax())
+    easy = mainland & (world.elevation < HILL_LEVEL) & ~world.river
     rows = np.nonzero(easy.any(axis=0))[0]
     # The pole is in the north (row 0), so the warm end is the last row.
     row = int(rows.max() if world.pole == "north" else rows.min())
