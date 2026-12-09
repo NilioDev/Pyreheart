@@ -11,6 +11,7 @@ import tcod.console
 
 from pyreheart.config import GRID_HEIGHT, GRID_WIDTH
 from pyreheart.game import Game
+from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.events import (
     BossPhaseChanged,
     CombatEnded,
@@ -23,7 +24,7 @@ from pyreheart.game.events import (
 )
 from pyreheart.game.travel import HOURS_TO_CROSS
 from pyreheart.sound import SilentSoundscape, SoundDirector, open_soundscape
-from pyreheart.sound.director import MOOD_OF_BIOME, PASS_MOOD, mood_of
+from pyreheart.sound.director import MOOD_OF_BIOME, PASS_MOOD, WEATHER_SOUND, mood_of
 from pyreheart.sound.klankwerk import (
     KlankwerkSoundscape,
     find_host,
@@ -91,9 +92,43 @@ def test_director_starts_with_the_mood_of_the_place_and_follows_the_player():
     game = Game.new(1)
     SoundDirector(soundscape).follow(game)
     start = Biome(int(game.world.biome[game.player_x, game.player_y]))
-    assert soundscape.sent == [{"do": "play", "mood": mood_of(start), "variation": 1}]
+    assert soundscape.sent[0] == {"do": "play", "mood": mood_of(start), "variation": 1}
+    assert all(command["do"] == "weather" for command in soundscape.sent[1:])  # see the test below
     game.events.publish(LandscapeChanged(Biome.MOUNTAINS, mountain_pass=True))
     assert soundscape.sent[-1] == {"do": "play", "mood": PASS_MOOD, "variation": 1}
+
+
+def test_director_starts_with_the_night_and_the_weather_of_the_moment():
+    # With weather number 1, a thunderstorm stands over the start of seed 4 on the evening of day 15.
+    game = Game.new(4, weather_number=1)
+    game.clock.minutes = 15 * MINUTES_PER_DAY + 19 * 60
+    assert not game.sun_is_up and game.weather_in_words == "Thunderstorm"
+    soundscape = SilentSoundscape()
+    SoundDirector(soundscape).follow(game)
+    assert soundscape.sent[0]["do"] == "play"
+    assert soundscape.sent[1] == {"do": "night", "on": True}
+    weather = {command["id"]: command["amount"] for command in soundscape.sent[2:]}
+    assert len(weather) == len(soundscape.sent) - 2  # the rest is weather, each kind once
+    strengths = game.weather_strengths
+    assert weather == {
+        WEATHER_SOUND[kind]: strength for kind, strength in strengths.items() if strength > 0.0
+    }
+    assert weather["thunder"] == 1.0 and weather["rain"] > 0.0
+
+
+def test_the_weather_of_the_game_is_heard_as_it_changes():
+    game = Game.new(4, weather_number=1)
+    soundscape = SilentSoundscape()
+    SoundDirector(soundscape).follow(game)
+    heard = {sound: 0.0 for sound in WEATHER_SOUND.values()}
+    for _ in range(3 * 24):  # three days of waiting, an hour at a time
+        game.wait()
+        for command in soundscape.sent:
+            if command["do"] == "weather":
+                heard[command["id"]] = command["amount"]
+        soundscape.sent.clear()
+        wanted = {WEATHER_SOUND[kind]: strength for kind, strength in game.weather_strengths.items()}
+        assert heard == wanted
 
 
 def test_a_mood_that_already_plays_is_not_asked_for_again():

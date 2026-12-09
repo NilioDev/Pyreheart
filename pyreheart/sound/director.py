@@ -66,11 +66,20 @@ class SoundDirector:
         self.boss_phase: int | None = None
 
     def follow(self, game: Game) -> None:
-        """Start following a game: play where the player stands, then listen."""
+        """Start following a game: play the place and the moment of the player, then listen.
+
+        A game does not have to begin on a dry morning: one that is picked
+        up again later can start at night, or in the rain.
+        """
         x, y = game.player_x, game.player_y
         world = game.world_now
         biome = Biome(int(world.biome[x, y]))
         self._play(mood_of(biome, bool(world.mountain_pass[x, y])))
+        if not game.sun_is_up:
+            self.soundscape.set_night(True)
+        for kind, strength in game.weather_strengths.items():
+            if strength > 0.0:
+                self._weather_changed(WeatherChanged(kind, strength))
         self.listen_to(game.events)
 
     def listen_to(self, events: EventBus) -> None:

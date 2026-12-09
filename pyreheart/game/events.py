@@ -6,11 +6,11 @@ what happens: "the landscape changed", "night fell". Whoever wants to react
 *subscribes* to the kind of event it cares about. That way sound can be
 added, changed or left out without touching the rules.
 
-Only ``LandscapeChanged`` is published by the game so far. The other events
-are the ones the design names (night falls, the weather turns, a fight
-begins, a boss enters a new phase). They are defined now so that sound can
-be built and tested against them; the game starts publishing each one when
-day and night, weather and combat exist.
+The game publishes ``LandscapeChanged``, ``NightFell``, ``DayBroke`` and
+``WeatherChanged``. The events of a fight (a fight begins, a boss enters a
+new phase) are the ones the design names. They are defined now so that
+sound can be built and tested against them; the game starts publishing
+them when combat exists.
 """
 
 from collections.abc import Callable
@@ -39,10 +39,11 @@ class DayBroke:
 
 @dataclass(frozen=True)
 class WeatherChanged:
-    """One kind of weather got stronger, weaker, or stopped.
+    """One kind of weather around the player got stronger or weaker, started or stopped.
 
     ``kind`` is one of WEATHER_KINDS. ``strength`` runs from 0.0 (it stopped)
-    to 1.0 (as hard as it gets).
+    to 1.0 (as hard as it gets), in tenths. The weather can change because
+    time passes, and because the player walks into other weather.
     """
 
     kind: str
