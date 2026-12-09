@@ -30,6 +30,9 @@ A note on exactness: the world itself is generated with nothing but plus,
 minus, times, divide and square root, so that every computer makes exactly
 the same world. The weather also uses sines and powers. Two computers can
 differ in the last decimal there, which no one can see.
+
+A note on speed: while the hours pass on screen the weather is worked out
+many times a second. That is why it uses the quick noise of quick_noise.py.
 """
 
 import secrets
@@ -38,12 +41,13 @@ from dataclasses import dataclass
 import numpy as np
 
 from pyreheart.game.clock import HOURS_PER_DAY, MINUTES_PER_HOUR, Clock
+from pyreheart.game.quick_noise import quick_fractal_noise
 from pyreheart.game.seasons import SEA_SWING, sea_ice_now, season_swing
 from pyreheart.game.sun import warmth_of_year
 from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.climate import east_wind_share
 from pyreheart.worldgen.generator import latitude_beyond, sea_temperature_beyond
-from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01, smoothstep
+from pyreheart.worldgen.noise import derive_seed, hash01, smoothstep
 from pyreheart.worldgen.world import World
 
 # ----- Lows -----
@@ -208,31 +212,14 @@ def _weather_of(
     hour = hours % HOURS_PER_DAY
     day = int(hours // HOURS_PER_DAY)
 
-    # --- The ground the weather passes over ---
-    inside = (columns >= 0) & (columns < world.width) & (rows >= 0) & (rows < world.height)
-    x_on_map = np.clip(columns, 0, world.width - 1)
-    y_on_map = np.clip(rows, 0, world.height - 1)
-    latitude = latitude_beyond(world, rows) + 0.0 * columns
-    land = inside & world.land[x_on_map, y_on_map]
-    lake = inside & world.lake[x_on_map, y_on_map]
-    biome = world.biome[x_on_map, y_on_map]
-    ice_at_sea = np.where(
-        inside, biome == int(Biome.PACK_ICE), sea_ice_now(world, columns, rows, year_phase)
-    )
-    open_sea = ~land & ~lake & ~ice_at_sea
-    ground_height = np.where(land, world.elevation[x_on_map, y_on_map], 0.0)
-    # How wet the climate is: 0.0 bone dry to 1.0 the wettest jungle. The open sea is in between.
-    wet = np.sqrt(np.clip(world.rainfall[x_on_map, y_on_map] / 2800.0, 0.0, 1.0))
-    wet = np.where(inside, wet, 0.42)
-    average = np.where(
-        inside, world.temperature[x_on_map, y_on_map], sea_temperature_beyond(world, columns, rows)
-    )
+    ground = _ground_under(world, year_phase, columns, rows)
+    latitude, land, wet = ground.latitude, ground.land, ground.wet
     # The sea warms and cools less than the land.
-    temperature = average + season_swing(latitude) * np.where(land, 1.0, SEA_SWING) * warmth
+    temperature = ground.average + ground.swing * warmth
 
     # --- 1 and 2: pressure, from the belts and the lows ---
-    desert_high = np.exp(-(((latitude - DESERT_HIGH_AT) / DESERT_HIGH_WIDTH) ** 2))
-    belts = 0.35 * desert_high + 0.3 * smoothstep(0.88, 1.0, latitude)
+    desert_high = ground.desert_high
+    belts = 0.35 * desert_high + 0.3 * ground.polar_high
     dips = np.zeros_like(xs)  # how far the lows pull the pressure down
     front_rain = np.zeros_like(xs)
     front_cloud = np.zeros_like(xs)
@@ -244,7 +231,7 @@ def _weather_of(
     pressure = belts - dips
 
     # --- The wind runs along the lines of equal pressure, anticlockwise round a low ---
-    towards_east = 1.0 - 2.0 * east_wind_share(latitude)  # the steady wind of each latitude
+    towards_east = ground.towards_east  # the steady wind of each latitude
     # The belts lie still, and the steady wind already is the wind that belongs
     # to them. So they only count for a small part here; otherwise a storm
     # would blow along the edge of every belt all year.
@@ -254,7 +241,7 @@ def _weather_of(
     wind_speed = np.sqrt(wind_x**2 + wind_y**2)
 
     # --- 4: mountains wring rain out of the wind and leave the land behind them dry ---
-    uphill = wind_x * np.gradient(ground_height, axis=0) + wind_y * np.gradient(ground_height, axis=1)
+    uphill = wind_x * ground.rise_east + wind_y * ground.rise_south
     climb = _blur(np.clip(uphill * 6.0, -1.0, 1.0))
     front_rain = front_rain * np.clip(1.0 + 0.8 * climb, 0.2, 2.0)
     # A front brings more rain to wet lands and hardly any under the desert high.
@@ -268,8 +255,8 @@ def _weather_of(
     carried = towards_east * 0.4 * hour  # the showers drift with the wind through the day
     showers_seed = derive_seed(weather_number, "afternoon showers", day)
     cells = 0.75 * (
-        fractal_noise((xs - carried) / 4.5, ys / 4.5, showers_seed, 3)
-        + fractal_noise((xs - carried) / 4.5 + hour / 12.0, ys / 4.5 + 20.0, showers_seed + 1, 3)
+        quick_fractal_noise((xs - carried) / 4.5, ys / 4.5, showers_seed, 3)
+        + quick_fractal_noise((xs - carried) / 4.5 + hour / 12.0, ys / 4.5 + 20.0, showers_seed + 1, 3)
     )
     building = smoothstep(9.5, 14.0, hour) * (1.0 - smoothstep(19.5, 23.0, hour))
     bursting = smoothstep(12.0, 16.5, hour) * (1.0 - smoothstep(19.0, 22.5, hour))
@@ -283,8 +270,8 @@ def _weather_of(
     drift = towards_east * 0.8 * hours
     fair_seed = derive_seed(weather_number, "fair clouds")
     puffs = 0.75 * (
-        fractal_noise((xs - drift) / 7.0, ys / 5.0, fair_seed, 3)
-        + fractal_noise((xs - drift * 0.55) / 6.0, ys / 5.0 + hours / 40.0, fair_seed + 1, 3)
+        quick_fractal_noise((xs - drift) / 7.0, ys / 5.0, fair_seed, 3)
+        + quick_fractal_noise((xs - drift * 0.55) / 6.0, ys / 5.0 + hours / 40.0, fair_seed + 1, 3)
     )
     by_day = smoothstep(8.0, 13.0, hour) * (1.0 - smoothstep(17.0, 21.0, hour))
     fair = np.clip((puffs - 0.14) / 0.3, 0.0, 1.0) * (0.3 + 0.25 * by_day)
@@ -304,9 +291,8 @@ def _weather_of(
     # --- 6: strong wind, and the gusts that run out from under a thunderstorm ---
     gust = np.clip(_blur((shower > 0.7).astype(float), 3) * 3.0, 0.0, 1.0) * 0.9
     gale = np.clip(np.maximum((wind_speed - GALE_FROM) / (GALE_FULL - GALE_FROM), gust), 0.0, 1.0)
-    dry_land = land & np.isin(biome, [int(kind) for kind in DRY_BIOMES])
     frozen_ground = land & (temperature < 0.0)
-    sand = np.clip(gale * 1.6, 0.0, 1.0) * dry_land * (rain == 0.0)
+    sand = np.clip(gale * 1.6, 0.0, 1.0) * ground.dry_land * (rain == 0.0)
     sandstorm = np.clip(_blur(sand, 2) * 2.0, 0.0, 1.0) * land
     blizzard = np.clip(gale * 1.5, 0.0, 1.0) * (frozen_ground | (snowing & (rain > 0.0)))
 
@@ -314,20 +300,87 @@ def _weather_of(
     calm = 1.0 - np.clip((wind_speed - CALM_BELOW) / 0.4, 0.0, 1.0)
     clear = 1.0 - np.clip(np.maximum(front_cloud, rain), 0.0, 1.0)
     morning = smoothstep(2.0, 5.0, hour) * (1.0 - smoothstep(8.0, 10.5, hour))
-    patches = fractal_noise(xs / 8.0, ys / 8.0, derive_seed(weather_number, "mist", day), 3)
-    damp = _damp_ground(world)[x_on_map, y_on_map] * land
-    mist = damp * np.clip(0.6 + patches * 1.2, 0.0, 1.0) * morning * calm * clear
-    banks = fractal_noise(xs / 8.0, ys / 5.0 + hours / 50.0, derive_seed(weather_number, "fog"), 3)
-    cold_sea = open_sea & (temperature < 9.0) & (temperature > -4.0)
+    patches = quick_fractal_noise(xs / 8.0, ys / 8.0, derive_seed(weather_number, "mist", day), 3)
+    mist = ground.damp * np.clip(0.6 + patches * 1.2, 0.0, 1.0) * morning * calm * clear
+    banks = quick_fractal_noise(xs / 8.0, ys / 5.0 + hours / 50.0, derive_seed(weather_number, "fog"), 3)
+    cold_sea = ground.open_sea & (temperature < 9.0) & (temperature > -4.0)
     fog = np.clip((banks - 0.12) / 0.25, 0.0, 1.0) * calm * clear * cold_sea
     fog = fog * max(warmth, 0.0) * (0.5 + 0.5 * morning)
     mist = np.maximum(mist, _blur(fog))
 
     return dict(
         cloud=cloud, rain=rain, snowing=snowing, thunder=thunder, hail=hail, mist=mist,
-        gale=gale, sandstorm=sandstorm, blizzard=blizzard, whitecaps=gale * open_sea,
+        gale=gale, sandstorm=sandstorm, blizzard=blizzard, whitecaps=gale * ground.open_sea,
         wind_east=wind_x >= 0.0, wind_speed=wind_speed, pressure=pressure, temperature=temperature,
     )  # fmt: skip
+
+
+@dataclass(frozen=True)
+class _Ground:
+    """What the weather needs to know about a grid of regions. It does not change within a day."""
+
+    latitude: np.ndarray  # 0.0 at the warm end to 1.0 at the pole
+    land: np.ndarray  # True on land, lakes included
+    open_sea: np.ndarray  # True on sea that is not under ice
+    dry_land: np.ndarray  # True where a gale raises sand
+    damp: np.ndarray  # 0.0 to 1.0: how damp the ground is, for mist
+    wet: np.ndarray  # how wet the climate is: 0.0 bone dry to 1.0 the wettest jungle
+    average: np.ndarray  # the average temperature of the year
+    swing: np.ndarray  # degrees warmer at midsummer than on average
+    rise_east: np.ndarray  # how steeply the land rises towards the east
+    rise_south: np.ndarray  # ... and towards the south
+    desert_high: np.ndarray  # 1.0 in the middle of the dry belt, 0.0 far from it
+    polar_high: np.ndarray  # 1.0 at the pole, 0.0 away from it
+    towards_east: np.ndarray  # the steady wind of each latitude: 1.0 to the east, -1.0 to the west
+
+
+# The ground that was worked out last, and what it was the ground of.
+_last_ground: tuple[World, tuple, _Ground] | None = None
+
+
+def _ground_under(world: World, year_phase: float, columns, rows) -> _Ground:
+    """Return the ground under a grid of regions, which may reach beyond the map.
+
+    The answer is kept: while the hours pass on screen the weather is asked
+    for again and again over the same piece of the same world.
+    """
+    global _last_ground
+    asked = (year_phase, int(columns[0, 0]), int(columns[-1, 0]), int(rows[0, 0]), int(rows[0, -1]))
+    if _last_ground is not None and _last_ground[0] is world and _last_ground[1] == asked:
+        return _last_ground[2]
+
+    inside = (columns >= 0) & (columns < world.width) & (rows >= 0) & (rows < world.height)
+    x_on_map = np.clip(columns, 0, world.width - 1)
+    y_on_map = np.clip(rows, 0, world.height - 1)
+    latitude = latitude_beyond(world, rows) + 0.0 * columns
+    land = inside & world.land[x_on_map, y_on_map]
+    lake = inside & world.lake[x_on_map, y_on_map]
+    biome = world.biome[x_on_map, y_on_map]
+    ice_at_sea = np.where(
+        inside, biome == int(Biome.PACK_ICE), sea_ice_now(world, columns, rows, year_phase)
+    )
+    ground_height = np.where(land, world.elevation[x_on_map, y_on_map], 0.0)
+    # The open sea is neither dry nor wet: somewhere in between.
+    wet = np.sqrt(np.clip(world.rainfall[x_on_map, y_on_map] / 2800.0, 0.0, 1.0))
+    ground = _Ground(
+        latitude=latitude,
+        land=land,
+        open_sea=~land & ~lake & ~ice_at_sea,
+        dry_land=land & np.isin(biome, [int(kind) for kind in DRY_BIOMES]),
+        damp=_damp_ground(world)[x_on_map, y_on_map] * land,
+        wet=np.where(inside, wet, 0.42),
+        average=np.where(
+            inside, world.temperature[x_on_map, y_on_map], sea_temperature_beyond(world, columns, rows)
+        ),
+        swing=season_swing(latitude) * np.where(land, 1.0, SEA_SWING),
+        rise_east=np.gradient(ground_height, axis=0),
+        rise_south=np.gradient(ground_height, axis=1),
+        desert_high=np.exp(-(((latitude - DESERT_HIGH_AT) / DESERT_HIGH_WIDTH) ** 2)),
+        polar_high=smoothstep(0.88, 1.0, latitude),
+        towards_east=1.0 - 2.0 * east_wind_share(latitude),
+    )
+    _last_ground = (world, asked, ground)
+    return ground
 
 
 def _around_a_low(
@@ -343,8 +396,8 @@ def _around_a_low(
     # for every low. The bends travel with the low and change slowly as it ages.
     bend_seed = derive_seed(weather_number, "shape of a low", low.number)
     drift = low.age / 55.0
-    east = east + RAGGED * fractal_noise(east / 9.0 + drift, north / 9.0, bend_seed, 3)
-    north = north + RAGGED * fractal_noise(east / 9.0 + 40.0, north / 9.0 - drift, bend_seed + 1, 3)
+    east = east + RAGGED * quick_fractal_noise(east / 9.0 + drift, north / 9.0, bend_seed, 3)
+    north = north + RAGGED * quick_fractal_noise(east / 9.0 + 40.0, north / 9.0 - drift, bend_seed + 1, 3)
     distance = np.sqrt(east * east + north * north)
     angle = np.arctan2(north, east)
     own = float(hash01(bend_seed, 0)[0])  # one fixed random number: the character of this low
@@ -370,8 +423,8 @@ def _around_a_low(
     round_x = east * np.cos(turn) - north * np.sin(turn)
     round_y = east * np.sin(turn) + north * np.cos(turn)
     showers = 0.72 * (
-        fractal_noise(round_x / 3.5, round_y / 3.5, bend_seed + 2, 3)
-        + fractal_noise(round_x / 3.5 + low.age / 18.0, round_y / 3.5 + 30.0, bend_seed + 3, 3)
+        quick_fractal_noise(round_x / 3.5, round_y / 3.5, bend_seed + 2, 3)
+        + quick_fractal_noise(round_x / 3.5 + low.age / 18.0, round_y / 3.5 + 30.0, bend_seed + 3, 3)
     )
     rain = rain * np.clip(1.0 + SHOWERS_IN_BAND * 2.2 * showers, 0.25, 1.9)
 

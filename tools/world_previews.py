@@ -463,6 +463,27 @@ def freezing_water() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def weather_on_the_map() -> np.ndarray:
+    """Draw the map screen under rain in summer and under snow in winter.
+
+    A picture stands still; in the window the rain and the snow fall.
+    """
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
+    world, game = screen.world, screen.game
+    screens = []
+    # (the row to stand near, the day of the game, the hour)
+    for row, day, hour in ((34, 43, 14), (12, 106, 12)):
+        game.player_x, game.player_y = next(
+            (x, y) for y in range(row, world.height) for x in range(26, world.width) if can_enter(world, x, y)
+        )
+        screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+        game.clock.minutes = (day * 24 + hour) * 60
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
+
+
 # The colours of the weather chart: what it shows, and in which colour.
 WEATHER_CHART = [
     ("cloud", (150, 154, 162)),
@@ -566,6 +587,7 @@ def main() -> None:
     save(seasons_in_game_screen(), "seasons-in-game-screen.png", scale=1)
     save(freezing_water(), "freezing-water.png")
     save(weather_model(), "weather-model.png")
+    save(weather_on_the_map(), "weather-on-the-map.png")
 
 
 if __name__ == "__main__":

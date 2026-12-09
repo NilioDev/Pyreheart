@@ -27,7 +27,10 @@ from pyreheart.game.clock import (
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
+from pyreheart.game.weather import Weather, weather_at
 from pyreheart.render.light import light_the_map
+from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
+from pyreheart.render.weather_look import paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
@@ -55,6 +58,11 @@ LIGHT_GLIDE_SECONDS = 0.25
 # without this limit day and night would flash like a stroboscope. With it,
 # a whole day takes about five seconds to pass over the map.
 LIGHT_HOURS_PER_SECOND = 5.0
+# The weather on the map belongs to the same moment as the light, so clouds
+# and showers move along while the hours glide by. Working the weather out
+# takes a moment; it is done again for every half hour of the game that
+# passes on screen, not for every minute.
+WEATHER_EVERY_MINUTES = 30
 
 # The "@" stands on the ground of its region. It is white, except on light
 # ground such as snow and ice, where a white "@" would be invisible.
@@ -121,6 +129,10 @@ class MapScreen:
         # of: the view and the day of the year (see ``_cells``).
         self._cells_drawn: tuple | None = None
         self._cells_are_of: tuple | None = None
+        # The weather that was painted last, and the moment and piece of map
+        # it belongs to (see ``_weather``).
+        self._weather_painted: Weather | None = None
+        self._weather_is_of: tuple | None = None
         # The region the mouse points at, or None while the player walks.
         self.look: tuple[int, int] | None = None
         self.camera_x = camera_for(self.world.width, MAP_AREA.width, self.game.player_x)
@@ -212,9 +224,15 @@ class MapScreen:
             area.x, area.y, area.width, area.height, self.view, self._cells(), season,
         )  # fmt: skip
         if self.view == LIT_VIEW:
+            moment = self._light_clock()
+            # First the weather, then the light: at night the rain is dark too.
+            paint_weather(
+                console, self.world, self._weather(moment), self.camera_x, self.camera_y,
+                area.x, area.y, area.width, area.height, self._weather_frame(),
+            )  # fmt: skip
             light_the_map(
                 console, self.world, self.camera_x, self.camera_y,
-                area.x, area.y, area.width, area.height, self._light_clock(),
+                area.x, area.y, area.width, area.height, moment,
             )  # fmt: skip
         self._draw_look(console)
         self._draw_player(console)
@@ -256,6 +274,33 @@ class MapScreen:
             top_speed = LIGHT_HOURS_PER_SECOND * MINUTES_PER_HOUR * passed
             self._lit_minutes = clock - behind + min(glide, top_speed)
         return Clock(round(self._lit_minutes))
+
+    def _weather(self, moment: Clock) -> Weather:
+        """Return the weather over the piece of map in view, at the moment the map shows.
+
+        Like the look of the world, the answer is kept until it is another
+        moment or another piece of map.
+        """
+        game = self.game
+        minutes = moment.minutes // WEATHER_EVERY_MINUTES * WEATHER_EVERY_MINUTES
+        asked = (minutes, self.camera_x, self.camera_y, game.clock.day_of_year, game.weather_number)
+        if self._weather_is_of != asked:
+            self._weather_painted = weather_at(
+                game.world_now, game.weather_number, minutes / MINUTES_PER_HOUR,
+                game.clock.year_phase_today,
+                self.camera_x, self.camera_y, MAP_AREA.width, MAP_AREA.height,
+            )  # fmt: skip
+            self._weather_is_of = asked
+        return self._weather_painted
+
+    def _weather_frame(self) -> int:
+        """Return how far the animation of the weather is: rain falls in real time.
+
+        A screenshot is one moment: its rain always stands still at frame 0.
+        """
+        if not self.animate:
+            return 0
+        return int(self._real_time() * WEATHER_FRAMES_PER_SECOND)
 
     def _cells(self) -> tuple:
         """Return the look of the whole world in the current view, in this season.

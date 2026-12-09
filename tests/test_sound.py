@@ -134,7 +134,7 @@ def test_a_boss_phase_changes_the_music_until_the_fight_ends():
 
 
 def test_the_map_screen_works_without_any_sound_engine():
-    screen = MapScreen(seed=1)  # no soundscape given: a silent one
+    screen = MapScreen(seed=1, weather_number=1)  # no soundscape given: a silent one
     screen.walk(0, -1)
     screen.new_game(2)
     plays = [command for command in screen.sound.soundscape.sent if command["do"] == "play"]
@@ -155,7 +155,7 @@ def test_a_silence_that_is_on_purpose_is_no_problem():
 
 
 def test_the_map_screen_tells_once_why_there_is_no_sound():
-    screen = MapScreen(seed=1, soundscape=SilentSoundscape(because="engine not found"))
+    screen = MapScreen(seed=1, weather_number=1, soundscape=SilentSoundscape(because="engine not found"))
     console = tcod.console.Console(GRID_WIDTH, GRID_HEIGHT, order="F")
     screen.draw(console)
     screen.draw(console)
