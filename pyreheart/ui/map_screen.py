@@ -30,7 +30,7 @@ from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.render.light import light_the_map
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
-from pyreheart.render.weather_look import paint_weather
+from pyreheart.render.weather_look import paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
@@ -225,15 +225,22 @@ class MapScreen:
         )  # fmt: skip
         if self.view == LIT_VIEW:
             moment = self._light_clock()
+            weather, frame = self._weather(moment), self._weather_frame()
             # First the weather, then the light: at night the rain is dark too.
             paint_weather(
-                console, self.world, self._weather(moment), self.camera_x, self.camera_y,
-                area.x, area.y, area.width, area.height, self._weather_frame(),
+                console, self.world, weather, self.camera_x, self.camera_y,
+                area.x, area.y, area.width, area.height, frame,
             )  # fmt: skip
             light_the_map(
                 console, self.world, self.camera_x, self.camera_y,
                 area.x, area.y, area.width, area.height, moment,
             )  # fmt: skip
+            if self.animate:
+                # Lightning is a light of its own, as bright at night as by day.
+                # A screenshot is one moment and shows the storm without a flash.
+                paint_lightning(
+                    console, weather, area.x, area.y, area.width, area.height, frame
+                )
         self._draw_look(console)
         self._draw_player(console)
         self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())

@@ -36,6 +36,8 @@ from pyreheart.game.weather import weather_at
 from pyreheart.render import world_view
 from pyreheart.render.light import light_the_map
 from pyreheart.render.screenshot import console_to_pixels
+from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
+from pyreheart.render.weather_look import flash_of
 from pyreheart.render.world_view import VIEWS, camera_for, draw_world, terrain_cells
 from pyreheart.game.travel import can_enter, is_mountain_wall
 from pyreheart.ui.map_screen import MAP_AREA, MapScreen
@@ -484,6 +486,35 @@ def weather_on_the_map() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def thunder_hail_mist() -> np.ndarray:
+    """Draw the map screen in morning mist, under a thunderstorm by day and by night, and in hail."""
+    seconds = [0.0]
+    screen = MapScreen(
+        seed=SCREEN_SEED, weather_number=WEATHER_NUMBER, animate=True, real_time=lambda: seconds[0]
+    )
+    world, game = screen.world, screen.game
+    screens = []
+    # (the row to stand near, the day of the game, the hour, wait for a flash of lightning)
+    moments = ((72, 47, 6.0, False), (72, 48, 17.0, True), (72, 48, 20.5, True), (36, 46, 15.0, False))
+    for row, day, hour, flash in moments:
+        game.player_x, game.player_y = next(
+            (x, y) for y in range(row, world.height) for x in range(26, world.width) if can_enter(world, x, y)
+        )
+        screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+        game.clock.minutes = round((day * 24 + hour) * 60)
+        screen._lit_minutes = float(game.clock.minutes)  # no gliding: the light of this very moment
+        if flash:
+            # Let real time run on to the next frame in which a bolt strikes.
+            weather = screen._weather(game.clock)
+            while flash_of(weather, screen._weather_frame())[0] < 1.0:
+                seconds[0] += 1.0 / WEATHER_FRAMES_PER_SECOND
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    rows = [np.concatenate(screens[index : index + 2], axis=1) for index in (0, 2)]
+    return np.concatenate(rows, axis=0)
+
+
 # The colours of the weather chart: what it shows, and in which colour.
 WEATHER_CHART = [
     ("cloud", (150, 154, 162)),
@@ -588,6 +619,7 @@ def main() -> None:
     save(freezing_water(), "freezing-water.png")
     save(weather_model(), "weather-model.png")
     save(weather_on_the_map(), "weather-on-the-map.png")
+    save(thunder_hail_mist(), "thunder-hail-mist.png", scale=1)
 
 
 if __name__ == "__main__":

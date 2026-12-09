@@ -1,27 +1,35 @@
-"""How the weather looks on the map: cloud shadows, rain and snow.
+"""How the weather looks on the map.
 
 - **Clouds** are seen by their shadow: the land under a cloud is darker and
   a little greyer. The thicker the cloud, the deeper the shadow.
+- **Mist** is a pale grey veil that the land fades into. It drifts and
+  breathes a little.
 - **Rain** is a blue-grey veil over the land, with thin slanted strokes
   that all fall the same way. A downpour has more of both.
+- **Hail** is hard white stones that fall straight down, fast.
 - **Snow** greys the land a little, so the white flakes show, and the
   flakes come down slowly, swaying.
+- **Lightning** lights up a thunderstorm for a moment, and a bolt strikes.
 
-Rain and snow keep falling while the game waits for the player: the
-``frame`` counts on in real time. Where the rain is and how hard it falls
-only changes with the clock of the game.
+All of it keeps moving while the game waits for the player: the ``frame``
+counts on in real time. Where the weather is and how strong it is only
+changes with the clock of the game.
 
-The lines of rivers and mountain passes are never covered by a stroke or a
-flake, so they stay easy to follow in any weather.
+The lines of rivers and mountain passes are never covered by a stroke, a
+stone or a flake, and mist veils them only half, so they stay easy to
+follow in any weather.
 
 The weather is painted before the light of day and night (see light.py),
-so that at night the rain is as dark as the land it falls on.
+so that at night the rain is as dark as the land it falls on. Lightning is
+the exception: it is a light of its own and is painted after it
+(``paint_lightning``).
 """
 
 import numpy as np
 import tcod.console
 
-from pyreheart.game.weather import Weather
+from pyreheart.game.quick_noise import quick_fractal_noise
+from pyreheart.game.weather import Weather, blur
 from pyreheart.worldgen.noise import hash01
 from pyreheart.worldgen.world import World
 
@@ -40,6 +48,29 @@ RAIN_STROKES_FROM = 0.2  # lighter rain than this is a veil only
 RAIN_SHARE = 0.5  # the share of the diagonals that carry drops in steady rain
 RAIN_GAP = 4  # rows between two drops on the same diagonal
 DOWNPOUR_FROM = 0.8  # rain from this strength up counts as a downpour
+
+# ----- Mist -----
+MIST = np.array((168, 178, 186))  # what the land fades to in mist
+MIST_THICKNESS = 0.7  # how far the ground goes towards MIST in the thickest mist
+MIST_OVER_LINES = 0.5  # rivers and passes are veiled only this much of that
+
+# ----- Hail -----
+HAILSTONE = np.array((246, 248, 255))
+HAIL_SHARE = 0.4  # the share of the columns that stones fall in
+HAIL_GAP = 5  # rows between two stones in the same column
+
+# ----- Lightning -----
+LIGHTNING_PER_SECOND = 0.3  # how often a small thunderstorm in view flashes
+LIGHTNING_PER_SECOND_MOST = 0.7  # ... and the biggest one
+BIG_STORM = 150  # this many regions of thunder in view count as the biggest storm
+SECOND_FLASH = 0.35  # the chance that a flash is followed by another, a moment later
+SECOND_FLASH_AFTER = 4  # frames between the two
+FLASH_TEXT = np.array((236, 240, 255))  # what the characters light up to
+FLASH_GROUND = np.array((170, 184, 236))  # ... and the ground
+BOLT = np.array((255, 255, 232))
+BOLT_LENGTH = 4  # cells from the top of a bolt to where it strikes
+BOLT_REACH = 9.0  # cells around a bolt that light up brightly
+AFTERGLOW = 0.4  # how bright the frame after a flash still is
 
 # ----- Snow -----
 SNOW_VEIL = np.array((206, 214, 228))  # what the characters fade to under snowfall
@@ -82,7 +113,9 @@ def paint_weather(
     lines = _lines_to_keep(world, columns, rows)
 
     text, ground = _cloud_shadow(text, ground, weather.cloud)
+    text, ground = _mist(text, ground, weather.mist, lines, columns, rows, frame)
     text, ground = _rain(text, ground, characters, rain, lines, columns, rows, frame)
+    _hail(text, characters, weather.hail & (rain > 0.0), lines, columns, rows, frame)
     text, ground = _snow(text, ground, characters, snow, lines, columns, rows, frame)
 
     cells["ch"] = characters
@@ -139,6 +172,104 @@ def _rain(text, ground, characters, rain, lines, columns, rows, frame: int):
     characters[head] = ord("/")
     text[head] = _fade(ground[head], RAIN_STROKE, 0.8)
     return text, ground
+
+
+def _mist(text, ground, mist, lines, columns, rows, frame: int):
+    """Let the land fade into the mist."""
+    if not (mist > 0.0).any():
+        return text, ground
+    # The mist drifts slowly and is thicker in one place than in the next.
+    breathe = quick_fractal_noise((columns + frame * 0.05) / 5.0, rows / 5.0, 99, 2)
+    veil = np.clip(blur(mist) * (1.0 + 0.5 * breathe), 0.0, 1.0) * MIST_THICKNESS
+    over_text = np.clip(veil * 1.2, 0.0, 1.0) * np.where(lines, MIST_OVER_LINES, 1.0)
+    text = _fade(text, MIST, over_text[..., np.newaxis])
+    ground = _fade(ground, MIST, veil[..., np.newaxis])
+    return text, ground
+
+
+def _hail(text, characters, hail, lines, columns, rows, frame: int) -> None:
+    """Let hailstones fall where it hails: straight down and fast. Changes the arrays in place."""
+    if not hail.any():
+        return
+    hailing = blur(hail.astype(float), 2) > 0.25  # a little beyond the heart of the storm
+    lined_up = (rows - frame + (hash01(62, columns) * HAIL_GAP).astype(int)) % HAIL_GAP == 0
+    stones = hailing & (hash01(61, columns) < HAIL_SHARE) & lined_up & ~lines
+    characters[stones] = ord("∙")
+    text[stones] = HAILSTONE
+
+
+def flash_of(weather: Weather, frame: int) -> tuple[float, tuple[int, int] | None]:
+    """Return how bright the lightning is in this frame, and where the bolt strikes.
+
+    The brightness is 1.0 in the frame of a flash, AFTERGLOW in the frame
+    after it and 0.0 the rest of the time. The bolt is a cell of the piece
+    of map in view, counted from its top left corner, or None when there is
+    none in this frame. Which frames flash is fixed, so that a film of the
+    game is the same every time; a bigger storm flashes more often.
+    """
+    storm_size = int(weather.thunder.sum())
+    if storm_size == 0:
+        return 0.0, None
+    per_second = LIGHTNING_PER_SECOND + (LIGHTNING_PER_SECOND_MOST - LIGHTNING_PER_SECOND) * min(
+        storm_size / BIG_STORM, 1.0
+    )
+    chance = per_second / FRAMES_PER_SECOND
+
+    def flashes(frame: int) -> bool:
+        first = float(hash01(81, frame)[0]) < chance
+        earlier = float(hash01(81, frame - SECOND_FLASH_AFTER)[0]) < chance
+        return first or (earlier and float(hash01(82, frame)[0]) < SECOND_FLASH)
+
+    if flashes(frame):
+        # The bolt strikes somewhere in the storm.
+        strikes = np.argwhere(weather.thunder)
+        x, y = strikes[int(float(hash01(83, frame)[0]) * len(strikes))]
+        return 1.0, (int(x), int(y))
+    return (AFTERGLOW, None) if flashes(frame - 1) else (0.0, None)
+
+
+def paint_lightning(
+    console: tcod.console.Console,
+    weather: Weather,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    frame: int,
+) -> None:
+    """Let lightning light up the thunderstorms on a drawn piece of map.
+
+    Call this after ``light_the_map``: lightning is as bright at night as by
+    day. ``weather`` and ``frame`` are those of ``paint_weather``.
+    """
+    flash, bolt = flash_of(weather, frame)
+    if flash == 0.0:
+        return
+    cells = console.rgb[x : x + width, y : y + height]
+    # The whole storm glows faintly; around the bolt it is bright.
+    storm = blur(weather.thunder.astype(float), 5)
+    glow = 0.3 * storm / storm.max()
+    if bolt is not None:
+        columns = np.arange(width)[:, np.newaxis]
+        rows = np.arange(height)[np.newaxis, :]
+        # The light is centred a little below the top of the bolt.
+        distance = np.sqrt((columns - bolt[0]) ** 2 + ((rows - bolt[1] - 1.5) * 1.3) ** 2)
+        glow = np.maximum(glow, np.clip(1.0 - distance / BOLT_REACH, 0.0, 1.0) ** 1.6)
+    lit_up = (glow * flash)[..., np.newaxis]
+    text = _fade(cells["fg"][..., :3].astype(float), FLASH_TEXT, lit_up * 0.62)
+    ground = _fade(cells["bg"][..., :3].astype(float), FLASH_GROUND, lit_up * 0.42)
+    cells["fg"][..., :3] = np.clip(text, 0, 255).astype(np.uint8)
+    cells["bg"][..., :3] = np.clip(ground, 0, 255).astype(np.uint8)
+    if bolt is not None:
+        # The bolt itself: a zigzag of four cells, down from where it starts.
+        bolt_x, bolt_y = bolt
+        for step in range(BOLT_LENGTH):
+            leans_left = (step + bolt[0]) % 2 == 1
+            if 0 <= bolt_x < width and 0 <= bolt_y < height:
+                cells["ch"][bolt_x, bolt_y] = ord("/") if leans_left else ord("\\")
+                cells["fg"][bolt_x, bolt_y, :3] = BOLT
+            bolt_x += -1 if leans_left else 1
+            bolt_y += 1
 
 
 def _snow(text, ground, characters, snow, lines, columns, rows, frame: int):
