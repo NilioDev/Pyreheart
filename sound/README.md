@@ -48,15 +48,19 @@ once, in the messages: `No sound: <why>.`
    ```
 
 3. Copy Klankwerk in. Klankwerk is a web page (an `index.html` with a `js`
-   folder). From the repository root:
+   folder) and is a project of its own. Its code lives in a private
+   repository, `NilioDev/Klankwerk`; every change to Klankwerk arrives there.
+   Get a copy of that repository, then from the root of this one:
 
    ```
    python tools/import_klankwerk.py <folder with index.html> --version <label>
    ```
 
    This copies the engine, the instruments and the moods to `sound/klankwerk/`
-   (not the page itself) and writes down the order to load them in. Run it
-   again whenever Klankwerk has changed.
+   (not the page itself) and writes down the order to load them in. Use the
+   short name of Klankwerk's latest commit as the label (`git rev-parse
+   --short HEAD` in its folder), so the game can tell which Klankwerk it
+   plays. Run it again whenever Klankwerk has changed.
 
 Now `python -m pyreheart` plays sound. `python -m pyreheart --no-sound` runs
 in silence.
