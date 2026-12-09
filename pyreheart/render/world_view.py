@@ -8,7 +8,8 @@ This is a working version with four views of the same world:
 - "rainfall": the land coloured from dry (sand) to wet (deep green, teal).
 
 Rivers and lakes are drawn on top in every view. A river is a line that runs
-from region to region without a break.
+from region to region without a break. A mountain pass is drawn as a row of
+steps through the mountains, also in every view.
 
 Slopes are shaded: land that faces the light is a little lighter and land
 that faces away from it a little darker, which gives mountains and valleys
@@ -39,6 +40,9 @@ HILLS = ("∩", (128, 126, 78), (46, 70, 36))
 MOUNTAINS = ("▲", (150, 150, 156), (62, 60, 58))
 PEAKS = ("▲", (240, 240, 245), (92, 90, 92))
 LAKE = ("~", (120, 170, 225), (44, 92, 158))
+# A pass through the mountains: the colour of a trodden path, so it stands
+# out against the grey rock as the one place where the wall is open.
+MOUNTAIN_PASS = ("≡", (226, 204, 150), (84, 74, 60))
 
 RIVER_COLOUR = (96, 160, 232)
 GREAT_RIVER_COLOUR = (170, 214, 250)
@@ -224,6 +228,12 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
         foreground[land] = np.clip(foreground[land] * shade, 0, 255)
         background[land] = np.clip(background[land] * shade, 0, 255)
 
+    # A pass shows as a gap in the mountains in every view.
+    pass_character, pass_text_colour, pass_back_colour = MOUNTAIN_PASS
+    characters[world.mountain_pass] = ord(pass_character)
+    foreground[world.mountain_pass] = pass_text_colour
+    background[world.mountain_pass] = pass_back_colour
+
     # Water lies on top of the land in every view.
     lake_character, lake_text_colour, lake_back_colour = LAKE
     open_lake = world.lake
@@ -398,6 +408,8 @@ def describe_terrain(world: World, x: int, y: int) -> str:
     if height <= 0.0 and world.biome[x, y] == Biome.OCEAN:
         return _land_name(height)  # deep sea, sea or shallows
     name = BIOME_NAMES[Biome(int(world.biome[x, y]))]
+    if world.mountain_pass[x, y]:
+        name = "Mountain pass"
     if HILL_LEVEL <= height < MOUNTAIN_LEVEL and world.biome[x, y] not in OWN_RELIEF:
         name = f"{name} hills"
     return f"{name}, river" if world.river[x, y] else name

@@ -4,9 +4,9 @@ from dataclasses import dataclass, field
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.travel import (
-    blocked_because,
     minutes_to_cross,
     starting_region,
+    step_blocked_because,
 )
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
@@ -47,21 +47,22 @@ class Game:
         """Try to walk one region. A step that succeeds is one turn.
 
         ``step_x`` and ``step_y`` are -1, 0 or 1: one region west or east,
-        north or south. Walking into water does nothing and costs no time.
+        north or south. Walking into water or into mountains without a pass
+        does nothing and costs no time.
         """
         x, y = self.player_x + step_x, self.player_y + step_y
-        reason = blocked_because(self.world, x, y)
+        reason = step_blocked_because(self.world, self.player_x, self.player_y, step_x, step_y)
         if reason is not None:
             self._tell(reason)
             return Step(moved=False, minutes=0, message=reason)
 
         diagonal = step_x != 0 and step_y != 0
         minutes = minutes_to_cross(self.world, x, y, diagonal)
-        before = self.world.biome[self.player_x, self.player_y]
+        before = _landscape(self.world, self.player_x, self.player_y)
         self.player_x, self.player_y = x, y
         self._pass_turn(minutes)
         message = None
-        if self.world.biome[x, y] != before:
+        if _landscape(self.world, x, y) != before:
             # Only a change of landscape is worth a message.
             message = _entering(self.world, x, y)
             self._tell(message)
@@ -83,6 +84,11 @@ class Game:
         del self.messages[:-MESSAGES_KEPT]
 
 
+def _landscape(world: World, x: int, y: int) -> tuple[int, bool]:
+    """What kind of land a region is: its biome, and whether it is a pass."""
+    return int(world.biome[x, y]), bool(world.mountain_pass[x, y])
+
+
 def _biome_name(world: World, x: int, y: int) -> str:
     """The name of the biome of a region, in small letters."""
     return BIOME_NAMES[Biome(int(world.biome[x, y]))].lower()
@@ -90,6 +96,8 @@ def _biome_name(world: World, x: int, y: int) -> str:
 
 def _entering(world: World, x: int, y: int) -> str:
     """The message for walking into another kind of landscape."""
+    if world.mountain_pass[x, y]:
+        return "You climb into a mountain pass."
     if world.biome[x, y] == Biome.FROZEN_LAKE:
         return "You step onto the frozen lake."
     return f"You enter the {_biome_name(world, x, y)}."

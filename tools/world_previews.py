@@ -13,6 +13,8 @@ It writes these pictures:
 - Map screen: the real world map screen of the game, at the start of a
   journey and some days later.
 - Relief: one world without slope shading, with it, and with stronger shading.
+- Mountain passes: the map screen in front of a wall of mountains, and in a
+  pass through it.
 """
 
 from pathlib import Path
@@ -24,18 +26,20 @@ from PIL import Image
 
 from pyreheart.render import world_view
 from pyreheart.render.screenshot import console_to_pixels
-from pyreheart.render.world_view import VIEWS, draw_world, terrain_cells
-from pyreheart.ui.map_screen import MapScreen
+from pyreheart.render.world_view import VIEWS, camera_for, draw_world, terrain_cells
+from pyreheart.game.travel import can_enter, is_mountain_wall
+from pyreheart.ui.map_screen import MAP_AREA, MapScreen
 from pyreheart.ui.mockup import BACKGROUND, DIM, TEXT, TITLE, draw_mockup, new_screen
 from pyreheart.worldgen import generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.climate import east_wind_share
-from pyreheart.worldgen.grid import area_sizes
+from pyreheart.worldgen.grid import STEPS, area_sizes
 from pyreheart.worldgen.generator import DEFAULT_HEIGHT, DEFAULT_WIDTH
 
 OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 OVERVIEW_SEEDS = [1, 2, 3, 4, 5, 6]
 SCREEN_SEED = 4
+PASS_SEED = 15  # a world with several passes close together
 SIZE_CANDIDATES = [(48, 96), (64, 64), (64, 88), (80, 80)]
 CLIMATE_SEEDS = [2, 4, 5]
 WIND = (150, 200, 235)
@@ -184,6 +188,7 @@ def _legend_entries(console, x, y, biomes, share, sample_width, sample_height) -
             downstream=np.full((sample_width, sample_height), -1, dtype=np.int8),
             flow=np.zeros((sample_width, sample_height), dtype=np.float32),
             land=np.ones((sample_width, sample_height), dtype=bool),
+            mountain_pass=np.zeros((sample_width, sample_height), dtype=bool),
         )
         if biome in (Biome.MOUNTAINS, Biome.SNOW_PEAKS):
             sample.elevation[:] = 0.7
@@ -284,6 +289,35 @@ def map_screen() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def mountain_passes() -> np.ndarray:
+    """Draw the map screen twice: stopped by the mountains, and inside a pass."""
+    screen = MapScreen(seed=PASS_SEED)
+    world, game = screen.world, screen.game
+    # Find a place to stand: beside a pass, with a wall of mountains next to it.
+    straight = STEPS[:4]
+    for pass_x, pass_y in np.argwhere(world.mountain_pass):
+        for step_x, step_y in straight:
+            x, y = int(pass_x) - step_x, int(pass_y) - step_y
+            walls = [
+                (wall_x, wall_y) for wall_x, wall_y in straight
+                if is_mountain_wall(world, x + wall_x, y + wall_y)
+            ]  # fmt: skip
+            if can_enter(world, x, y) and not world.mountain_pass[x, y] and walls:
+                break
+        else:
+            continue
+        break
+    game.player_x, game.player_y = x, y
+    screen.camera_y = camera_for(world.height, MAP_AREA.height, y)
+    screens = []
+    for walk in (walls[0], (step_x, step_y)):
+        screen.walk(*walk)  # first into the wall, then into the pass
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -316,6 +350,7 @@ def main() -> None:
     save(biome_legend(), "biome-legend.png")
     save(map_screen(), "map-screen.png")
     save(relief(), "relief.png")
+    save(mountain_passes(), "mountain-passes.png")
 
 
 if __name__ == "__main__":

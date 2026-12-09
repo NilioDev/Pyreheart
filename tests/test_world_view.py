@@ -6,9 +6,12 @@ import tcod.console
 from pyreheart.render.world_view import (
     BIOME_LOOK,
     DEEP_SEA,
+    MOUNTAIN_PASS,
     RIVER_COLOUR,
+    VIEWS,
     calm_colours,
     camera_for,
+    describe_terrain,
     draw_world,
     terrain_cells,
 )
@@ -53,6 +56,15 @@ def test_pack_ice_is_drawn_on_the_sea_beside_the_pole():
     # The other views show plain sea, on the map and beyond it.
     draw_world(console, world, -8, 0, 0, 0, 80, 35, view="height")
     assert console.rgb["ch"][0, 0] == ord(DEEP_SEA[0])
+
+
+def test_a_mountain_pass_is_drawn_and_named():
+    world = generate_world(2)
+    x, y = (int(values[0]) for values in np.nonzero(world.mountain_pass & ~world.river))
+    for view in VIEWS:
+        characters, _, _ = terrain_cells(world, view)
+        assert chr(characters[x, y]) == MOUNTAIN_PASS[0]
+    assert describe_terrain(world, x, y) == "Mountain pass"
 
 
 def test_colours_are_softened_and_characters_fade_into_their_ground():

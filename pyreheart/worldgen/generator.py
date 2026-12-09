@@ -7,6 +7,7 @@ from pyreheart.worldgen.climate import generate_rainfall, generate_temperature, 
 from pyreheart.worldgen.elevation import LAND_SHARE, generate_elevation
 from pyreheart.worldgen.grid import largest_area_size
 from pyreheart.worldgen.noise import derive_seed
+from pyreheart.worldgen.passes import generate_passes
 from pyreheart.worldgen.water import generate_water
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
 
@@ -62,6 +63,9 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
     biome = generate_biomes(
         _biome_seed(seed), elevation, temperature, rainfall, water.flow, water.lake
     )
+
+    # Layer 5: passes, the ways through the mountains.
+    mountain_pass = generate_passes(elevation, biome)
     return World(
         seed=seed,
         width=width,
@@ -75,6 +79,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
         river=water.river,
         lake=water.lake,
         biome=biome,
+        mountain_pass=mountain_pass,
     )
 
 
