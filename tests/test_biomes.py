@@ -108,11 +108,23 @@ def test_every_world_has_sound_biomes():
         assert describe_terrain(world, world.width // 2, world.height // 2)
 
 
+def test_the_jungle_is_a_region_of_its_own_and_not_a_fringe():
+    """The jungle is about a tenth of the land, and no world has almost none."""
+    jungle, land = 0, 0
+    for seed in range(1, 11):
+        world = generate_world(seed)
+        dry_land = world.land & ~world.lake
+        here = int((world.biome[dry_land] == int(Biome.JUNGLE)).sum())
+        assert here >= 0.04 * dry_land.sum(), f"seed {seed} has hardly any jungle"
+        jungle, land = jungle + here, land + int(dry_land.sum())
+    assert 0.08 <= jungle / land <= 0.14
+
+
 def test_known_biomes_do_not_change_by_accident():
     """Seed 1 must keep giving exactly these biomes (see the note in test_worldgen)."""
     world = generate_world(1)
     code = hashlib.sha256(world.biome.tobytes()).hexdigest()[:16]
-    assert code == "65c1f2299e4202d9"
+    assert code == "dab631b19cb09651"
 
 
 def test_pack_ice_runs_on_beyond_the_map_without_a_seam():

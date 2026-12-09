@@ -27,10 +27,12 @@ POLE_END_DEGREES = 85.0
 
 # The temperature at sea level along the continent, in degrees Celsius, as
 # (latitude, temperature) with latitude 0.0 at the warm end and 1.0 at the
-# pole end. It freezes from 0.89 on, so the frozen land stays one part of
-# the world and does not take over. Move that point to grow or shrink it.
+# pole end. It is 17 degrees or warmer in the south half, which is the warm
+# zone of savanna, desert and jungle; the temperate zone lies between 0.505
+# and about 0.82. It freezes from 0.89 on, so the frozen land stays one part
+# of the world and does not take over. Move that point to grow or shrink it.
 SEA_LEVEL_TEMPERATURES = [
-    (0.0, 27.0), (0.3, 20.0), (0.58, 12.0), (0.78, 6.0),
+    (0.0, 27.0), (0.4, 20.0), (0.505, 17.0), (0.633, 12.0), (0.78, 6.0),
     (0.89, 0.0), (0.95, -8.0), (1.0, -17.0),
 ]  # fmt: skip
 COOLING_WITH_HEIGHT = 20.0  # degrees colder on the highest peak than at sea level
@@ -46,12 +48,15 @@ COAST_RAIN = 0.2  # extra rain right at any coast, whatever the wind
 COAST_REACH = 5.0  # how many regions inland that extra rain reaches
 STEADY_WIND = 0.85  # the main wind blows this share of the time, the opposite the rest
 
-# How wet each belt of latitude is, as (degrees, wetness). The dry belt
-# around 30 degrees is where the Sahara lies on Earth; it is dry enough here
-# for a real desert between the jungle and the temperate lands.
+# How wet each belt of latitude is, as (degrees, wetness). In the tropics it
+# rains more than anywhere else, also far from the sea, so the jungle runs
+# inland. The wet belt reaches up to 30 degrees: the south edge of the map is
+# mostly sea, and a jungle that ended sooner would only fit on the tip of the
+# land. North of it lies the dry belt, dry enough for a real desert between
+# the jungle and the temperate lands.
 RAIN_BELTS = [
-    (15.0, 1.0), (23.0, 0.9), (28.0, 0.4), (33.0, 0.3), (40.0, 0.75),
-    (50.0, 1.0), (60.0, 0.9), (70.0, 0.7), (85.0, 0.45),
+    (15.0, 1.25), (30.0, 1.125), (35.0, 0.4), (40.0, 0.3), (47.0, 0.75),
+    (55.2, 1.0), (62.6, 0.9), (70.0, 0.7), (85.0, 0.45),
 ]  # fmt: skip
 
 
