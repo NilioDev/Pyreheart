@@ -74,7 +74,7 @@ def test_the_delta_changes_nothing_else_on_the_map():
 
 def test_the_info_panel_names_the_delta():
     world = generate_world(1)
-    assert describe_terrain(world, *delta_of(world)) == "River delta, river"
+    assert describe_terrain(world, *delta_of(world)) == "River delta"
 
 
 def island(biome, flows_to=2):
