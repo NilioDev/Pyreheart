@@ -5,7 +5,7 @@ import hashlib
 import numpy as np
 import pytest
 
-from pyreheart.render.world_view import RIVER_CHARACTERS, river_sides, terrain_cells
+from pyreheart.render.world_view import LINE_CHARACTERS, river_sides, terrain_cells
 from pyreheart.worldgen import generate_world, water
 from pyreheart.worldgen.grid import area_sizes
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW, generate_water
@@ -126,7 +126,7 @@ def test_rivers_are_drawn_as_unbroken_lines():
         sides = river_sides(world)
         characters, _, _ = terrain_cells(world)
         for x, y in zip(*np.nonzero(world.river)):
-            assert chr(characters[x, y]) == RIVER_CHARACTERS[int(sides[x, y])]
+            assert chr(characters[x, y]) == LINE_CHARACTERS[int(sides[x, y])]
             # The line leaves the region on the side the water flows to ...
             direction = int(world.downstream[x, y])
             assert sides[x, y] & (1 << direction)
