@@ -3,7 +3,7 @@
 from dataclasses import dataclass, field
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell
+from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell, WeatherChanged
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now
 from pyreheart.game.travel import (
@@ -13,7 +13,13 @@ from pyreheart.game.travel import (
     starting_region,
     step_blocked_because,
 )
-from pyreheart.game.weather import Weather, describe_weather, new_weather_number, weather_now
+from pyreheart.game.weather import (
+    Weather,
+    describe_weather,
+    new_weather_number,
+    weather_now,
+    weather_strengths,
+)
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 
@@ -90,19 +96,23 @@ class Game:
         minutes = minutes_to_cross(world, x, y, diagonal)
         before = _landscape(world, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
+        weather_was = self.weather_strengths
         self.player_x, self.player_y = x, y
         self._pass_turn(minutes)
         message = self._notice_the_land(before)
         self._notice_the_sun(sun_was_up)
+        self._notice_the_weather(weather_was)
         return Step(moved=True, minutes=minutes, message=message)
 
     def wait(self) -> Step:
         """Stay where you are for an hour. Waiting is one turn too."""
         before = _landscape(self.world_now, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
+        weather_was = self.weather_strengths
         self._pass_turn(MINUTES_PER_HOUR)
         message = self._notice_the_land(before)
         self._notice_the_sun(sun_was_up)
+        self._notice_the_weather(weather_was)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=message)
 
     @property
@@ -141,6 +151,15 @@ class Game:
     def weather_in_words(self) -> str:
         """The weather where the player stands in a word or two, such as "Light rain"."""
         return describe_weather(self.weather_here)
+
+    @property
+    def weather_strengths(self) -> dict[str, float]:
+        """How strong every kind of weather is where the player stands, from 0.0 to 1.0.
+
+        The kinds are those of ``WEATHER_KINDS`` in events.py (see
+        ``weather_strengths`` in weather.py).
+        """
+        return weather_strengths(self.weather_here)
 
     @property
     def daylight(self) -> Daylight:
@@ -198,6 +217,18 @@ class Game:
             return
         self._tell(NIGHT_FALLS if sun_was_up else SUN_RISES)
         self.events.publish(NightFell() if sun_was_up else DayBroke())
+
+    def _notice_the_weather(self, weather_was: dict[str, float]) -> None:
+        """Tell whoever listens which kinds of weather changed during a turn.
+
+        ``weather_was`` is the weather around the player before the turn.
+        Every kind that is stronger or weaker now, has started or has
+        stopped, is one ``WeatherChanged``. The player is not sent a
+        message: the weather is on the map and in the journey panel.
+        """
+        for kind, strength in self.weather_strengths.items():
+            if strength != weather_was[kind]:
+                self.events.publish(WeatherChanged(kind, strength))
 
     def _tell(self, message: str) -> None:
         if self.messages and self.messages[-1] == message:

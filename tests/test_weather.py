@@ -6,6 +6,7 @@ import pytest
 from pyreheart.game import Game
 from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.seasons import world_in_season
+from pyreheart.game.events import WEATHER_KINDS, WeatherChanged
 from pyreheart.game.weather import (
     HOURS_BETWEEN_LOWS,
     LOW_STARTS_AT,
@@ -17,6 +18,7 @@ from pyreheart.game.weather import (
     lows_at,
     new_weather_number,
     weather_at,
+    weather_strengths,
 )
 from pyreheart.ui.map_screen import JOURNEY_PANEL, MapScreen
 from pyreheart.ui.panels import new_console
@@ -220,6 +222,65 @@ def test_the_weather_in_words(world):
     assert words(rain=full, hail=yes) == "Hail"
     assert words(rain=full, snowing=yes, blizzard=full) == "Blizzard"
     assert words(sandstorm=full, gale=full) == "Sandstorm"
+
+
+def test_how_strong_every_kind_of_weather_is(world):
+    yes, full = np.ones((1, 1), dtype=bool), np.ones((1, 1))
+
+    def strengths(**changes) -> dict[str, float]:
+        return weather_strengths(Weather(**{**blank(world), **changes}))
+
+    def there(**changes) -> dict[str, float]:
+        return {kind: strength for kind, strength in strengths(**changes).items() if strength > 0.0}
+
+    assert tuple(strengths()) == WEATHER_KINDS  # every kind is named, in the order of the events
+    assert there() == {}
+    assert there(cloud=full) == {}  # a cloud makes no sound
+    # What falls is rain or snow, never both.
+    assert there(rain=full * 0.5) == {"rain": 0.5}
+    assert there(rain=full * 0.5, snowing=yes) == {"snow": 0.5}
+    # A strength is told in tenths, and what is there at all is never rounded to nothing.
+    assert there(rain=full * 0.537) == {"rain": 0.5}
+    assert there(rain=full * 0.02) == {"rain": 0.1}
+    assert there(mist=full * 0.96, gale=full * 0.26) == {"mist": 1.0, "wind": 0.3}
+    # Thunder and hail are there or not.
+    assert there(rain=full, thunder=yes, hail=yes) == {"rain": 1.0, "hail": 1.0, "thunder": 1.0}
+    assert there(hail=yes) == {}  # no hail without something falling
+    # A sandstorm is the sand and the wind; a blizzard is the wind and the snow.
+    assert there(sandstorm=full * 0.8, gale=full) == {"sandstorm": 0.8, "wind": 1.0}
+    assert there(rain=full * 0.3, snowing=yes, blizzard=full, gale=full) == {"snow": 0.3, "wind": 1.0}
+
+
+def test_the_game_tells_every_change_of_the_weather():
+    game = Game.new(4, weather_number=NUMBER)
+    now = dict(game.weather_strengths)  # what a listener knows: the weather at the start ...
+    heard = []
+    game.events.subscribe(WeatherChanged, heard.append)
+    for hour in range(10 * 24):  # ... and ten days of waiting, an hour at a time
+        told = len(heard)
+        game.wait()
+        for event in heard[told:]:
+            assert event.kind in WEATHER_KINDS
+            assert event.strength != now[event.kind]  # only a change is told
+            assert event.strength == round(event.strength, 1) and 0.0 <= event.strength <= 1.0
+            now[event.kind] = event.strength
+        assert len({event.kind for event in heard[told:]}) == len(heard[told:])  # once per kind
+        assert now == game.weather_strengths  # whoever listened knows the weather of this hour
+    # In ten days the weather of the jungle starts and stops more than once.
+    assert {event.kind for event in heard} >= {"rain", "mist", "thunder"}
+    assert sum(event.strength == 0.0 for event in heard) >= 5
+    assert len(heard) < 10 * 24 * 2  # ... but it does not change all the time
+
+
+def test_walking_into_other_weather_is_told_too():
+    game = Game.new(4, weather_number=NUMBER)
+    now = dict(game.weather_strengths)
+    game.events.subscribe(WeatherChanged, lambda event: now.__setitem__(event.kind, event.strength))
+    walked = 0
+    for step in ((0, -1), (1, -1), (-1, -1), (1, 0), (-1, 0)) * 40:  # north, around what is in the way
+        walked += game.step(*step).moved
+        assert now == game.weather_strengths
+    assert walked > 40
 
 
 def test_the_game_knows_the_weather_where_the_player_stands():

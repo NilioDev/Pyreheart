@@ -496,3 +496,40 @@ def describe_weather(weather: Weather, x: int = 0, y: int = 0) -> str:
     if cloud > 0.7:
         return "Overcast"
     return "Cloudy" if cloud > 0.3 else "Clear sky"
+
+
+HEARD_IN_STEPS_OF = 0.1  # the strength of the weather is told in tenths
+
+
+def weather_strengths(weather: Weather, x: int = 0, y: int = 0) -> dict[str, float]:
+    """Return how strong every kind of weather is in one region of a ``Weather``.
+
+    The kinds are those of ``WEATHER_KINDS`` in events.py: rain, snow, hail,
+    wind, mist, sandstorm and thunder. Each strength runs from 0.0 (not
+    there) to 1.0 (as hard as it gets), in tenths, so that a small change
+    is not worth telling. Whatever is there at all counts as at least 0.1.
+
+    What falls is either rain or snow, never both. Wind is the gale: a
+    breeze is 0.0. A blizzard has no kind of its own: it is the wind, and
+    the snow if it falls.
+    """
+    falling = float(weather.rain[x, y])
+    snowing = bool(weather.snowing[x, y])
+    strengths = {
+        "rain": 0.0 if snowing else falling,
+        "snow": falling if snowing else 0.0,
+        "hail": 1.0 if weather.hail[x, y] and falling > 0.0 and not snowing else 0.0,
+        "wind": float(weather.gale[x, y]),
+        "mist": float(weather.mist[x, y]),
+        "sandstorm": float(weather.sandstorm[x, y]),
+        "thunder": 1.0 if weather.thunder[x, y] else 0.0,
+    }
+    return {kind: _in_steps(strength) for kind, strength in strengths.items()}
+
+
+def _in_steps(strength: float) -> float:
+    """Round a strength to tenths, but never round something that is there down to nothing."""
+    if strength <= 0.0:
+        return 0.0
+    steps = max(round(min(strength, 1.0) / HEARD_IN_STEPS_OF), 1)
+    return round(steps * HEARD_IN_STEPS_OF, 1)
