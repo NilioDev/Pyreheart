@@ -15,6 +15,8 @@ It writes these pictures:
 - Relief: one world without slope shading, with it, and with stronger shading.
 - Mountain passes: the map screen in front of a wall of mountains, and in a
   pass through it.
+- Calendar and sun: the map screen at dusk in the south, and looking at the
+  far north, where the winter day is short.
 """
 
 from pathlib import Path
@@ -330,6 +332,29 @@ def river_delta() -> np.ndarray:
     return console_to_pixels(console)
 
 
+def calendar_and_sun() -> np.ndarray:
+    """Draw the map screen twice: at dusk in the south, and looking at the far north."""
+    screen = MapScreen(seed=SCREEN_SEED)
+    game, world = screen.game, screen.world
+    while game.part_of_day != "dusk":
+        screen.wait()
+    console = new_screen()
+    screen.draw(console)
+    screens = [console_to_pixels(console)]
+    # Wait until night has fallen, scroll to the pole and point at land there.
+    screen.wait()
+    screen.wait()
+    screen.scroll(-world.height)
+    polar_x, polar_y = next(
+        (x, y) for y in range(2, MAP_AREA.height) for x in range(world.width) if world.land[x, y]
+    )
+    screen.point_at(MAP_AREA.x + polar_x - screen.camera_x, MAP_AREA.y + polar_y - screen.camera_y)
+    console = new_screen()
+    screen.draw(console)
+    screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -364,6 +389,7 @@ def main() -> None:
     save(relief(), "relief.png")
     save(mountain_passes(), "mountain-passes.png")
     save(river_delta(), "river-delta.png")
+    save(calendar_and_sun(), "calendar-and-sun.png")
 
 
 if __name__ == "__main__":
