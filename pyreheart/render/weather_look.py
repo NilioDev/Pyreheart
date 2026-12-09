@@ -10,14 +10,19 @@
 - **Snow** greys the land a little, so the white flakes show, and the
   flakes come down slowly, swaying.
 - **Lightning** lights up a thunderstorm for a moment, and a bolt strikes.
+- **A gale** shows in what it blows over. On frozen ground and in falling
+  snow it is a blizzard: dim storm light, and gusts of white that hide the
+  land and let it through again, with flakes driven sideways. Over dry
+  land it is a sandstorm: an ochre wall with sand streaming through it. On
+  the open sea the waves break white.
 
 All of it keeps moving while the game waits for the player: the ``frame``
 counts on in real time. Where the weather is and how strong it is only
 changes with the clock of the game.
 
 The lines of rivers and mountain passes are never covered by a stroke, a
-stone or a flake, and mist veils them only half, so they stay easy to
-follow in any weather.
+stone or a flake, and mist and storms veil them only half, so they stay
+easy to follow in any weather.
 
 The weather is painted before the light of day and night (see light.py),
 so that at night the rain is as dark as the land it falls on. Lightning is
@@ -72,6 +77,25 @@ BOLT_LENGTH = 4  # cells from the top of a bolt to where it strikes
 BOLT_REACH = 9.0  # cells around a bolt that light up brightly
 AFTERGLOW = 0.4  # how bright the frame after a flash still is
 
+# ----- Storms -----
+STORM_OVER_LINES = 0.5  # rivers and passes are hidden only this much by a blizzard or a sandstorm
+BLIZZARD_FROM = 0.3  # from this strength up the snow drives sideways
+# The flakes of a blizzard, in three kinds. The small ones race, the big ones
+# tumble behind. For each: (its own random number, cells sideways per frame,
+# cells down per frame, how many there are, the character, how white it is,
+# whether it leaves a faint streak behind).
+BLIZZARD_FLAKES = (
+    (54, 2.0, 1.0, 0.10, "∙", 0.85, True),
+    (55, 1.0, 0.5, 0.13, "·", 1.00, False),
+    (56, 0.5, 0.25, 0.004, "*", 1.00, False),
+)
+WHITE = np.array((255.0, 255.0, 255.0))
+SAND = np.array((176, 122, 62))  # a wall of dust is darker and redder than the desert under it
+SAND_LIGHT = np.array((246, 226, 170))  # the sand that streams through it
+SAND_STREAMS_FROM = 0.45  # from this strength up sand is seen streaming
+FOAM = np.array((214, 228, 242))  # the white of a breaking wave
+WAVES_BREAK_FROM = 0.5  # from this strength of gale the sea breaks white
+
 # ----- Snow -----
 SNOW_VEIL = np.array((206, 214, 228))  # what the characters fade to under snowfall
 SNOW_SHADE = np.array((150, 162, 186))  # ... and the ground: grey, so white flakes show
@@ -116,7 +140,14 @@ def paint_weather(
     text, ground = _mist(text, ground, weather.mist, lines, columns, rows, frame)
     text, ground = _rain(text, ground, characters, rain, lines, columns, rows, frame)
     _hail(text, characters, weather.hail & (rain > 0.0), lines, columns, rows, frame)
-    text, ground = _snow(text, ground, characters, snow, lines, columns, rows, frame)
+    calm = ~lines & (weather.blizzard < BLIZZARD_FROM)  # where flakes can fall quietly
+    text, ground = _snow(text, ground, characters, snow, ~calm, columns, rows, frame)
+    # The wind streams along the rows: to the east or to the west.
+    direction = np.where(weather.wind_east, 1, -1)
+    where = (characters, lines, columns, rows, direction, frame)
+    text, ground = _blizzard(weather.blizzard, text, ground, *where)
+    text, ground = _sandstorm(weather.sandstorm, text, ground, *where)
+    _whitecaps(text, characters, weather.whitecaps, columns, rows, direction, frame)
 
     cells["ch"] = characters
     cells["fg"][..., :3] = np.clip(text, 0, 255).astype(np.uint8)
@@ -198,6 +229,79 @@ def _hail(text, characters, hail, lines, columns, rows, frame: int) -> None:
     text[stones] = HAILSTONE
 
 
+def _blizzard(blizzard, text, ground, characters, lines, columns, rows, direction, frame: int):
+    """Let a blizzard hide the land in gusts of white, with snow driving sideways."""
+    inside = blizzard > BLIZZARD_FROM
+    if not inside.any():
+        return text, ground
+    # Gusts: waves of thicker snow that roll along with the wind.
+    wave = quick_fractal_noise(
+        (columns - direction * frame * 0.45) / 6.0, rows / 3.5 + frame * 0.012, 91, 2
+    )
+    gust = np.clip(wave * 2.2 + 0.5, 0.0, 1.0)
+    over_text = np.where(lines, STORM_OVER_LINES, 1.0)[..., np.newaxis]
+    # Under the storm the light is dim and blue-grey, so the white of the snow stands out.
+    dim = (blizzard * 0.8)[..., np.newaxis]
+    ground = _fade(ground, SNOW_SHADE * 0.70, dim)
+    text = _fade(text, SNOW_SHADE * 0.92, dim * 0.8 * over_text)
+    # Thick snow hides the land: its characters fade into the white.
+    white_out = (blizzard * (0.30 + 0.70 * gust))[..., np.newaxis]
+    ground = _fade(ground, SNOW_VEIL * 0.97, white_out * 0.80)
+    text = _fade(text, SNOW_VEIL, white_out * 0.90 * over_text)
+
+    for number, sideways, down, share, character, whiteness, streak in BLIZZARD_FLAKES:
+        across = columns - direction * int(frame * sideways)
+        fallen = rows - int(frame * down)
+        share_here = share * (0.35 + 1.3 * gust) * np.clip(blizzard * 1.4, 0.0, 1.0)
+        if streak:
+            # A faint streak behind the fastest flakes shows which way the storm drives.
+            behind = inside & ~lines & (hash01(number, across + direction, fallen) < share_here)
+            characters[behind] = ord("·")
+            text[behind] = _fade(ground[behind], WHITE, 0.45)
+        flake = inside & ~lines & (hash01(number, across, fallen) < share_here)
+        characters[flake] = ord(character)
+        text[flake] = _fade(ground[flake], WHITE, whiteness)
+    return text, ground
+
+
+def _sandstorm(sandstorm, text, ground, characters, lines, columns, rows, direction, frame: int):
+    """Let a sandstorm swallow the land in an ochre wall, with sand streaming through it."""
+    if not (sandstorm > 0.0).any():
+        return text, ground
+    wall = np.clip(sandstorm * 1.3, 0.0, 1.0)[..., np.newaxis]
+    # The wall billows: lighter and darker clouds of dust roll along with the wind.
+    billow = 1.0 + 0.22 * quick_fractal_noise(
+        (columns - direction * frame * 0.5) / 3.0, rows / 2.0, 88, 2
+    )
+    billow = billow[..., np.newaxis]
+    over_text = np.where(lines, STORM_OVER_LINES, 1.0)[..., np.newaxis]
+    text = _fade(text, SAND * 1.18 * billow, wall * 0.9 * over_text)
+    ground = _fade(ground, SAND * 0.9 * billow, wall * 0.84)
+
+    # Sand streams along most of the rows, in dashes that follow each other.
+    streaming = (sandstorm > SAND_STREAMS_FROM) & ~lines & (hash01(51, rows) < 0.85)
+    place = columns - direction * frame + (hash01(52, rows) * 3).astype(int)
+    grains = streaming & (place % 3 == 0)
+    characters[grains] = ord("~")
+    text[grains] = SAND_LIGHT
+    dust = streaming & ((place + direction) % 3 == 0)
+    characters[dust] = ord("-")
+    text[dust] = _fade(ground[dust], SAND_LIGHT, 0.55)
+    return text, ground
+
+
+def _whitecaps(text, characters, whitecaps, columns, rows, direction, frame: int) -> None:
+    """Let the sea break white where a gale blows over it. Changes the arrays in place."""
+    rough = whitecaps > WAVES_BREAK_FROM
+    if not rough.any():
+        return
+    # The crests travel slowly with the wind; a harder gale breaks more waves.
+    travelled = columns - direction * (frame // 3)
+    breaking = rough & (hash01(71, travelled, rows) < 0.09 * whitecaps)
+    characters[breaking] = ord("≈")
+    text[breaking] = _fade(text[breaking], FOAM, 0.42)
+
+
 def flash_of(weather: Weather, frame: int) -> tuple[float, tuple[int, int] | None]:
     """Return how bright the lightning is in this frame, and where the bolt strikes.
 
@@ -272,8 +376,12 @@ def paint_lightning(
             bolt_y += 1
 
 
-def _snow(text, ground, characters, snow, lines, columns, rows, frame: int):
-    """Grey the land under the snowfall and let the flakes come down."""
+def _snow(text, ground, characters, snow, no_flakes, columns, rows, frame: int):
+    """Grey the land under the snowfall and let the flakes come down.
+
+    Where ``no_flakes`` is True none are drawn: on the lines of rivers and
+    passes, and where a blizzard drives the snow sideways instead.
+    """
     white = snow > 0.0
     if not white.any():
         return text, ground
@@ -286,7 +394,7 @@ def _snow(text, ground, characters, snow, lines, columns, rows, frame: int):
     sway = ((slow + (hash01(41, rows) * 4).astype(int)) // 3) % 2
     column = columns + sway
     lined_up = (rows - slow + (hash01(43, column) * SNOW_GAP).astype(int)) % SNOW_GAP == 0
-    flakes = (hash01(42, column) < SNOW_SHARE) & lined_up & (snow > SNOWFLAKES_FROM) & ~lines
+    flakes = (hash01(42, column) < SNOW_SHARE) & lined_up & (snow > SNOWFLAKES_FROM) & ~no_flakes
     # Three sizes of flake; the big ones are rare.
     size = hash01(44, column, rows - slow)[flakes]
     characters[flakes] = np.where(size < 0.12, ord("*"), np.where(size < 0.55, ord("∙"), ord("·")))

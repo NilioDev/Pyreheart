@@ -486,28 +486,50 @@ def weather_on_the_map() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def _stand_at(screen: MapScreen, row: int, day: int, hour: float) -> None:
+    """Put the player near a row of the world at a moment of the game, with the view around them."""
+    world, game = screen.world, screen.game
+    game.player_x, game.player_y = next(
+        (x, y) for y in range(row, world.height) for x in range(26, world.width) if can_enter(world, x, y)
+    )
+    screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+    game.clock.minutes = round((day * 24 + hour) * 60)
+    screen._lit_minutes = float(game.clock.minutes)  # no gliding: the light of this very moment
+
+
 def thunder_hail_mist() -> np.ndarray:
     """Draw the map screen in morning mist, under a thunderstorm by day and by night, and in hail."""
     seconds = [0.0]
     screen = MapScreen(
         seed=SCREEN_SEED, weather_number=WEATHER_NUMBER, animate=True, real_time=lambda: seconds[0]
     )
-    world, game = screen.world, screen.game
     screens = []
     # (the row to stand near, the day of the game, the hour, wait for a flash of lightning)
     moments = ((72, 47, 6.0, False), (72, 48, 17.0, True), (72, 48, 20.5, True), (36, 46, 15.0, False))
     for row, day, hour, flash in moments:
-        game.player_x, game.player_y = next(
-            (x, y) for y in range(row, world.height) for x in range(26, world.width) if can_enter(world, x, y)
-        )
-        screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
-        game.clock.minutes = round((day * 24 + hour) * 60)
-        screen._lit_minutes = float(game.clock.minutes)  # no gliding: the light of this very moment
+        _stand_at(screen, row, day, hour)
         if flash:
             # Let real time run on to the next frame in which a bolt strikes.
-            weather = screen._weather(game.clock)
+            weather = screen._weather(screen.game.clock)
             while flash_of(weather, screen._weather_frame())[0] < 1.0:
                 seconds[0] += 1.0 / WEATHER_FRAMES_PER_SECOND
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    rows = [np.concatenate(screens[index : index + 2], axis=1) for index in (0, 2)]
+    return np.concatenate(rows, axis=0)
+
+
+def storm_on_the_map() -> np.ndarray:
+    """Draw the map screen in a blizzard by day and at dusk, in a sandstorm and by a rough sea."""
+    seconds = [1.0]
+    screen = MapScreen(
+        seed=SCREEN_SEED, weather_number=WEATHER_NUMBER, animate=True, real_time=lambda: seconds[0]
+    )
+    screens = []
+    # (the row to stand near, the day of the game, the hour)
+    for row, day, hour in ((14, 98, 12.0), (14, 98, 15.5), (56, 100, 14.0), (30, 83, 12.0)):
+        _stand_at(screen, row, day, hour)
         console = new_screen()
         screen.draw(console)
         screens.append(console_to_pixels(console))
@@ -620,6 +642,7 @@ def main() -> None:
     save(weather_model(), "weather-model.png")
     save(weather_on_the_map(), "weather-on-the-map.png")
     save(thunder_hail_mist(), "thunder-hail-mist.png", scale=1)
+    save(storm_on_the_map(), "storm-on-the-map.png", scale=1)
 
 
 if __name__ == "__main__":
