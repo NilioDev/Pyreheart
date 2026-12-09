@@ -242,7 +242,7 @@ def _weather_of(
 
     # --- 4: mountains wring rain out of the wind and leave the land behind them dry ---
     uphill = wind_x * ground.rise_east + wind_y * ground.rise_south
-    climb = _blur(np.clip(uphill * 6.0, -1.0, 1.0))
+    climb = blur(np.clip(uphill * 6.0, -1.0, 1.0))
     front_rain = front_rain * np.clip(1.0 + 0.8 * climb, 0.2, 2.0)
     # A front brings more rain to wet lands and hardly any under the desert high.
     front_rain = front_rain * (0.45 + 0.9 * wet) * (1.0 - 0.6 * desert_high)
@@ -289,11 +289,11 @@ def _weather_of(
     hail = hail & (warmth > -0.2)  # not in the heart of winter
 
     # --- 6: strong wind, and the gusts that run out from under a thunderstorm ---
-    gust = np.clip(_blur((shower > 0.7).astype(float), 3) * 3.0, 0.0, 1.0) * 0.9
+    gust = np.clip(blur((shower > 0.7).astype(float), 3) * 3.0, 0.0, 1.0) * 0.9
     gale = np.clip(np.maximum((wind_speed - GALE_FROM) / (GALE_FULL - GALE_FROM), gust), 0.0, 1.0)
     frozen_ground = land & (temperature < 0.0)
     sand = np.clip(gale * 1.6, 0.0, 1.0) * ground.dry_land * (rain == 0.0)
-    sandstorm = np.clip(_blur(sand, 2) * 2.0, 0.0, 1.0) * land
+    sandstorm = np.clip(blur(sand, 2) * 2.0, 0.0, 1.0) * land
     blizzard = np.clip(gale * 1.5, 0.0, 1.0) * (frozen_ground | (snowing & (rain > 0.0)))
 
     # --- 5: mist after a calm, clear night over damp ground; fog on a cold summer sea ---
@@ -306,7 +306,7 @@ def _weather_of(
     cold_sea = ground.open_sea & (temperature < 9.0) & (temperature > -4.0)
     fog = np.clip((banks - 0.12) / 0.25, 0.0, 1.0) * calm * clear * cold_sea
     fog = fog * max(warmth, 0.0) * (0.5 + 0.5 * morning)
-    mist = np.maximum(mist, _blur(fog))
+    mist = np.maximum(mist, blur(fog))
 
     return dict(
         cloud=cloud, rain=rain, snowing=snowing, thunder=thunder, hail=hail, mist=mist,
@@ -440,7 +440,7 @@ def _wrapped(angle: np.ndarray) -> np.ndarray:
     return (angle + np.pi) % (2.0 * np.pi) - np.pi
 
 
-def _blur(field: np.ndarray, times: int = 1) -> np.ndarray:
+def blur(field: np.ndarray, times: int = 1) -> np.ndarray:
     """Spread every value a little over the four regions next to it."""
     for _ in range(times):
         padded = np.pad(field, 1, mode="edge")
@@ -458,7 +458,7 @@ def _damp_ground(world: World) -> np.ndarray:
     dampness spreads a little to the regions around them.
     """
     damp = np.isin(world.biome, [int(kind) for kind in MIST_BIOMES]) | world.river | world.lake
-    return np.clip(_blur(damp.astype(float), 2) * 1.6, 0.0, 1.0)
+    return np.clip(blur(damp.astype(float), 2) * 1.6, 0.0, 1.0)
 
 
 # ----- The weather in words -----

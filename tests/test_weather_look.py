@@ -6,7 +6,16 @@ import tcod.console
 
 from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.weather import Weather
-from pyreheart.render.weather_look import RAIN_STROKES_FROM, paint_weather
+from pyreheart.render.weather_look import (
+    AFTERGLOW,
+    BOLT,
+    FRAMES_PER_SECOND,
+    MIST,
+    RAIN_STROKES_FROM,
+    flash_of,
+    paint_lightning,
+    paint_weather,
+)
 from pyreheart.render.world_view import draw_world
 from pyreheart.ui.map_screen import MAP_AREA, MapScreen
 from pyreheart.ui.panels import new_console
@@ -206,3 +215,129 @@ def test_at_night_the_rain_is_dark_too():
     strokes = at_night["ch"] == STROKE
     assert strokes.sum() > 20
     assert brightness(at_night, "fg")[strokes].mean() < 0.6 * brightness(by_day, "fg")[by_day["ch"] == STROKE].mean()
+
+
+# ----- Mist, hail and lightning -----
+
+
+def test_the_land_fades_into_the_mist_but_lines_stay_in_sight(world):
+    clear = painted(world, weather_with())
+    misty = painted(world, weather_with(mist=np.ones((WIDTH, HEIGHT))))
+    assert (misty["ch"] == clear["ch"]).all()  # mist changes no character
+
+    def away_from_mist(cells: np.ndarray, layer: str) -> np.ndarray:
+        return np.abs(cells[layer][..., :3].astype(float) - MIST).sum(axis=-1)
+
+    # Everything has moved towards the grey of the mist, the ground most of all.
+    assert (away_from_mist(misty, "bg") <= away_from_mist(clear, "bg") + 3).all()
+    assert away_from_mist(misty, "bg").mean() < 0.6 * away_from_mist(clear, "bg").mean()
+    # Rivers and passes are veiled half as much as the land around them.
+    lines = line_cells(world)
+    kept_on_lines = away_from_mist(misty, "fg")[lines].sum() / away_from_mist(clear, "fg")[lines].sum()
+    kept_elsewhere = away_from_mist(misty, "fg")[~lines].sum() / away_from_mist(clear, "fg")[~lines].sum()
+    assert kept_on_lines > 0.45 and kept_on_lines > 1.5 * kept_elsewhere
+    # The mist drifts: a few seconds later it lies a little differently.
+    later = painted(world, weather_with(mist=np.full((WIDTH, HEIGHT), 0.5)), frame=60)
+    before = painted(world, weather_with(mist=np.full((WIDTH, HEIGHT), 0.5)), frame=0)
+    assert (later["bg"] != before["bg"]).any()
+
+
+def test_hailstones_fall_straight_down_where_it_hails(world):
+    heart = np.zeros((WIDTH, HEIGHT), dtype=bool)
+    heart[30:50, 8:28] = True  # a hailstorm in the middle of the view
+    rain = np.ones((WIDTH, HEIGHT))
+    stone = ord("∙")
+    without = painted(world, weather_with(rain=rain), frame=20)["ch"] == stone
+    now = (painted(world, weather_with(rain=rain, hail=heart), frame=20)["ch"] == stone) & ~without
+    next_frame = (painted(world, weather_with(rain=rain, hail=heart), frame=21)["ch"] == stone) & ~without
+    assert now.sum() > 15
+    assert not now[:26].any() and not now[54:].any()  # only in and just around the storm
+    lines = line_cells(world)
+    assert not (now & lines).any()
+    # Every stone has moved one row straight down (where no line is in the way).
+    moved = now[:, :-1] & ~lines[:, 1:] & heart[:, 1:] & ~without[:, 1:]
+    assert moved.sum() > 10 and next_frame[:, 1:][moved].all()
+    # Hail without rain does not exist: nothing falls from a dry sky.
+    dry = painted(world, weather_with(hail=heart), frame=20)
+    assert (dry["ch"] == painted(world, weather_with())["ch"]).all()
+
+
+def storm(size: int) -> Weather:
+    """Weather with a square thunderstorm of ``size`` by ``size`` regions in view."""
+    thunder = np.zeros((WIDTH, HEIGHT), dtype=bool)
+    thunder[40 : 40 + size, 10 : 10 + size] = True
+    return weather_with(thunder=thunder, rain=thunder * 1.0)
+
+
+def test_a_thunderstorm_flashes_now_and_then():
+    minute = range(60 * FRAMES_PER_SECOND)
+    assert all(flash_of(weather_with(), frame) == (0.0, None) for frame in minute)  # no storm, no flash
+    small, big = storm(5), storm(14)
+    flashes = {}
+    for name, weather in (("small", small), ("big", big)):
+        seen = [flash_of(weather, frame) for frame in minute]
+        assert seen == [flash_of(weather, frame) for frame in minute]  # the same every time
+        flashes[name] = [frame for frame, (flash, _) in enumerate(seen) if flash == 1.0]
+        for frame in flashes[name]:
+            x, y = seen[frame][1]
+            assert weather.thunder[x, y]  # the bolt strikes inside the storm
+            if frame + 1 < len(seen) and seen[frame + 1][0] != 1.0:
+                assert seen[frame + 1] == (AFTERGLOW, None)  # the frame after still glows
+        assert {flash for flash, _ in seen} <= {0.0, AFTERGLOW, 1.0}
+    assert 8 <= len(flashes["small"]) <= 45  # in a minute: no stroboscope
+    assert len(flashes["big"]) > len(flashes["small"])
+
+
+def test_lightning_lights_up_the_storm_and_a_bolt_strikes(world):
+    weather = storm(8)
+    flash_frame = next(frame for frame in range(1000) if flash_of(weather, frame)[0] == 1.0)
+    dark_frame = next(frame for frame in range(1000) if flash_of(weather, frame)[0] == 0.0)
+    _, (bolt_x, bolt_y) = flash_of(weather, flash_frame)
+
+    def lit(frame: int) -> np.ndarray:
+        console = tcod.console.Console(WIDTH, HEIGHT, order="F")
+        draw_world(console, world, *CAMERA, 0, 0, WIDTH, HEIGHT)
+        paint_lightning(console, weather, 0, 0, WIDTH, HEIGHT, frame)
+        return console.rgb.copy()
+
+    plain = painted(world, weather_with())
+    assert (lit(dark_frame) == plain).all()
+    flashing = lit(flash_frame)
+    near = (slice(bolt_x - 3, bolt_x + 4), slice(bolt_y, bolt_y + 4))
+    assert brightness(flashing)[near].mean() > brightness(plain)[near].mean() + 20
+    assert (flashing[:20] == plain[:20]).all()  # far from the storm nothing lights up
+    # The bolt: a zigzag of four cells in the colour of lightning.
+    bolt = (flashing["fg"][..., :3] == BOLT).all(axis=-1) & np.isin(flashing["ch"], [ord("/"), ord("\\")])
+    assert bolt.sum() == 4 and bolt[bolt_x, bolt_y]
+    assert set(np.nonzero(bolt)[1]) == {bolt_y, bolt_y + 1, bolt_y + 2, bolt_y + 3}
+
+
+THUNDERY = 48 * MINUTES_PER_DAY + 17 * 60  # with weather number 1 a storm stands over the south of seed 4
+
+
+def stormy_screen(minutes: int, **options) -> MapScreen:
+    screen = MapScreen(seed=4, weather_number=1, **options)
+    screen.game.player_y = 72
+    screen.walk(0, 0)  # no step; only lets the view follow the player
+    screen.game.clock.minutes = minutes
+    screen._lit_minutes = float(minutes)
+    return screen
+
+
+def bolts(cells: np.ndarray) -> int:
+    return int((cells["fg"][..., :3] == BOLT).all(axis=-1).sum())
+
+
+def test_in_the_window_the_storm_flashes_by_day_and_by_night():
+    for minutes in (THUNDERY, THUNDERY + 3 * 60 + 30):  # five in the afternoon, and after dark
+        seconds = [0.0]
+        screen = stormy_screen(minutes, animate=True, real_time=lambda: seconds[0])
+        assert screen._weather(screen.game.clock).thunder.any()
+        struck = 0
+        for _ in range(20 * FRAMES_PER_SECOND):  # twenty seconds, without a key touched
+            seconds[0] += 1.0 / FRAMES_PER_SECOND
+            struck += bolts(map_cells(screen)) > 0
+        assert 2 <= struck <= 20  # a bolt has its full colour, also at night
+    # A screenshot is one moment: the storm is there, without a flash.
+    still = stormy_screen(THUNDERY)
+    assert bolts(map_cells(still)) == 0
