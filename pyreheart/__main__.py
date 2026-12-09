@@ -4,7 +4,7 @@ Run the game:                 python -m pyreheart
 Start with another world:     python -m pyreheart --seed 7
 Save a screenshot, no window: python -m pyreheart --screenshot shot.png
 Show the font test screen:    python -m pyreheart --test-screen
-Run without sound:            python -m pyreheart --no-sound
+Play with sound:              python -m pyreheart --sound
 Find out why there is none:   python -m pyreheart --sound-check
 """
 
@@ -44,9 +44,9 @@ def main() -> None:
         help="whole-number zoom for the screenshot (default: 2, which is 1280 x 720)",
     )
     parser.add_argument(
-        "--no-sound",
+        "--sound",
         action="store_true",
-        help="run in silence, even when the sound engine is there",
+        help="play with sound; it is off until the music is worked on further",
     )
     parser.add_argument(
         "--sound-check",
@@ -64,8 +64,9 @@ def main() -> None:
 
     from pyreheart.sound import SilentSoundscape, open_soundscape
 
-    # Sound only plays in the window; a screenshot and the test screen are silent.
-    with_sound = not (args.no_sound or args.screenshot or args.test_screen)
+    # The sound is built in but waits for its turn: it only plays when asked
+    # for, and only in the window; a screenshot and the test screen are silent.
+    with_sound = args.sound and not (args.screenshot or args.test_screen)
     soundscape = open_soundscape() if with_sound else SilentSoundscape()
 
     if args.test_screen:

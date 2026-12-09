@@ -62,8 +62,9 @@ once, in the messages: `No sound: <why>.`
    --short HEAD` in its folder), so the game can tell which Klankwerk it
    plays. Run it again whenever Klankwerk has changed.
 
-Now `python -m pyreheart` plays sound. `python -m pyreheart --no-sound` runs
-in silence.
+Now `python -m pyreheart --sound` plays sound. Without `--sound` the game is
+silent: the sound is built in, but stays off until the music itself is
+worked on.
 
 ## When there is no sound
 
