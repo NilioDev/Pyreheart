@@ -2,6 +2,7 @@
 
 import json
 import subprocess
+import time
 import wave
 
 import numpy as np
@@ -181,6 +182,31 @@ def test_the_host_uses_the_libraries_of_this_computer_not_of_the_package():
 # ----- The real engine (skipped where Klankwerk or Node is missing) -----
 
 
+def wait_for_mood(soundscape, mood, seconds=12.0):
+    """Ask the host what plays until it is ``mood``; return that state."""
+    deadline = time.monotonic() + seconds
+    while time.monotonic() < deadline:
+        state = soundscape.ask_state()
+        if state["mood"] == mood:
+            return state
+        time.sleep(0.1)
+    raise AssertionError(f"the host never changed to {mood}; it plays {state['mood']}")
+
+
+def render(script, tmp_path):
+    """Let the host play a script of timed commands; return the sound, one row per sample."""
+    script_file, sound_file = tmp_path / "script.json", tmp_path / "sound.wav"
+    script_file.write_text(json.dumps(script))
+    command = [str(HOST.node), str(HOST.host), str(HOST.klankwerk), "--seed", "3"]
+    command += ["--render", str(script_file), str(sound_file)]
+    done = subprocess.run(command, capture_output=True, text=True, timeout=120, check=False)
+    assert done.returncode == 0, done.stdout + done.stderr
+    with wave.open(str(sound_file)) as sound:
+        assert sound.getframerate() == 44100 and sound.getnchannels() == 2
+        samples = np.frombuffer(sound.readframes(sound.getnframes()), dtype="<i2")
+    return samples.reshape(-1, 2) / 32768.0
+
+
 @needs_klankwerk
 def test_the_host_plays_what_the_game_asks():
     soundscape = KlankwerkSoundscape(HOST, silent=True)
@@ -200,7 +226,10 @@ def test_the_host_plays_what_the_game_asks():
         assert state["tension"] == "danger" and state["weather"] == {"rain": 0.5}
         events.publish(LandscapeChanged(Biome.GRASSLAND))
         state = soundscape.ask_state()
-        assert state["mood"] == "rolling-hills"
+        # The forest has barely faded in: it is allowed to arrive first.
+        assert state["mood"] == "dark-forest" and state["wanted"] == "rolling-hills"
+        state = wait_for_mood(soundscape, "rolling-hills")
+        assert state["wanted"] is None
         assert state["sessions"] == 2  # the forest still fades out under the hills
         assert state["weather"] == {"rain": 0.5}  # the weather belongs to the world
         soundscape.send({"do": "play", "mood": "no-such-mood"})
@@ -248,15 +277,25 @@ def test_a_script_renders_to_a_file_with_sound_in_it(tmp_path):
             {"at": 3, "do": "play", "mood": "dark-forest", "fade": 2},
         ],
     }
-    script_file, sound_file = tmp_path / "script.json", tmp_path / "sound.wav"
-    script_file.write_text(json.dumps(script))
-    command = [str(HOST.node), str(HOST.host), str(HOST.klankwerk), "--seed", "3"]
-    command += ["--render", str(script_file), str(sound_file)]
-    done = subprocess.run(command, capture_output=True, text=True, timeout=120)
-    assert done.returncode == 0, done.stdout + done.stderr
-    with wave.open(str(sound_file)) as sound:
-        assert sound.getframerate() == 44100 and sound.getnchannels() == 2
-        samples = np.frombuffer(sound.readframes(sound.getnframes()), dtype="<i2")
-    assert len(samples) == 6 * 44100 * 2
-    loudness = np.sqrt(np.mean((samples / 32768.0) ** 2))
+    samples = render(script, tmp_path)
+    assert len(samples) == 6 * 44100
+    loudness = np.sqrt(np.mean(samples**2))
     assert 0.005 < loudness < 0.5, f"loudness {loudness:.4f} is not that of music"
+
+
+@needs_klankwerk
+def test_the_music_does_not_sink_away_under_a_fast_walker(tmp_path):
+    # A player who runs across the map enters another landscape every second
+    # or so. Each new mood used to start from nothing while the one before it
+    # was cut off, and the music all but fell silent.
+    moods = ["rolling-hills", "dark-forest", "golden-savannah", "high-mountains"]
+    walk = [{"at": 12 + 1.5 * step, "do": "play", "mood": moods[step % 4]} for step in range(9)]
+    script = {"seconds": 28, "commands": [{"at": 0, "do": "play", "mood": "dark-forest"}, *walk]}
+    samples = render(script, tmp_path).mean(axis=1)
+    quietest = 0.0
+    for second in range(12, 28):
+        heard = samples[second * 44100 : (second + 1) * 44100]
+        loudness = 20 * np.log10(max(np.sqrt(np.mean(heard**2)), 1e-9))
+        quietest = min(quietest, loudness)
+    # Measured: about -20 dB at the quietest now, -36 dB before the host took one change at a time.
+    assert quietest > -25, f"the music sank to {quietest:.1f} dB while the player walked fast"

@@ -81,7 +81,7 @@ The host reads commands from its standard input, one JSON object per line:
 
 | Command | What it does |
 | --- | --- |
-| `{"do":"play","mood":"dark-forest","variation":1}` | Change to a mood; the old one fades out as the new one fades in. |
+| `{"do":"play","mood":"dark-forest","variation":1}` | Change to a mood; the old one fades out as the new one fades in. See "Changing mood" below. |
 | `{"do":"tension","level":"danger"}` | `calm`, `uneasy`, `danger`, or `null` for the mood's own rise and fall. |
 | `{"do":"night","on":true}` | Night or day. It changes slowly, like a sunset. |
 | `{"do":"inside","on":true}` | Inside or outside, in moods that have an inside. |
@@ -96,6 +96,23 @@ The tension, day or night, inside or outside and the weather belong to the
 world, not to a mood: they stay when the mood changes. The host answers on
 its standard output, also one JSON object per line. It stops by itself when
 the game is gone.
+
+## Changing mood
+
+A player who walks fast crosses many landscapes in a few seconds. The host
+keeps the music whole with two rules:
+
+- One change at a time. A mood that is fading in is allowed to arrive (5
+  seconds) before the next change starts. The host remembers only the latest
+  wish, so after the wait the music turns to where the player is now.
+- A wish must last a moment (1.5 seconds). A landscape the player only
+  brushes past does not change the music, and stepping back to the mood that
+  plays cancels the wish.
+
+`play` takes two optional numbers for this: `"fade"` (seconds of fading) and
+`"linger"` (seconds the wish must last; 0 for a change that must not wait).
+The `state` report names the mood that plays (`mood`) and the one that is
+waiting (`wanted`).
 
 ## Listening without the game
 

@@ -39,6 +39,8 @@ import vm from 'node:vm';
 import { AudioContext, OfflineAudioContext } from 'node-web-audio-api';
 
 const CROSSFADE_SECONDS = 5; // one mood fades into the next over this long
+const LINGER_SECONDS = 1.5; // a new mood must be wanted this long before the music turns to it
+const ATTEND_SECONDS = 0.1; // how often the live host looks whether it is time to change mood
 const RENDER_RATE = 44100; // samples per second of a rendered file
 const RENDER_TICK_SECONDS = 0.2; // how often the engine plans ahead while rendering
 
@@ -130,6 +132,8 @@ function createPlayer(K, engine, options) {
   const world = { tension: null, night: false, inside: false, weather: {} };
   let current = null; // { session, moodId, variation }
   let fading = null; // the session that is fading out after a change of mood
+  let wanted = null; // { mood, variation, fade, linger, since }: the latest wish of the game
+  let changeEnds = 0; // the sound time at which the latest change of mood has arrived
 
   const weatherLayers = (mood) => mood.layers.filter((layer) => layer.part === 'weather');
   /** The switchable sounds that start switched off: quiet extras, and weather that is not there. */
@@ -138,12 +142,54 @@ function createPlayer(K, engine, options) {
       .filter((layer) => layer.toggle && (layer.part === 'weather' ? !(world.weather[layer.id] > 0) : layer.defaultOff))
       .map((layer) => layer.id);
 
+  /**
+   * Remember the mood the game wants. The music turns to it in attend().
+   *
+   * A player who walks fast crosses many landscapes in a few seconds. If
+   * every one of them started its mood at once, each would be cut off while
+   * it had barely faded in, and the music would sink away. So the wish is
+   * only written down here.
+   */
   function play(command) {
     const mood = K.moods[command.mood];
     if (!mood) throw new Error(`unknown mood "${command.mood}"`);
     const variation = command.variation || 1;
-    if (current && !current.session.stopping && current.moodId === mood.id && current.variation === variation) return;
-    const fade = command.fade == null ? CROSSFADE_SECONDS : command.fade;
+    const sameWish = wanted && wanted.mood === mood && wanted.variation === variation;
+    wanted = {
+      mood,
+      variation,
+      fade: command.fade == null ? CROSSFADE_SECONDS : command.fade,
+      linger: command.linger == null ? LINGER_SECONDS : command.linger,
+      since: sameWish ? wanted.since : engine.ctx.currentTime,
+    };
+    attend();
+  }
+
+  /**
+   * Turn to the wanted mood as soon as the music is ready for it.
+   *
+   * Two rules keep the music whole. One change at a time: a mood that is
+   * fading in is first allowed to arrive. And a wish must last a moment: a
+   * landscape the player only brushes past does not change the music.
+   */
+  function attend() {
+    if (!wanted) return;
+    const now = engine.ctx.currentTime;
+    const playing = current && !current.session.stopping && !current.session.stopped;
+    if (playing) {
+      if (current.moodId === wanted.mood.id && current.variation === wanted.variation) {
+        wanted = null; // the player came back: what plays is what is wanted
+        return;
+      }
+      if (now < changeEnds) return;
+      if (now - wanted.since < wanted.linger) return;
+    }
+    const wish = wanted;
+    wanted = null;
+    change(wish.mood, wish.variation, wish.fade);
+  }
+
+  function change(mood, variation, fade) {
     let carry;
     if (current && !current.session.stopped) {
       // Never more than two at once: one still fading from an earlier change goes now.
@@ -166,6 +212,7 @@ function createPlayer(K, engine, options) {
       amounts: { ...world.weather },
     });
     current = { session, moodId: mood.id, variation };
+    changeEnds = engine.ctx.currentTime + fade;
   }
 
   const live = () => (current && !current.session.stopped ? current.session : null);
@@ -204,6 +251,7 @@ function createPlayer(K, engine, options) {
     stop(command) {
       engine.stopAll(command.fade == null ? 3 : command.fade);
       current = null;
+      wanted = null;
     },
   };
 
@@ -215,14 +263,17 @@ function createPlayer(K, engine, options) {
       if (!action) throw new Error(`unknown command "${command.do}"`);
       action(command);
     },
+    attend,
     /** Let every session plan its next sounds (only needed while rendering). */
     tick() {
+      attend();
       for (const session of engine.sessions) session.tick();
     },
     state() {
       const session = live();
       return {
         mood: current ? current.moodId : null,
+        wanted: wanted ? wanted.mood.id : null,
         variation: current ? current.variation : null,
         tension: world.tension,
         night: world.night,
@@ -272,6 +323,15 @@ function playLive(K, version, silent) {
   const engine = K.createEngine({ context: ctx });
   const player = createPlayer(K, engine, { manual: false });
   say({ event: 'ready', version, device, sampleRate: ctx.sampleRate, moods: describeMoods(K) });
+
+  // A wish for another mood may have to wait a moment; keep looking whether it is time.
+  setInterval(() => {
+    try {
+      player.attend();
+    } catch (error) {
+      say({ event: 'error', message: error.message });
+    }
+  }, ATTEND_SECONDS * 1000);
 
   const quit = () => {
     ctx.close().finally(() => process.exit(0));
