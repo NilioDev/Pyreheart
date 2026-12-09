@@ -1,9 +1,10 @@
 """The world map screen: the first real screen of the game.
 
 The map fills the full width of the screen, with a bar of three panels along
-the bottom. A cursor marks one region; the LOCATION panel tells what lies
-there. The cursor moves with the arrow keys or the mouse, and the map scrolls
-along when the cursor comes close to its edge.
+the bottom. The player is the "@" on the map. The arrow keys walk one region
+at a time; every step is one turn and costs time. The map scrolls along when
+the player comes close to its edge. Moving the mouse over the map looks at a
+region without walking there.
 
 The layout of the bar is a first version; the real interface is designed later.
 """
@@ -11,89 +12,105 @@ The layout of the bar is a first version; the real interface is designed later.
 import tcod.console
 import tcod.event
 
+from pyreheart.game import Game
+from pyreheart.game.clock import describe_duration
+from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
-from pyreheart.worldgen import generate_world
 from pyreheart.worldgen.world import World
 
 MAP_AREA = Rect(0, 0, 80, 35)
-WORLD_PANEL = Rect(0, 35, 20, 10)
-KEYS_PANEL = Rect(20, 35, 38, 10)
+JOURNEY_PANEL = Rect(0, 35, 20, 10)
+MESSAGES_PANEL = Rect(20, 35, 38, 10)
 LOCATION_PANEL = Rect(58, 35, 22, 10)
 
-# The cursor keeps at least this many regions between itself and the edge of
-# the map area, so there is always something to see in the direction it moves.
+# The player keeps at least this many regions between themselves and the edge
+# of the map area, so there is always something to see in the direction of travel.
 SCROLL_MARGIN = 6
-FAST_STEP = 5  # regions per key press while Shift is held down
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
+MESSAGES_SHOWN = 3
 
-CURSOR_TEXT = (24, 10, 0)
-CURSOR_BACK = (255, 128, 40)
+PLAYER_TEXT = (255, 255, 255)
+PLAYER_BACK = (12, 12, 18)  # a dark cell, so the "@" also shows on snow
+LOOK_TEXT = (24, 10, 0)
+LOOK_BACK = (255, 128, 40)
 
 KEY_HELP = [
-    ("Arrows or mouse", "look around"),
-    ("Shift + arrows", "move faster"),
-    ("Tab", "next map view"),
-    ("N", "new world"),
-    ("F11", "fullscreen"),
-    ("Esc", "quit"),
+    "Arrows walk   . wait   Mouse look",
+    "Tab map view   N new world",
+    "F11 fullscreen   Esc quit",
 ]
 
-# Which way each key moves the cursor, as (step east, step south).
+# Which way each key walks, as (step east, step south).
 _KEY = tcod.event.KeySym
 MOVE_KEYS = {
     _KEY.UP: (0, -1), _KEY.DOWN: (0, 1), _KEY.LEFT: (-1, 0), _KEY.RIGHT: (1, 0),
     _KEY.KP_8: (0, -1), _KEY.KP_2: (0, 1), _KEY.KP_4: (-1, 0), _KEY.KP_6: (1, 0),
     _KEY.KP_7: (-1, -1), _KEY.KP_9: (1, -1), _KEY.KP_1: (-1, 1), _KEY.KP_3: (1, 1),
 }  # fmt: skip
+WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
 
 
 class MapScreen:
-    """Shows one world and remembers where the player is looking."""
+    """Shows the game on the world map and passes on what the player does."""
 
     def __init__(self, seed: int = 1, view: str = "biome") -> None:
         self.view = view
-        self.new_world(seed)
+        self.new_game(seed)
 
-    def new_world(self, seed: int) -> None:
-        """Generate the world of a seed and look at its middle."""
-        self.world: World = generate_world(seed)
+    def new_game(self, seed: int) -> None:
+        """Start a new game in the world of a seed."""
+        self.game = Game.new(seed)
         # The look of the world per view, worked out once (see ``_cells``).
         self._cells_per_view: dict[str, tuple] = {}
-        self.cursor_x = self.world.width // 2
-        self.cursor_y = self.world.height // 2
-        self.camera_x = camera_for(self.world.width, MAP_AREA.width, self.cursor_x)
-        self.camera_y = camera_for(self.world.height, MAP_AREA.height, self.cursor_y)
+        # The region the mouse points at, or None while the player walks.
+        self.look: tuple[int, int] | None = None
+        self.camera_x = camera_for(self.world.width, MAP_AREA.width, self.game.player_x)
+        self.camera_y = camera_for(self.world.height, MAP_AREA.height, self.game.player_y)
+
+    @property
+    def world(self) -> World:
+        return self.game.world
 
     # ----- What the player can do -----
 
-    def move_cursor(self, step_x: int, step_y: int) -> None:
-        """Move the cursor, staying inside the world, and scroll the map along."""
-        self.cursor_x = _keep_between(self.cursor_x + step_x, 0, self.world.width - 1)
-        self.cursor_y = _keep_between(self.cursor_y + step_y, 0, self.world.height - 1)
-        self.camera_x = _scrolled(self.camera_x, self.cursor_x, self.world.width, MAP_AREA.width)
-        self.camera_y = _scrolled(self.camera_y, self.cursor_y, self.world.height, MAP_AREA.height)
+    def walk(self, step_x: int, step_y: int) -> None:
+        """Try to walk one region; the map scrolls along with the player."""
+        self.game.step(step_x, step_y)
+        self.look = None  # back to showing where the player stands
+        self._follow_player()
+
+    def wait(self) -> None:
+        """Let an hour pass."""
+        self.game.wait()
+        self.look = None
+        self._follow_player()
 
     def point_at(self, screen_x: int, screen_y: int) -> None:
-        """Put the cursor on the region shown at a cell of the screen.
+        """Look at the region shown at a cell of the screen.
 
-        Pointing never scrolls the map: it would slide away under the mouse.
+        Looking never scrolls the map: it would slide away under the mouse.
         """
         if not MAP_AREA.contains(screen_x, screen_y):
+            self.look = None
             return
         world_x = screen_x - MAP_AREA.x + self.camera_x
         world_y = screen_y - MAP_AREA.y + self.camera_y
-        self.cursor_x = _keep_between(world_x, 0, self.world.width - 1)
-        self.cursor_y = _keep_between(world_y, 0, self.world.height - 1)
+        self.look = (
+            _keep_between(world_x, 0, self.world.width - 1),
+            _keep_between(world_y, 0, self.world.height - 1),
+        )
 
     def scroll(self, step_y: int) -> None:
-        """Slide the map north (negative) or south, and keep the cursor in view."""
+        """Slide the map north (negative) or south, to look further away.
+
+        The next step brings the view back to the player.
+        """
         if self.world.height <= MAP_AREA.height:
             return  # the whole world is in view already
         last_camera = self.world.height - MAP_AREA.height
         self.camera_y = _keep_between(self.camera_y + step_y, 0, last_camera)
-        last_row_in_view = self.camera_y + MAP_AREA.height - 1
-        self.cursor_y = _keep_between(self.cursor_y, self.camera_y, last_row_in_view)
+        self.look = None
 
     def next_view(self) -> None:
         """Switch to the next map view; after the last one comes the first."""
@@ -103,20 +120,25 @@ class MapScreen:
         """React to one key press or mouse action."""
         if isinstance(event, tcod.event.KeyDown):
             if event.sym in MOVE_KEYS:
-                step_x, step_y = MOVE_KEYS[event.sym]
-                step = FAST_STEP if event.mod & tcod.event.Modifier.SHIFT else 1
-                self.move_cursor(step_x * step, step_y * step)
+                self.walk(*MOVE_KEYS[event.sym])
+            elif event.sym in WAIT_KEYS:
+                self.wait()
             elif event.repeat:
                 return  # the keys below act once, not while they are held down
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
-                self.new_world(self.world.seed + 1)
+                self.new_game(self.world.seed + 1)
         elif isinstance(event, tcod.event.MouseMotion):
             # The window has already turned the mouse position into grid cells.
             self.point_at(int(event.position[0]), int(event.position[1]))
         elif isinstance(event, tcod.event.MouseWheel):
             self.scroll(-event.y * WHEEL_STEP)
+
+    def _follow_player(self) -> None:
+        game = self.game
+        self.camera_x = _scrolled(self.camera_x, game.player_x, self.world.width, MAP_AREA.width)
+        self.camera_y = _scrolled(self.camera_y, game.player_y, self.world.height, MAP_AREA.height)
 
     # ----- Drawing -----
 
@@ -128,14 +150,13 @@ class MapScreen:
             console, self.world, self.camera_x, self.camera_y,
             area.x, area.y, area.width, area.height, self.view, cells=self._cells(),
         )  # fmt: skip
-        self._draw_cursor(console)
-        self._draw_panel(console, WORLD_PANEL, "WORLD", self._world_lines())
-        self._draw_panel(console, LOCATION_PANEL, "LOCATION", self._location_lines())
-        draw_panel(console, KEYS_PANEL, "KEYS")
-        inner = KEYS_PANEL.inner
-        for row, (key, what) in enumerate(KEY_HELP):
-            console.print(inner.x + 1, inner.y + 1 + row, key, fg=TEXT)
-            console.print(inner.x + 19, inner.y + 1 + row, what, fg=DIM)
+        self._draw_look(console)
+        self._draw_player(console)
+        self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
+        looking = self.look is not None
+        title = "LOOKING AT" if looking else "LOCATION"
+        self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
+        self._draw_messages(console)
 
     def _cells(self) -> tuple:
         """Return the look of the whole world in the current view.
@@ -147,25 +168,45 @@ class MapScreen:
             self._cells_per_view[self.view] = terrain_cells(self.world, self.view)
         return self._cells_per_view[self.view]
 
-    def _draw_cursor(self, console: tcod.console.Console) -> None:
-        """Mark the region under the cursor, keeping its character readable."""
-        screen_x = MAP_AREA.x + self.cursor_x - self.camera_x
-        screen_y = MAP_AREA.y + self.cursor_y - self.camera_y
-        if MAP_AREA.contains(screen_x, screen_y):
-            console.rgb["fg"][screen_x, screen_y] = CURSOR_TEXT
-            console.rgb["bg"][screen_x, screen_y] = CURSOR_BACK
+    def _on_screen(self, world_x: int, world_y: int) -> tuple[int, int] | None:
+        """Return the cell of the screen that shows a region, if it is in view."""
+        screen_x = MAP_AREA.x + world_x - self.camera_x
+        screen_y = MAP_AREA.y + world_y - self.camera_y
+        return (screen_x, screen_y) if MAP_AREA.contains(screen_x, screen_y) else None
 
-    def _world_lines(self) -> list[str]:
-        world = self.world
+    def _draw_player(self, console: tcod.console.Console) -> None:
+        cell = self._on_screen(self.game.player_x, self.game.player_y)
+        if cell is not None:
+            console.print(*cell, "@", fg=PLAYER_TEXT, bg=PLAYER_BACK)
+
+    def _draw_look(self, console: tcod.console.Console) -> None:
+        """Mark the region the mouse points at, keeping its character readable."""
+        if self.look is None:
+            return
+        cell = self._on_screen(*self.look)
+        if cell is not None:
+            console.rgb["fg"][cell] = LOOK_TEXT
+            console.rgb["bg"][cell] = LOOK_BACK
+
+    def _journey_lines(self) -> list[str]:
+        game, world = self.game, self.world
         return [
+            game.clock.describe(),
+            f"Turn {game.turn}",
+            "",
             f"Seed {world.seed}",
             f"{world.width} x {world.height} regions",
-            "",
             f"View: {self.view}",
         ]
 
     def _location_lines(self) -> list[str]:
-        world, x, y = self.world, self.cursor_x, self.cursor_y
+        """Tell about the region under the mouse, or else where the player stands."""
+        world = self.world
+        x, y = self.look or (self.game.player_x, self.game.player_y)
+        if can_enter(world, x, y):
+            travel = f"Cross  {describe_duration(minutes_to_cross(world, x, y))}"
+        else:
+            travel = "No way through"
         return [
             describe_terrain(world, x, y),
             "",
@@ -173,10 +214,25 @@ class MapScreen:
             f"Height {float(world.elevation[x, y]):+.2f}",
             f"Temp   {round(float(world.temperature[x, y]))}°C",
             f"Rain   {round(float(world.rainfall[x, y]))} mm",
+            travel,
         ]
 
+    def _draw_messages(self, console: tcod.console.Console) -> None:
+        """Show the newest messages, and below them which keys do what."""
+        draw_panel(console, MESSAGES_PANEL, "MESSAGES")
+        inner = MESSAGES_PANEL.inner
+        width = inner.width - 2
+        newest = self.game.messages[-MESSAGES_SHOWN:]
+        for row, message in enumerate(newest):
+            # The newest message is the brightest.
+            colour = TEXT if row == len(newest) - 1 else DIM
+            console.print(inner.x + 1, inner.y + 1 + row, message[:width], fg=colour)
+        first_help_row = inner.y + inner.height - len(KEY_HELP)
+        for row, line in enumerate(KEY_HELP):
+            console.print(inner.x + 1, first_help_row + row, line[:width], fg=DIM)
+
     @staticmethod
-    def _draw_panel(
+    def _draw_lines(
         console: tcod.console.Console, rect: Rect, title: str, lines: list[str]
     ) -> None:
         """Draw a panel with lines of text; the first line stands out."""
@@ -192,14 +248,14 @@ def _keep_between(value: int, lowest: int, highest: int) -> int:
     return max(lowest, min(value, highest))
 
 
-def _scrolled(camera: int, cursor: int, world_size: int, view_size: int) -> int:
-    """Return where the view starts along one direction after the cursor moved.
+def _scrolled(camera: int, focus: int, world_size: int, view_size: int) -> int:
+    """Return where the view starts along one direction after the player moved.
 
-    The view only moves when the cursor comes closer than SCROLL_MARGIN to
+    The view only moves when the player comes closer than SCROLL_MARGIN to
     its edge, and it never slides past the edge of the world.
     """
     if world_size <= view_size:
-        return camera_for(world_size, view_size, cursor)  # all in view: stay centred
-    camera = min(camera, cursor - SCROLL_MARGIN)
-    camera = max(camera, cursor + SCROLL_MARGIN + 1 - view_size)
+        return camera_for(world_size, view_size, focus)  # all in view: stay centred
+    camera = min(camera, focus - SCROLL_MARGIN)
+    camera = max(camera, focus + SCROLL_MARGIN + 1 - view_size)
     return _keep_between(camera, 0, world_size - view_size)
