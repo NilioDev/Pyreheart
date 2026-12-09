@@ -17,7 +17,13 @@ import tcod.console
 import tcod.event
 
 from pyreheart.game import Game
-from pyreheart.game.clock import Clock, describe_duration, describe_hour
+from pyreheart.game.clock import (
+    MINUTES_PER_DAY,
+    MINUTES_PER_HOUR,
+    Clock,
+    describe_duration,
+    describe_hour,
+)
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.light import light_the_map
@@ -43,6 +49,11 @@ LIT_VIEW = "biome"
 # to the new hour: it glides there. After this many seconds of real time it
 # has covered about two thirds of the way; after three times as long it is there.
 LIGHT_GLIDE_SECONDS = 0.25
+# The light never moves faster than this many hours of the game in a second
+# of real time. A player who runs over the map lets days go by in a second;
+# without this limit day and night would flash like a stroboscope. With it,
+# a whole day takes at least three seconds to pass over the map.
+LIGHT_HOURS_PER_SECOND = 8.0
 
 # The "@" stands on the ground of its region. It is white, except on light
 # ground such as snow and ice, where a white "@" would be invisible.
@@ -217,16 +228,24 @@ class MapScreen:
         That is the time of the game, except just after a turn in the window:
         then the light is still on its way from the hour it was to the hour
         it has become. Every frame it covers a share of what is left, so it
-        starts fast and arrives gently, and it keeps up when the player
-        walks on without waiting.
+        starts fast and arrives gently.
+
+        The light only moves forward and has a top speed. When the player
+        runs over the map and days go by in a second, it does not flash
+        through every one of them: whole days that it is behind are skipped,
+        and what is left passes as one calm, speeded-up day.
         """
         now = self._real_time()
         passed, self._lit_at = now - self._lit_at, now
-        ahead = self.game.clock.minutes - self._lit_minutes
-        if not self.animate or abs(ahead) < 1.0:
-            self._lit_minutes = float(self.game.clock.minutes)
+        clock = self.game.clock.minutes
+        behind = clock - self._lit_minutes
+        if not self.animate or behind < 1.0:
+            self._lit_minutes = float(clock)
         else:
-            self._lit_minutes += ahead * (1.0 - math.exp(-passed / LIGHT_GLIDE_SECONDS))
+            behind %= MINUTES_PER_DAY  # the same hour of an earlier day looks the same
+            glide = behind * (1.0 - math.exp(-passed / LIGHT_GLIDE_SECONDS))
+            top_speed = LIGHT_HOURS_PER_SECOND * MINUTES_PER_HOUR * passed
+            self._lit_minutes = clock - behind + min(glide, top_speed)
         return Clock(round(self._lit_minutes))
 
     def _cells(self) -> tuple:
