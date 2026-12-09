@@ -4,18 +4,20 @@ import numpy as np
 import pytest
 import tcod.event
 
-from pyreheart.render.world_view import VIEWS, describe_terrain, slope_shade
+from pyreheart.render.world_view import VIEWS, describe_terrain, slope_shade, terrain_cells
 from pyreheart.ui.map_screen import (
     JOURNEY_PANEL,
     LOCATION_PANEL,
     LOOK_BACK,
     MAP_AREA,
     MESSAGES_PANEL,
-    PLAYER_BACK,
+    PLAYER_TEXT,
+    PLAYER_TEXT_ON_LIGHT,
     SCROLL_MARGIN,
     MapScreen,
 )
 from pyreheart.ui.panels import new_console
+from pyreheart.worldgen.biomes import Biome
 
 
 @pytest.fixture
@@ -123,7 +125,7 @@ def test_screen_shows_the_player_the_time_and_the_messages(screen):
     screen.draw(console)
     cell = player_cell(screen)
     assert console.rgb["ch"][cell] == ord("@")
-    assert tuple(console.rgb["bg"][cell]) == PLAYER_BACK
+    assert tuple(console.rgb["fg"][cell]) == PLAYER_TEXT
     assert "Day 1, 08:00" in text_in(console, JOURNEY_PANEL)
     assert "Your journey begins" in text_in(console, MESSAGES_PANEL)
     location = text_in(console, LOCATION_PANEL)
@@ -153,3 +155,23 @@ def test_slopes_facing_the_light_are_lighter():
     # Flat land and the sea keep their own colour.
     assert np.all(slope_shade(np.full((5, 5), 0.3)) == 1.0)
     assert np.all(slope_shade(-ridge) == 1.0)
+
+
+def test_player_stands_on_the_ground_of_the_region(screen):
+    game, world = screen.game, screen.world
+    without_player = new_console()
+    screen.draw(without_player)
+    cell = player_cell(screen)
+    # The ground under the "@" is the ground of the map, not a black box.
+    cells = terrain_cells(world, "biome")
+    ground = tuple(cells[2][game.player_x, game.player_y])
+    assert tuple(without_player.rgb["bg"][cell]) == ground
+    # On the ice sheet a white "@" would vanish, so it turns dark there.
+    ice_x, ice_y = (int(v[0]) for v in np.nonzero(world.biome == int(Biome.ICE_SHEET)))
+    game.player_x, game.player_y = ice_x, ice_y
+    screen.walk(0, 0)  # no step; only lets the view follow the player
+    console = new_console()
+    screen.draw(console)
+    cell = player_cell(screen)
+    assert console.rgb["ch"][cell] == ord("@")
+    assert tuple(console.rgb["fg"][cell]) == PLAYER_TEXT_ON_LIGHT
