@@ -5,7 +5,7 @@ import pytest
 import tcod.console
 
 from pyreheart.game.clock import MINUTES_PER_DAY
-from pyreheart.game.weather import Weather
+from pyreheart.game.weather import Weather, aurora_tonight
 from pyreheart.render.weather_look import (
     AFTERGLOW,
     BLIZZARD_FROM,
@@ -18,6 +18,7 @@ from pyreheart.render.weather_look import (
     SNOW_VEIL,
     WAVES_BREAK_FROM,
     flash_of,
+    paint_aurora,
     paint_lightning,
     paint_weather,
 )
@@ -44,7 +45,7 @@ def weather_with(**changes) -> Weather:
     calm = dict(
         cloud=zero, rain=zero, snowing=no, thunder=no, hail=no, mist=zero, gale=zero,
         sandstorm=zero, blizzard=zero, whitecaps=zero, wind_east=no, wind_speed=zero,
-        pressure=zero, temperature=zero + 10.0,
+        pressure=zero, temperature=zero + 10.0, aurora=zero,
     )  # fmt: skip
     return Weather(**{**calm, **changes})
 
@@ -493,3 +494,89 @@ def test_in_the_window_a_blizzard_blows_while_the_game_waits():
     second = map_cells(screen)
     assert (first["ch"] != second["ch"])[blizzard].mean() > 0.1
     assert (first["ch"] == second["ch"])[~blizzard].mean() > 0.9
+
+
+# ----- The northern lights -----
+
+
+def under_the_lights(world, weather: Weather, frame: int = 0) -> np.ndarray:
+    """Draw the piece of map and let the northern lights of ``weather`` shine over it."""
+    console = tcod.console.Console(WIDTH, HEIGHT, order="F")
+    draw_world(console, world, *CAMERA, 0, 0, WIDTH, HEIGHT)
+    paint_aurora(console, world, weather, *CAMERA, 0, 0, WIDTH, HEIGHT, frame)
+    return console.rgb.copy()
+
+
+def green(cells: np.ndarray) -> np.ndarray:
+    """How much more green than red or blue the ground of every cell is."""
+    colours = cells["bg"][..., :3].astype(float)
+    return colours[..., 1] - np.maximum(colours[..., 0], colours[..., 2])
+
+
+def violet(cells: np.ndarray) -> np.ndarray:
+    """How much more blue than green the ground of every cell is."""
+    colours = cells["bg"][..., :3].astype(float)
+    return colours[..., 2] - colours[..., 1]
+
+
+def test_the_northern_lights_hang_in_curtains_of_green_and_violet(world):
+    clear = painted(world, weather_with())
+    assert (under_the_lights(world, weather_with()) == clear).all()  # no lights: nothing changes
+    north = np.zeros((WIDTH, HEIGHT))
+    north[:, :14] = 1.0  # the lights over the top of the view
+    lit_up = under_the_lights(world, weather_with(aurora=north))
+    assert (lit_up["ch"] == clear["ch"]).all()  # light changes no character
+    assert (lit_up[:, 14:] == clear[:, 14:]).all()  # ... and nothing outside itself
+    # Where a curtain hangs the land takes its colour: green in most, violet in some.
+    greener = (green(lit_up) - green(clear))[:, :14]
+    more_violet = (violet(lit_up) - violet(clear))[:, :14]
+    assert 0.08 < (greener > 25).mean() < 0.4
+    assert 0.01 < (more_violet > 25).mean() < 0.2
+    # Between two curtains the night is only a little darker, so the lights stand out.
+    between = (greener < 12) & (more_violet < 12)
+    assert between.mean() > 0.3
+    assert brightness(lit_up)[:, :14][between].mean() < brightness(clear)[:, :14][between].mean()
+    # Faint lights colour less than bright ones.
+    faint = under_the_lights(world, weather_with(aurora=north * 0.3))
+    assert ((green(faint) - green(clear))[:, :14] > 25).mean() < 0.3 * (greener > 25).mean()
+    # The curtains sway while the game waits.
+    assert (under_the_lights(world, weather_with(aurora=north), frame=45)["bg"] != lit_up["bg"]).any()
+
+
+def test_rivers_and_passes_stay_in_sight_under_the_northern_lights(world):
+    lines = line_cells(world)
+    clear = painted(world, weather_with())
+    lit_up = under_the_lights(world, weather_with(aurora=FULL), frame=10)
+    change = np.abs(lit_up["fg"][..., :3].astype(float) - clear["fg"][..., :3]).sum(axis=-1)
+    assert change[lines].mean() < 0.75 * change[~lines].mean()
+
+
+def northern_screen(day: int, **options) -> MapScreen:
+    """The map screen in the far north of seed 4, at ten in the evening of a winter day."""
+    screen = MapScreen(seed=4, weather_number=1, **options)
+    screen.game.player_x, screen.game.player_y = 26, 10
+    screen.walk(0, 0)  # no step; only lets the view follow the player
+    screen.game.clock.minutes = day * MINUTES_PER_DAY + 22 * 60
+    screen._lit_minutes = float(screen.game.clock.minutes)
+    return screen
+
+
+def test_the_map_screen_shows_the_northern_lights_on_the_nights_that_have_them():
+    winter = range(90, 120)
+    bright = next(day for day in winter if aurora_tonight(1, day * 24 + 22.0) == 1.0)
+    quiet = next(day for day in winter if aurora_tonight(1, day * 24 + 22.0) == 0.0)
+    with_lights = northern_screen(bright)  # a screenshot shows them too, not only the window
+    assert with_lights._weather(with_lights.game.clock).aurora.max() > 0.8
+    assert with_lights.game.weather_in_words == "Northern lights"
+    night = map_cells(with_lights)["bg"][..., :3].astype(float)
+    assert (night[..., 1] > night[..., 2] + 5).sum() > 30  # green in a night that is blue everywhere
+    without = northern_screen(quiet)
+    assert without.game.weather_in_words != "Northern lights"
+    night = map_cells(without)["bg"][..., :3].astype(float)
+    assert (night[..., 1] > night[..., 2] + 5).sum() == 0
+    # In the window the curtains sway while the game waits.
+    seconds = [0.0]
+    window = northern_screen(bright, animate=True, real_time=lambda: seconds[0])
+    first = map_cells(window)
+    seconds[0] = 3.0
+    assert (map_cells(window)["bg"] != first["bg"]).any()

@@ -537,6 +537,15 @@ def storm_on_the_map() -> np.ndarray:
     return np.concatenate(rows, axis=0)
 
 
+def northern_lights() -> np.ndarray:
+    """Draw the map screen in the far north on a winter night full of northern lights."""
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
+    _stand_at(screen, 10, 93, 22.0)
+    console = new_screen()
+    screen.draw(console)
+    return console_to_pixels(console)
+
+
 # The colours of the weather chart: what it shows, and in which colour.
 WEATHER_CHART = [
     ("cloud", (150, 154, 162)),
@@ -643,6 +652,7 @@ def main() -> None:
     save(weather_on_the_map(), "weather-on-the-map.png")
     save(thunder_hail_mist(), "thunder-hail-mist.png", scale=1)
     save(storm_on_the_map(), "storm-on-the-map.png", scale=1)
+    save(northern_lights(), "northern-lights.png")
 
 
 if __name__ == "__main__":

@@ -30,7 +30,7 @@ from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.render.light import light_the_map
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
-from pyreheart.render.weather_look import paint_lightning, paint_weather
+from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
@@ -235,9 +235,14 @@ class MapScreen:
                 console, self.world, self.camera_x, self.camera_y,
                 area.x, area.y, area.width, area.height, moment,
             )  # fmt: skip
+            # The northern lights and lightning are lights of their own: they
+            # come after the light of day and night, and are bright in the dark.
+            paint_aurora(
+                console, self.world, weather, self.camera_x, self.camera_y,
+                area.x, area.y, area.width, area.height, frame,
+            )  # fmt: skip
             if self.animate:
-                # Lightning is a light of its own, as bright at night as by day.
-                # A screenshot is one moment and shows the storm without a flash.
+                # A screenshot is one moment and shows a thunderstorm without a flash.
                 paint_lightning(
                     console, weather, area.x, area.y, area.width, area.height, frame
                 )
