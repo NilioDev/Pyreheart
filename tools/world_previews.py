@@ -17,6 +17,8 @@ It writes these pictures:
   pass through it.
 - Calendar and sun: the map screen at dusk in the south, and looking at the
   far north, where the winter day is short.
+- Day and night: the map screen at six moments of one day, and whole worlds
+  at sunrise in summer and in winter.
 """
 
 from pathlib import Path
@@ -26,7 +28,9 @@ import numpy as np
 import tcod.console
 from PIL import Image
 
+from pyreheart.game.clock import MINUTES_PER_YEAR, Clock
 from pyreheart.render import world_view
+from pyreheart.render.light import light_the_map
 from pyreheart.render.screenshot import console_to_pixels
 from pyreheart.render.world_view import VIEWS, camera_for, draw_world, terrain_cells
 from pyreheart.game.travel import can_enter, is_mountain_wall
@@ -355,6 +359,41 @@ def calendar_and_sun() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def day_and_night() -> np.ndarray:
+    """Draw the map screen at six moments of the first day, three by two."""
+    screen = MapScreen(seed=SCREEN_SEED)
+    for _ in range(12):
+        screen.walk(0, -1)  # walk north first, so there is more land than sea in view
+    start = screen.game.clock.minutes // (24 * 60) * 24 * 60 + 24 * 60  # the next midnight
+    screens = []
+    for hour in (5.5, 7, 12, 17.5, 19, 0):
+        screen.game.clock.minutes = start + round(hour * 60)
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    rows = [np.concatenate(screens[index : index + 3], axis=1) for index in (0, 3)]
+    return np.concatenate(rows, axis=0)
+
+
+def sunrise_over_the_world() -> np.ndarray:
+    """Draw a whole world at 06:00 at midsummer and at midwinter, side by side."""
+    world = generate_world(SCREEN_SEED)
+    cells = terrain_cells(world)
+    gap = 2
+    moments = [("Midsummer, 06:00", 0.375), ("Midwinter, 06:00", 0.875)]
+    console = tcod.console.Console(
+        gap + len(moments) * (world.width + gap), world.height + 4, order="F"
+    )
+    console.clear(bg=BACKGROUND)
+    for index, (label, year_phase) in enumerate(moments):
+        x = gap + index * (world.width + gap)
+        clock = Clock(round(year_phase * MINUTES_PER_YEAR) + 6 * 60)
+        draw_world(console, world, 0, 0, x, 1, world.width, world.height, cells=cells)
+        light_the_map(console, world, 0, 0, x, 1, world.width, world.height, clock)
+        console.print(x, world.height + 2, label, fg=TEXT)
+    return console_to_pixels(console)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -390,6 +429,8 @@ def main() -> None:
     save(mountain_passes(), "mountain-passes.png")
     save(river_delta(), "river-delta.png")
     save(calendar_and_sun(), "calendar-and-sun.png")
+    save(day_and_night(), "day-and-night.png", scale=1)
+    save(sunrise_over_the_world(), "sunrise-over-the-world.png")
 
 
 if __name__ == "__main__":
