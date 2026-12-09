@@ -40,6 +40,7 @@ OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 OVERVIEW_SEEDS = [1, 2, 3, 4, 5, 6]
 SCREEN_SEED = 4
 PASS_SEED = 15  # a world with several passes close together
+DELTA_SEED = 5  # a world whose great river is long and runs south
 SIZE_CANDIDATES = [(48, 96), (64, 64), (64, 88), (80, 80)]
 CLIMATE_SEEDS = [2, 4, 5]
 WIND = (150, 200, 235)
@@ -318,6 +319,18 @@ def mountain_passes() -> np.ndarray:
     return np.concatenate(screens, axis=0)
 
 
+def river_delta() -> np.ndarray:
+    """Draw the map screen with the player standing in the delta of the great river."""
+    screen = MapScreen(seed=DELTA_SEED)
+    world, game = screen.world, screen.game
+    beside_the_river = np.argwhere(world.delta & ~world.river)
+    game.player_x, game.player_y = (int(value) for value in beside_the_river[0])
+    screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+    console = new_screen()
+    screen.draw(console)
+    return console_to_pixels(console)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -351,6 +364,7 @@ def main() -> None:
     save(map_screen(), "map-screen.png")
     save(relief(), "relief.png")
     save(mountain_passes(), "mountain-passes.png")
+    save(river_delta(), "river-delta.png")
 
 
 if __name__ == "__main__":

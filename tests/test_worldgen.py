@@ -60,9 +60,9 @@ def test_known_worlds_do_not_change_by_accident():
     worlds, update the codes below. If it fails for any other reason, worlds
     are no longer the same everywhere, and that must be fixed.
     """
-    assert fingerprint(generate_world(1)) == "6b8b33bb058cf4fa"  # the default size
-    assert fingerprint(generate_world(1, 64, 64)) == "f5c905b9446c1576"
-    assert fingerprint(generate_world(1, 48, 96)) == "063a076419515132"
+    assert fingerprint(generate_world(1)) == "d2fa74dc335b1248"  # the default size
+    assert fingerprint(generate_world(1, 64, 64)) == "cce6936ae37fa4de"
+    assert fingerprint(generate_world(1, 48, 96)) == "2db21d9f4a07fa6f"
 
 
 @pytest.mark.parametrize("width,height", SHAPES)

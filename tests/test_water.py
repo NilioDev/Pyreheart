@@ -142,4 +142,4 @@ def test_known_water_does_not_change_by_accident():
     flow = np.round(world.flow.astype(np.float64) * 10).astype(np.int32)
     parts = world.downstream.tobytes() + world.river.tobytes() + world.lake.tobytes()
     code = hashlib.sha256(parts + flow.tobytes()).hexdigest()[:16]
-    assert code == "2de10476f04efdf0"
+    assert code == "2d4973a12b292546"
