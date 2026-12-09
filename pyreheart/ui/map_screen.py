@@ -16,6 +16,7 @@ from pyreheart.game import Game
 from pyreheart.game.clock import describe_duration
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
+from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
 from pyreheart.worldgen.world import World
 
@@ -57,13 +58,18 @@ WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
 class MapScreen:
     """Shows the game on the world map and passes on what the player does."""
 
-    def __init__(self, seed: int = 1, view: str = "biome") -> None:
+    def __init__(
+        self, seed: int = 1, view: str = "biome", soundscape: Soundscape | None = None
+    ) -> None:
+        """``soundscape`` is what makes the sound; left out, the screen is silent."""
         self.view = view
+        self.sound = SoundDirector(soundscape or SilentSoundscape())
         self.new_game(seed)
 
     def new_game(self, seed: int) -> None:
         """Start a new game in the world of a seed."""
         self.game = Game.new(seed)
+        self.sound.follow(self.game)  # the sound of where the journey begins
         # The look of the world per view, worked out once (see ``_cells``).
         self._cells_per_view: dict[str, tuple] = {}
         # The region the mouse points at, or None while the player walks.

@@ -1,0 +1,100 @@
+# Sound
+
+Pyreheart gets its sound from **Klankwerk**, a soundscape engine that writes
+its own music and ambience while it plays. Klankwerk was made for web
+browsers. Here it runs unchanged beside the game.
+
+## How it fits together
+
+```
+the game (Python)                         the sound host (Node)
+-----------------                         ---------------------
+rules publish events                      host.mjs
+  "the landscape changed"                   gives Klankwerk the sound system
+        |                                   it expects from a browser
+        v                                         |
+sound director                                    v
+  picks the mood, night, weather,   one     Klankwerk engine,
+  tension                           line    instruments and moods
+        |                           per           |
+        v                           command       v
+soundscape  ------------------------------>  your speakers
+```
+
+- `pyreheart/game/events.py`: the rules of the game publish what happens.
+- `pyreheart/sound/director.py`: decides what the world should sound like.
+  The table of which mood belongs to which biome lives here.
+- `pyreheart/sound/soundscape.py`: the wishes the game can have, and a silent
+  stand-in.
+- `pyreheart/sound/klankwerk.py`: starts the sound host and sends it the wishes.
+- `sound/host/host.mjs`: the sound host. It runs the Klankwerk files with
+  [node-web-audio-api](https://github.com/ircam-ismm/node-web-audio-api),
+  which gives Node the same sound system a browser has.
+- `sound/klankwerk/`: the Klankwerk engine, its instruments and its moods.
+  This folder is not in the repository; see below.
+
+The game never depends on sound. If Node, the host's packages or Klankwerk
+are missing, or the host stops, the game goes on in silence.
+
+## Setting it up
+
+1. Install [Node.js](https://nodejs.org) 20 or newer.
+2. Install the host's packages:
+
+   ```
+   cd sound/host
+   npm install
+   ```
+
+3. Copy Klankwerk in. Klankwerk is a web page (an `index.html` with a `js`
+   folder). From the repository root:
+
+   ```
+   python tools/import_klankwerk.py <folder with index.html> --version <label>
+   ```
+
+   This copies the engine, the instruments and the moods to `sound/klankwerk/`
+   (not the page itself) and writes down the order to load them in. Run it
+   again whenever Klankwerk has changed.
+
+Now `python -m pyreheart` plays sound. `python -m pyreheart --no-sound` runs
+in silence.
+
+## Talking to the host
+
+The host reads commands from its standard input, one JSON object per line:
+
+| Command | What it does |
+| --- | --- |
+| `{"do":"play","mood":"dark-forest","variation":1}` | Change to a mood; the old one fades out as the new one fades in. |
+| `{"do":"tension","level":"danger"}` | `calm`, `uneasy`, `danger`, or `null` for the mood's own rise and fall. |
+| `{"do":"night","on":true}` | Night or day. It changes slowly, like a sunset. |
+| `{"do":"inside","on":true}` | Inside or outside, in moods that have an inside. |
+| `{"do":"weather","id":"rain","amount":0.6}` | How strong one kind of weather is; 0 switches it off. |
+| `{"do":"trigger","id":"thunder"}` | One sound right now. |
+| `{"do":"volume","value":0.8}` | How loud everything is. |
+| `{"do":"stop","fade":3}` | Fade everything out. |
+| `{"do":"state"}` | Report what plays now. |
+| `{"do":"quit"}` | Stop the host. |
+
+The tension, day or night, inside or outside and the weather belong to the
+world, not to a mood: they stay when the mood changes. The host answers on
+its standard output, also one JSON object per line. It stops by itself when
+the game is gone.
+
+## Listening without the game
+
+The host can play a script of timed commands into a sound file, faster than
+real time:
+
+```
+node sound/host/host.mjs sound/klankwerk --seed 7 --render script.json out.wav
+```
+
+```json
+{"seconds": 60, "commands": [
+  {"at": 0, "do": "play", "mood": "dark-forest"},
+  {"at": 20, "do": "weather", "id": "rain", "amount": 0.6},
+  {"at": 40, "do": "play", "mood": "rolling-hills"}
+]}
+```
