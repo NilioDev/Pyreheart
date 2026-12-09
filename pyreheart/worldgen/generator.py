@@ -118,11 +118,22 @@ def sea_ice_beyond(world: World, xs, ys, warmer_by=0.0) -> np.ndarray:
     day (colder when negative). The seasons use it: in summer the ice
     shrinks, in winter it grows (see ``sea_ice_now`` in game/seasons.py).
     """
+    temperature = sea_temperature_beyond(world, xs, ys) + warmer_by
+    xs = np.asarray(xs, dtype=np.float64) + 0.5  # the middle of each region
+    ys = np.asarray(ys, dtype=np.float64) + 0.5
+    return sea_is_frozen(_biome_seed(world.seed), temperature, xs, ys)
+
+
+def sea_temperature_beyond(world: World, xs, ys) -> np.ndarray:
+    """Return the average temperature of the sea surface, also beyond the map.
+
+    ``xs`` and ``ys`` are region coordinates as whole numbers; they may lie
+    outside the world. On the map this is the temperature the sea has there.
+    """
     latitude = latitude_beyond(world, ys)
     xs = np.asarray(xs, dtype=np.float64) + 0.5  # the middle of each region
     ys = np.asarray(ys, dtype=np.float64) + 0.5
-    temperature = sea_temperature(_climate_seed(world.seed), xs, ys, latitude) + warmer_by
-    return sea_is_frozen(_biome_seed(world.seed), temperature, xs, ys)
+    return sea_temperature(_climate_seed(world.seed), xs, ys, latitude)
 
 
 def latitude_beyond(world: World, ys) -> np.ndarray:

@@ -3,6 +3,7 @@
 Run the game:                 python -m pyreheart
 Start with another world:     python -m pyreheart --seed 7
 Save a screenshot, no window: python -m pyreheart --screenshot shot.png
+Play with fixed weather:      python -m pyreheart --weather 7
 Show the font test screen:    python -m pyreheart --test-screen
 Play with sound:              python -m pyreheart --sound
 Find out why there is none:   python -m pyreheart --sound-check
@@ -20,6 +21,13 @@ def main() -> None:
         type=int,
         default=1,
         help="the number the world is generated from (default: 1)",
+    )
+    parser.add_argument(
+        "--weather",
+        type=int,
+        metavar="NUMBER",
+        help="the number the weather follows from (default: another one for every "
+        "new game; a screenshot uses 1, so it is the same picture every time)",
     )
     parser.add_argument(
         "--view",
@@ -77,9 +85,11 @@ def main() -> None:
         from pyreheart.ui.map_screen import MapScreen
 
         # In the window the light glides; a screenshot shows the moment itself.
+        weather_number = 1 if args.screenshot and args.weather is None else args.weather
         screen = MapScreen(
-            seed=args.seed, view=args.view, soundscape=soundscape, animate=not args.screenshot
-        )
+            seed=args.seed, view=args.view, soundscape=soundscape,
+            animate=not args.screenshot, weather_number=weather_number,
+        )  # fmt: skip
         draw, handle_event = screen.draw, screen.handle_event
 
     if args.screenshot:
