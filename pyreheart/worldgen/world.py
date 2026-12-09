@@ -37,6 +37,10 @@ class World:
     biome: np.ndarray  # the kind of landscape: a number of Biome in biomes.py, [x, y]
     delta: np.ndarray  # True where the great jungle river meets the sea: its delta, [x, y]
     mountain_pass: np.ndarray  # True where a pass leads through the mountains, [x, y]
+    # True where a river is frozen over, [x, y]. A newly generated world has
+    # no river ice: it shows an average day. The ice comes with the season
+    # (see ``world_in_season`` in game/seasons.py).
+    frozen_river: np.ndarray
 
     @property
     def land(self) -> np.ndarray:

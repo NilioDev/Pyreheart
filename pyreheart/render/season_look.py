@@ -9,7 +9,13 @@ Two things change with the time of year:
 - **Snow.** Where it freezes the ground turns white. Trees stay dark against
   the snow, so a snowy wood still reads as a wood.
 
-Rivers, lakes, mountain passes and mountains keep their own look, so they
+- **Ice.** A river that is frozen over turns from blue to the colour of
+  ice: pale on dark ground, a deeper ice blue on snow, so that it never
+  disappears into the white. It stays the same unbroken line, as easy to
+  follow as in summer. (Frozen lakes and the pack ice have looks of their
+  own, see ``BIOME_LOOK`` in world_view.py.)
+
+Rivers, lakes, mountain passes and mountains keep their own shape, so they
 stay easy to find in every season.
 """
 
@@ -105,6 +111,13 @@ SNOW_ON_MOUNTAINS = 0.55  # mountains keep more of their rock, so they stay moun
 TREES_IN_SNOW = 0.55  # how much darker trees get against full snow
 TREES = (Biome.TAIGA, Biome.FOREST, Biome.DEEP_FOREST)
 
+# A river that is frozen over is pale on dark ground. On white ground (snow,
+# the ice sheet) pale ice would be invisible, so there it is a deeper blue.
+RIVER_ICE = np.array((206, 226, 244))
+RIVER_ICE_ON_WHITE = np.array((118, 164, 212))
+WHITE_GROUND = 188.0  # ground of this brightness (0 to 255) or more counts as white
+GREY_WEIGHTS = np.array((0.30, 0.59, 0.11))  # how much red, green and blue add to brightness
+
 
 def paint_season(
     world: World, year_phase: float, foreground: np.ndarray, background: np.ndarray
@@ -113,6 +126,8 @@ def paint_season(
 
     ``foreground`` and ``background`` are the colours of the biome view
     before they are calmed (see ``terrain_cells``); they are not changed.
+    ``world`` is the world of this time of year (see ``world_in_season``),
+    so it knows which rivers are frozen.
     """
     text = foreground.astype(float)
     ground = background.astype(float)
@@ -151,6 +166,12 @@ def paint_season(
     # Trees even get darker, so a snowy wood reads as trees and not as mist.
     dark = (trees & ~high & ~world.river)[..., np.newaxis]
     text = np.where(dark, text * (1.0 - TREES_IN_SNOW * cover), text)
+
+    # --- ice on the rivers ---
+    brightness = ground @ GREY_WEIGHTS
+    on_white = world.frozen_river & (brightness >= WHITE_GROUND)
+    text[world.frozen_river] = RIVER_ICE
+    text[on_white] = RIVER_ICE_ON_WHITE
 
     return (
         np.clip(text, 0, 255).astype(np.uint8),

@@ -4,6 +4,11 @@ A region of the world map is a large piece of land; crossing one on foot
 takes hours. How many depends on the landscape: open grassland is quick,
 a swamp is slow. Open water cannot be crossed at all, and mountains are a
 wall: the only way through them is a mountain pass.
+
+Ice makes a difference. A frozen lake can be walked, an open lake cannot,
+and a frozen river is no obstacle. Which water is frozen depends on the
+season, so the game asks these rules about the world of today
+(see ``world_in_season`` in seasons.py).
 """
 
 import numpy as np
@@ -28,7 +33,7 @@ HOURS_TO_CROSS = {
     Biome.MOUNTAINS: 9, Biome.GLACIER: 10, Biome.SNOW_PEAKS: 12,
 }  # fmt: skip
 HILLS_EXTRA_HOURS = 2  # hills slow you down, whatever grows on them
-RIVER_EXTRA_HOURS = 1  # a river has to be waded or swum across
+RIVER_EXTRA_HOURS = 1  # a river has to be waded or swum across, unless it is frozen
 DIAGONAL_FACTOR = 1.4  # a diagonal step is a longer way than a straight one
 ROUND_TO_MINUTES = 10  # travel times are rounded to neat numbers
 
@@ -91,7 +96,7 @@ def minutes_to_cross(world: World, x: int, y: int, diagonal: bool = False) -> in
     hours = HOURS_TO_CROSS[biome]
     if HILL_LEVEL <= float(world.elevation[x, y]) < MOUNTAIN_LEVEL:
         hours += HILLS_EXTRA_HOURS
-    if world.river[x, y]:
+    if world.river[x, y] and not world.frozen_river[x, y]:
         hours += RIVER_EXTRA_HOURS
     minutes = hours * MINUTES_PER_HOUR * (DIAGONAL_FACTOR if diagonal else 1.0)
     return int(round(minutes / ROUND_TO_MINUTES)) * ROUND_TO_MINUTES
@@ -102,6 +107,14 @@ def walkable(world: World) -> np.ndarray:
     blocked = [int(biome) for biome in BLOCKED_BECAUSE]
     wall = mountain_wall(world.biome) & ~world.mountain_pass
     return ~np.isin(world.biome, blocked) & ~wall
+
+
+def nearest_open_region(world: World, x: int, y: int) -> tuple[int, int]:
+    """Return the region closest to (x, y) that the player can enter."""
+    open_xs, open_ys = np.nonzero(walkable(world))
+    distance = (open_xs - x) ** 2 + (open_ys - y) ** 2
+    nearest = int(distance.argmin())
+    return int(open_xs[nearest]), int(open_ys[nearest])
 
 
 def starting_region(world: World) -> tuple[int, int]:

@@ -87,6 +87,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
         biome=biome,
         delta=great.delta,
         mountain_pass=mountain_pass,
+        frozen_river=np.zeros(elevation.shape, dtype=bool),
     )
 
 
@@ -105,20 +106,34 @@ def _biome_seed(seed: int) -> int:
     return derive_seed(seed, "biomes")
 
 
-def sea_ice_beyond(world: World, xs, ys) -> np.ndarray:
+def sea_ice_beyond(world: World, xs, ys, warmer_by=0.0) -> np.ndarray:
     """Return where the open sea is covered in pack ice, also beyond the map.
 
     The world map is a window on a bigger sea. ``xs`` and ``ys`` are region
     coordinates as whole numbers; they may lie outside the world. The answer
     follows the same rules as the pack ice on the map, with the same seeds,
     so the ice runs on past the edge of the map without a seam.
+
+    ``warmer_by`` is how many degrees the sea is warmer than on an average
+    day (colder when negative). The seasons use it: in summer the ice
+    shrinks, in winter it grows (see ``sea_ice_now`` in game/seasons.py).
     """
+    latitude = latitude_beyond(world, ys)
     xs = np.asarray(xs, dtype=np.float64) + 0.5  # the middle of each region
     ys = np.asarray(ys, dtype=np.float64) + 0.5
-    rows = np.clip(ys / world.height, 0.0, 1.0)  # 0 at the north edge, 1 at the south
-    latitude = 1.0 - rows if world.pole == "north" else rows
-    temperature = sea_temperature(_climate_seed(world.seed), xs, ys, latitude)
+    temperature = sea_temperature(_climate_seed(world.seed), xs, ys, latitude) + warmer_by
     return sea_is_frozen(_biome_seed(world.seed), temperature, xs, ys)
+
+
+def latitude_beyond(world: World, ys) -> np.ndarray:
+    """Return how far rows lie towards the pole, also for rows beyond the map.
+
+    ``ys`` are row numbers as whole numbers. The answer runs from 0.0 at the
+    warm end to 1.0 at the pole; beyond the map it stays what it is at the edge.
+    """
+    ys = np.asarray(ys, dtype=np.float64) + 0.5  # the middle of each region
+    rows = np.clip(ys / world.height, 0.0, 1.0)  # 0 at the north edge, 1 at the south
+    return 1.0 - rows if world.pole == "north" else rows
 
 
 def elevation_problems(elevation: np.ndarray, pole: str) -> list[str]:

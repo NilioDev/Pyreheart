@@ -23,6 +23,7 @@ read as quiet areas. Rivers and mountains stay crisp.
 import numpy as np
 import tcod.console
 
+from pyreheart.game.seasons import sea_ice_now, world_in_season
 from pyreheart.render.season_look import paint_season
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.generator import sea_ice_beyond
@@ -196,10 +197,13 @@ def terrain_cells(
     All three are grids indexed [x, y], just like the world itself.
 
     ``year_phase`` is the time of year (see ``Clock.year_phase``). With it,
-    the biome view shows the season: snow where it freezes and plants in the
-    colours of the season. Without it, the world looks as on an average
-    summer day. The chart views never change with the season.
+    the biome view shows the season: snow where it freezes, plants in the
+    colours of the season, and ice on the water where it is cold enough.
+    Without it, the world looks as on an average summer day. The chart views
+    never change with the season.
     """
+    if view == "biome" and year_phase is not None:
+        world = world_in_season(world, year_phase)  # the water of this time of year
     height = world.elevation
     characters = np.zeros(height.shape, dtype=np.int32)
     foreground = np.zeros((*height.shape, 3), dtype=np.uint8)
@@ -368,6 +372,7 @@ def draw_world(
     height: int,
     view: str = "biome",
     cells: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None,
+    year_phase: float | None = None,
 ) -> None:
     """Draw a part of the world into a rectangle of the console.
 
@@ -378,6 +383,10 @@ def draw_world(
     ``cells`` is the answer of ``terrain_cells`` for this world and view. A
     screen that draws the same world many times a second passes it in, so
     the look of the world is worked out once and not again for every frame.
+
+    ``year_phase`` is the time of year (see ``terrain_cells``). With it the
+    biome view shows the season, also in the pack ice beyond the edge of the
+    map, which grows and shrinks together with the ice on the map.
     """
     character, text_colour, back_colour = OUTSIDE_WORLD
     text_colour, back_colour = calm_colours(text_colour, back_colour)
@@ -386,7 +395,7 @@ def draw_world(
     )
 
     if view == "biome":
-        _draw_ice_beyond(console, world, camera_x, camera_y, x, y, width, height)
+        _draw_ice_beyond(console, world, camera_x, camera_y, x, y, width, height, year_phase)
 
     # Work out which regions are both inside the world and inside the rectangle.
     first_x = max(camera_x, 0)
@@ -396,7 +405,7 @@ def draw_world(
     if first_x >= last_x or first_y >= last_y:
         return
 
-    characters, foreground, background = cells or terrain_cells(world, view)
+    characters, foreground, background = cells or terrain_cells(world, view, year_phase)
     on_screen = console.rgb[
         x + first_x - camera_x : x + last_x - camera_x,
         y + first_y - camera_y : y + last_y - camera_y,
@@ -415,10 +424,12 @@ def _draw_ice_beyond(
     y: int,
     width: int,
     height: int,
+    year_phase: float | None = None,
 ) -> None:
     """Draw the pack ice on the open sea around the world map.
 
     Without this the ice would stop in a straight line at the edge of the map.
+    With ``year_phase`` it is the ice of that time of year.
     """
     # The region coordinates of every cell of the rectangle; those beyond the
     # map are negative or larger than the world.
@@ -427,7 +438,10 @@ def _draw_ice_beyond(
     beyond = (xs < 0) | (xs >= world.width) | (ys < 0) | (ys >= world.height)
     if not beyond.any():
         return
-    ice = beyond & sea_ice_beyond(world, xs, ys)
+    if year_phase is None:
+        ice = beyond & sea_ice_beyond(world, xs, ys)
+    else:
+        ice = beyond & sea_ice_now(world, xs, ys, year_phase)
     # The same look as pack ice on the map, with the same choice of
     # character and shade per region (see ``_paint_biomes``).
     choices, text_colour, back_colour = BIOME_LOOK[Biome.PACK_ICE]
@@ -467,6 +481,8 @@ def describe_terrain(world: World, x: int, y: int) -> str:
         return "River delta"  # where the great river meets the sea
     if HILL_LEVEL <= height < MOUNTAIN_LEVEL and world.biome[x, y] not in OWN_RELIEF:
         name = f"{name} hills"
+    if world.frozen_river[x, y]:
+        return f"{name}, frozen river"
     return f"{name}, river" if world.river[x, y] else name
 
 

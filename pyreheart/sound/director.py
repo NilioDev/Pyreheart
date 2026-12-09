@@ -68,8 +68,9 @@ class SoundDirector:
     def follow(self, game: Game) -> None:
         """Start following a game: play where the player stands, then listen."""
         x, y = game.player_x, game.player_y
-        biome = Biome(int(game.world.biome[x, y]))
-        self._play(mood_of(biome, bool(game.world.mountain_pass[x, y])))
+        world = game.world_now
+        biome = Biome(int(world.biome[x, y]))
+        self._play(mood_of(biome, bool(world.mountain_pass[x, y])))
         self.listen_to(game.events)
 
     def listen_to(self, events: EventBus) -> None:
