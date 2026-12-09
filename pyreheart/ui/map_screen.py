@@ -9,11 +9,21 @@ region without walking there.
 The layout of the bar is a first version; the real interface is designed later.
 """
 
+import math
+import time
+from collections.abc import Callable
+
 import tcod.console
 import tcod.event
 
 from pyreheart.game import Game
-from pyreheart.game.clock import describe_duration, describe_hour
+from pyreheart.game.clock import (
+    MINUTES_PER_DAY,
+    MINUTES_PER_HOUR,
+    Clock,
+    describe_duration,
+    describe_hour,
+)
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.light import light_the_map
@@ -35,6 +45,15 @@ MESSAGES_SHOWN = 3
 # Day and night show on the normal map. The other views are charts of the
 # world (height, temperature, rainfall) and keep their colours at any hour.
 LIT_VIEW = "biome"
+# A step on the world map takes hours. In the window the light does not jump
+# to the new hour: it glides there. After this many seconds of real time it
+# has covered about two thirds of the way; after three times as long it is there.
+LIGHT_GLIDE_SECONDS = 0.25
+# The light never moves faster than this many hours of the game in a second
+# of real time. A player who runs over the map lets days go by in a second;
+# without this limit day and night would flash like a stroboscope. With it,
+# a whole day takes about five seconds to pass over the map.
+LIGHT_HOURS_PER_SECOND = 5.0
 
 # The "@" stands on the ground of its region. It is white, except on light
 # ground such as snow and ice, where a white "@" would be invisible.
@@ -64,10 +83,23 @@ class MapScreen:
     """Shows the game on the world map and passes on what the player does."""
 
     def __init__(
-        self, seed: int = 1, view: str = "biome", soundscape: Soundscape | None = None
+        self,
+        seed: int = 1,
+        view: str = "biome",
+        soundscape: Soundscape | None = None,
+        animate: bool = False,
+        real_time: Callable[[], float] = time.monotonic,
     ) -> None:
-        """``soundscape`` is what makes the sound; left out, the screen is silent."""
+        """``soundscape`` is what makes the sound; left out, the screen is silent.
+
+        ``animate`` is for the window, where the screen is drawn many times a
+        second: the light then glides to a new hour. A screenshot is drawn
+        once and shows the light of the moment at once. ``real_time`` tells
+        the seconds that passed outside the game; tests pass their own.
+        """
         self.view = view
+        self.animate = animate
+        self._real_time = real_time
         self.sound = SoundDirector(soundscape or SilentSoundscape())
         self._sound_problem_told: str | None = None
         self.new_game(seed)
@@ -75,6 +107,10 @@ class MapScreen:
     def new_game(self, seed: int) -> None:
         """Start a new game in the world of a seed."""
         self.game = Game.new(seed)
+        # The moment whose light is on the map, in minutes on the game clock.
+        # It follows the real clock of the game (see ``_light_clock``).
+        self._lit_minutes = float(self.game.clock.minutes)
+        self._lit_at = self._real_time()
         self.sound.follow(self.game)  # the sound of where the journey begins
         # The look of the world per view, worked out once (see ``_cells``).
         self._cells_per_view: dict[str, tuple] = {}
@@ -169,7 +205,7 @@ class MapScreen:
         if self.view == LIT_VIEW:
             light_the_map(
                 console, self.world, self.camera_x, self.camera_y,
-                area.x, area.y, area.width, area.height, self.game.clock,
+                area.x, area.y, area.width, area.height, self._light_clock(),
             )  # fmt: skip
         self._draw_look(console)
         self._draw_player(console)
@@ -185,6 +221,32 @@ class MapScreen:
         if problem and problem != self._sound_problem_told:
             self._sound_problem_told = problem
             self.game.tell(f"No sound: {problem}.")
+
+    def _light_clock(self) -> Clock:
+        """Return the moment whose light the map shows now.
+
+        That is the time of the game, except just after a turn in the window:
+        then the light is still on its way from the hour it was to the hour
+        it has become. Every frame it covers a share of what is left, so it
+        starts fast and arrives gently.
+
+        The light only moves forward and has a top speed. When the player
+        runs over the map and days go by in a second, it does not flash
+        through every one of them: whole days that it is behind are skipped,
+        and what is left passes as one calm, speeded-up day.
+        """
+        now = self._real_time()
+        passed, self._lit_at = now - self._lit_at, now
+        clock = self.game.clock.minutes
+        behind = clock - self._lit_minutes
+        if not self.animate or behind < 1.0:
+            self._lit_minutes = float(clock)
+        else:
+            behind %= MINUTES_PER_DAY  # the same hour of an earlier day looks the same
+            glide = behind * (1.0 - math.exp(-passed / LIGHT_GLIDE_SECONDS))
+            top_speed = LIGHT_HOURS_PER_SECOND * MINUTES_PER_HOUR * passed
+            self._lit_minutes = clock - behind + min(glide, top_speed)
+        return Clock(round(self._lit_minutes))
 
     def _cells(self) -> tuple:
         """Return the look of the whole world in the current view.

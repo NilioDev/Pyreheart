@@ -76,7 +76,10 @@ def main() -> None:
     else:
         from pyreheart.ui.map_screen import MapScreen
 
-        screen = MapScreen(seed=args.seed, view=args.view, soundscape=soundscape)
+        # In the window the light glides; a screenshot shows the moment itself.
+        screen = MapScreen(
+            seed=args.seed, view=args.view, soundscape=soundscape, animate=not args.screenshot
+        )
         draw, handle_event = screen.draw, screen.handle_event
 
     if args.screenshot:

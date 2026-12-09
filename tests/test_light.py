@@ -109,3 +109,60 @@ def test_the_chart_views_keep_their_colours_at_night(screen):
     for view in ("height", "temperature", "rainfall"):
         screen.view = view
         assert brightness(drawn(screen, 0.0), MAP_AREA) == brightness(drawn(screen, 12.0), MAP_AREA)
+
+
+def test_in_the_window_the_light_glides_to_the_new_hour():
+    seconds = [0.0]
+    screen = MapScreen(seed=1, animate=True, real_time=lambda: seconds[0])
+    game = screen.game
+    game.clock.minutes = 12 * 60
+    console = new_console()
+    screen.draw(console)  # the light has arrived at noon
+    noon = brightness(console, MAP_AREA)
+    for _ in range(10):
+        screen.wait()  # ten hours later it is night
+    screen.draw(console)
+    assert brightness(console, MAP_AREA) == noon  # no time to glide yet: still the light of noon
+    seen = []
+    for _ in range(120):
+        seconds[0] += 1 / 30  # the window draws thirty times a second
+        screen.draw(console)
+        seen.append(brightness(console, MAP_AREA))
+    # After a tenth of a second the light is on its way: no longer noon, not yet night.
+    assert seen[3] != noon and seen[3] > seen[-1]
+    assert seen[-1] < 0.7 * noon
+    # After four seconds the light is that of the game clock: the same as without gliding.
+    still = MapScreen(seed=1)
+    still.game.clock.minutes = game.clock.minutes
+    still.draw(arrived := new_console())
+    assert seen[-1] == brightness(arrived, MAP_AREA)
+
+
+def test_running_over_the_map_does_not_make_the_light_flash():
+    seconds = [0.0]
+    screen = MapScreen(seed=1, animate=True, real_time=lambda: seconds[0])
+    screen.game.clock.minutes = 12 * 60
+    console = new_console()
+    screen.draw(console)
+    seen = []
+    for frame in range(30 * 6):  # six seconds at thirty frames a second
+        if frame % 5 == 0:
+            for _ in range(5):
+                screen.wait()  # five hours go by, six times a second: more than a day a second
+        seconds[0] += 1 / 30
+        screen.draw(console)
+        seen.append(brightness(console, MAP_AREA))
+    assert screen.game.clock.day >= 8  # a week went by in those six seconds
+    # ... but on the map night fell only twice, not seven times.
+    dark = [value < 0.75 * seen[0] for value in seen]
+    nightfalls = sum(1 for before, after in zip(dark, dark[1:]) if after and not before)
+    assert 1 <= nightfalls <= 2
+    # And the light never jumps: from frame to frame it changes only a little.
+    assert max(abs(after - before) for before, after in zip(seen, seen[1:])) < 0.08 * seen[0]
+
+
+def test_a_screenshot_shows_the_light_of_the_moment_at_once(screen):
+    night = drawn(screen, 0.0)
+    screen.game.clock.minutes = 12 * 60
+    screen.draw(day := new_console())
+    assert brightness(day, MAP_AREA) > 1.5 * brightness(night, MAP_AREA)
