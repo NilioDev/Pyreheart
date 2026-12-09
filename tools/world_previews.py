@@ -320,11 +320,10 @@ def mountain_passes() -> np.ndarray:
 
 
 def river_delta() -> np.ndarray:
-    """Draw the map screen with the player standing in the delta of the great river."""
+    """Draw the map screen with the player standing where the great river meets the sea."""
     screen = MapScreen(seed=DELTA_SEED)
     world, game = screen.world, screen.game
-    beside_the_river = np.argwhere(world.delta & ~world.river)
-    game.player_x, game.player_y = (int(value) for value in beside_the_river[0])
+    game.player_x, game.player_y = (int(value) for value in np.argwhere(world.delta)[0])
     screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
     console = new_screen()
     screen.draw(console)
