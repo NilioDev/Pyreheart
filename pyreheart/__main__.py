@@ -4,6 +4,8 @@ Run the game:                 python -m pyreheart
 Start with another world:     python -m pyreheart --seed 7
 Save a screenshot, no window: python -m pyreheart --screenshot shot.png
 Show the font test screen:    python -m pyreheart --test-screen
+Play with sound:              python -m pyreheart --sound
+Find out why there is none:   python -m pyreheart --sound-check
 """
 
 import argparse
@@ -41,7 +43,31 @@ def main() -> None:
         default=2,
         help="whole-number zoom for the screenshot (default: 2, which is 1280 x 720)",
     )
+    parser.add_argument(
+        "--sound",
+        action="store_true",
+        help="play with sound; it is off until the music is worked on further",
+    )
+    parser.add_argument(
+        "--sound-check",
+        action="store_true",
+        help="try the sound, report what works and what does not, and exit",
+    )
     args = parser.parse_args()
+
+    if args.sound_check:
+        from pyreheart.sound.klankwerk import sound_check
+
+        for line in sound_check():
+            print(line, flush=True)
+        return
+
+    from pyreheart.sound import SilentSoundscape, open_soundscape
+
+    # The sound is built in but waits for its turn: it only plays when asked
+    # for, and only in the window; a screenshot and the test screen are silent.
+    with_sound = args.sound and not (args.screenshot or args.test_screen)
+    soundscape = open_soundscape() if with_sound else SilentSoundscape()
 
     if args.test_screen:
         from pyreheart.ui.test_screen import draw_test_screen
@@ -50,7 +76,7 @@ def main() -> None:
     else:
         from pyreheart.ui.map_screen import MapScreen
 
-        screen = MapScreen(seed=args.seed, view=args.view)
+        screen = MapScreen(seed=args.seed, view=args.view, soundscape=soundscape)
         draw, handle_event = screen.draw, screen.handle_event
 
     if args.screenshot:
@@ -66,7 +92,10 @@ def main() -> None:
 
     from pyreheart.ui.window import run_window
 
-    run_window(draw, handle_event)
+    try:
+        run_window(draw, handle_event)
+    finally:
+        soundscape.close()  # the sound stops with the game, also after an error
 
 
 if __name__ == "__main__":

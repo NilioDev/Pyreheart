@@ -18,3 +18,8 @@ dist/
 .idea/
 .vscode/
 .DS_Store
+
+# Sound: packages for the sound host, and the Klankwerk engine itself,
+# which is copied in with tools/import_klankwerk.py (see sound/README.md)
+node_modules/
+/sound/klankwerk/

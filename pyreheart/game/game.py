@@ -3,6 +3,7 @@
 from dataclasses import dataclass, field
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
+from pyreheart.game.events import EventBus, LandscapeChanged
 from pyreheart.game.travel import (
     minutes_to_cross,
     starting_region,
@@ -33,6 +34,8 @@ class Game:
     clock: Clock = field(default_factory=Clock)
     turn: int = 0  # how many turns the player has taken
     messages: list[str] = field(default_factory=list)  # the newest message is last
+    # What happens in the game is published here, for sound and others (see events.py).
+    events: EventBus = field(default_factory=EventBus)
 
     @classmethod
     def new(cls, seed: int) -> "Game":
@@ -66,12 +69,18 @@ class Game:
             # Only a change of landscape is worth a message.
             message = _entering(self.world, x, y)
             self._tell(message)
+            biome, mountain_pass = _landscape(self.world, x, y)
+            self.events.publish(LandscapeChanged(Biome(biome), mountain_pass))
         return Step(moved=True, minutes=minutes, message=message)
 
     def wait(self) -> Step:
         """Stay where you are for an hour. Waiting is one turn too."""
         self._pass_turn(MINUTES_PER_HOUR)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=None)
+
+    def tell(self, message: str) -> None:
+        """Show the player a message that does not come from the rules of the game."""
+        self._tell(message)
 
     def _pass_turn(self, minutes: int) -> None:
         self.clock.advance(minutes)

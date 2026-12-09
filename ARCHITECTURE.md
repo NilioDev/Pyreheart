@@ -16,7 +16,9 @@ and bots check it and how screenshots are made.
 | `pyreheart/render/` | Draws: the font tiles, screenshots, later the map layers (terrain, light, weather, effects, interface). | started |
 | `pyreheart/ui/` | The window, input, later menus and panels. | started |
 | `pyreheart/worldgen/` | Builds the world from a seed. Never draws. | started (layers 1 to 5: height, climate, water, biomes, mountain passes) |
-| `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | started (the player on the world map, travel time, the clock) |
+| `pyreheart/game/` | The rules: turns, entities, weather, time. Never draws. | started (the player on the world map, travel time, the clock, events) |
+| `pyreheart/sound/` | Turns the events of the game into a soundscape. The game works without it. | started (the framework; the pieces come later) |
+| `sound/` | The sound host that runs the Klankwerk engine beside the game (see `sound/README.md`). | started |
 | `assets/fonts/` | The font, PxPlus IBM CGA. | done |
 | `tests/` | Automatic tests, run with `pytest`. | started |
 | `docs/screenshots/` | Screenshots that show each visual step. | started |
@@ -33,6 +35,12 @@ and bots check it and how screenshots are made.
 - `pyreheart/game/game.py`: one game in progress: the world, where the player is, the clock, the turn counter and the messages. Walking and waiting are turns.
 - `pyreheart/game/travel.py`: where the player can walk (not into water, and through mountains only by a pass), how long crossing a region takes per biome, and where a journey starts.
 - `pyreheart/game/clock.py`: the clock of the game world (days, hours, minutes).
+- `pyreheart/game/events.py`: the one place where the rules tell what happens (the landscape changed, night fell), for sound and whatever else wants to react.
+- `pyreheart/sound/director.py`: listens to those events and decides the mood, day or night, the weather and the tension of the soundscape.
+- `pyreheart/sound/soundscape.py`: the wishes the game can have of the sound, and a silent stand-in.
+- `pyreheart/sound/klankwerk.py`: starts the sound host and sends it the wishes; without it the game is silent.
+- `sound/host/host.mjs`: the sound host, a Node program that runs the Klankwerk engine unchanged.
+- `tools/import_klankwerk.py`: copies the Klankwerk engine into `sound/klankwerk/`.
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/__main__.py`: the starting point of the program.
 - `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.
@@ -83,6 +91,16 @@ Rules that keep worlds the same on every computer:
   like sine can differ in the last digit between computers.
 - A test holds the fingerprint of a known world, so worlds never change by
   accident.
+
+## Sound
+
+The rules of the game never make sound. They publish events
+(`game/events.py`); the sound director subscribes to them and tells the
+soundscape what the world should sound like. The soundscape is played by
+Klankwerk, a soundscape engine made for web browsers, which runs unchanged
+in a separate program beside the game (the sound host). `sound/README.md`
+has the whole picture and how to set it up. Without the host the game runs
+in silence; nothing else changes.
 
 ## The screen
 
