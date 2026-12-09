@@ -90,6 +90,7 @@ class MapScreen:
         soundscape: Soundscape | None = None,
         animate: bool = False,
         real_time: Callable[[], float] = time.monotonic,
+        weather_number: int | None = None,
     ) -> None:
         """``soundscape`` is what makes the sound; left out, the screen is silent.
 
@@ -97,17 +98,20 @@ class MapScreen:
         second: the light then glides to a new hour. A screenshot is drawn
         once and shows the light of the moment at once. ``real_time`` tells
         the seconds that passed outside the game; tests pass their own.
+
+        ``weather_number`` gives the first game fixed weather, for tests and
+        pictures. Left out, every game has weather of its own (see weather.py).
         """
         self.view = view
         self.animate = animate
         self._real_time = real_time
         self.sound = SoundDirector(soundscape or SilentSoundscape())
         self._sound_problem_told: str | None = None
-        self.new_game(seed)
+        self.new_game(seed, weather_number)
 
-    def new_game(self, seed: int) -> None:
+    def new_game(self, seed: int, weather_number: int | None = None) -> None:
         """Start a new game in the world of a seed."""
-        self.game = Game.new(seed)
+        self.game = Game.new(seed, weather_number)
         # The moment whose light is on the map, in minutes on the game clock.
         # It follows the real clock of the game (see ``_light_clock``).
         self._lit_minutes = float(self.game.clock.minutes)
@@ -298,8 +302,8 @@ class MapScreen:
         return [
             game.clock.describe_date(),
             f"{game.clock.describe_time()}  {game.part_of_day}",
+            game.weather_in_words,
             f"Turn {game.turn}",
-            "",
             f"Seed {world.seed}",
             f"{world.width} x {world.height} regions",
             f"View: {self.view}",

@@ -13,6 +13,7 @@ from pyreheart.game.travel import (
     starting_region,
     step_blocked_because,
 )
+from pyreheart.game.weather import Weather, describe_weather, new_weather_number, weather_now
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 
@@ -43,16 +44,30 @@ class Game:
     messages: list[str] = field(default_factory=list)  # the newest message is last
     # What happens in the game is published here, for sound and others (see events.py).
     events: EventBus = field(default_factory=EventBus)
+    # The number that the weather of this game follows from (see weather.py).
+    # Every new game picks its own at random, so the same world never has the
+    # same weather twice. It belongs to the game, like the clock: a saved
+    # game keeps its weather.
+    weather_number: int = field(default_factory=new_weather_number)
     # The world of today and the day of the year it belongs to (see ``world_now``).
     _world_now: World | None = field(default=None, init=False, repr=False, compare=False)
     _world_now_day: int = field(default=0, init=False, repr=False, compare=False)
+    # The weather where the player stands, and the moment and place it belongs to.
+    _weather_here: Weather | None = field(default=None, init=False, repr=False, compare=False)
+    _weather_here_of: tuple | None = field(default=None, init=False, repr=False, compare=False)
 
     @classmethod
-    def new(cls, seed: int) -> "Game":
-        """Start a new game in the world of this seed."""
+    def new(cls, seed: int, weather_number: int | None = None) -> "Game":
+        """Start a new game in the world of this seed.
+
+        The weather number is picked at random. Giving one is for tests and
+        pictures, which want the same weather every time.
+        """
         world = generate_world(seed)
         x, y = starting_region(world)
         game = cls(world, x, y)
+        if weather_number is not None:
+            game.weather_number = weather_number
         game._tell(f"Your journey begins in the {_biome_name(world, x, y)}.")
         return game
 
@@ -104,6 +119,28 @@ class Game:
             self._world_now = world_in_season(self.world, self.clock.year_phase_today)
             self._world_now_day = day
         return self._world_now
+
+    @property
+    def weather_here(self) -> Weather:
+        """The weather of this moment in the region where the player stands.
+
+        It is a ``Weather`` of one region: ask for ``weather_here.rain[0, 0]``.
+        Working it out takes a moment, so the answer is kept until the clock
+        or the player moves.
+        """
+        moment = (self.clock.minutes, self.player_x, self.player_y, self.weather_number)
+        if self._weather_here_of != moment:
+            self._weather_here = weather_now(
+                self.world_now, self.weather_number, self.clock,
+                first_column=self.player_x, first_row=self.player_y, width=1, height=1,
+            )  # fmt: skip
+            self._weather_here_of = moment
+        return self._weather_here
+
+    @property
+    def weather_in_words(self) -> str:
+        """The weather where the player stands in a word or two, such as "Light rain"."""
+        return describe_weather(self.weather_here)
 
     @property
     def daylight(self) -> Daylight:

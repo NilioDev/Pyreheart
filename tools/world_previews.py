@@ -31,7 +31,8 @@ import tcod.console
 from PIL import Image
 
 from pyreheart.game.clock import MINUTES_PER_YEAR, Clock
-from pyreheart.game.seasons import frozen_lakes
+from pyreheart.game.seasons import frozen_lakes, world_in_season
+from pyreheart.game.weather import weather_at
 from pyreheart.render import world_view
 from pyreheart.render.light import light_the_map
 from pyreheart.render.screenshot import console_to_pixels
@@ -48,6 +49,7 @@ from pyreheart.worldgen.generator import DEFAULT_HEIGHT, DEFAULT_WIDTH
 OUTPUT = Path(__file__).resolve().parent.parent / "docs" / "screenshots"
 OVERVIEW_SEEDS = [1, 2, 3, 4, 5, 6]
 SCREEN_SEED = 4
+WEATHER_NUMBER = 1  # fixed weather, so the pictures are the same every time
 PASS_SEED = 15  # a world with several passes close together
 DELTA_SEED = 5  # a world whose great river is long and runs south
 SIZE_CANDIDATES = [(48, 96), (64, 64), (64, 88), (80, 80)]
@@ -287,7 +289,7 @@ def climate_in_game_screen() -> np.ndarray:
 
 def map_screen() -> np.ndarray:
     """Draw the real map screen twice: at the start of a journey and some days in."""
-    screen = MapScreen(seed=SCREEN_SEED)
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
     screens = []
     for steps in (0, 30):
         for _ in range(steps):
@@ -301,7 +303,7 @@ def map_screen() -> np.ndarray:
 
 def mountain_passes() -> np.ndarray:
     """Draw the map screen twice: stopped by the mountains, and inside a pass."""
-    screen = MapScreen(seed=PASS_SEED)
+    screen = MapScreen(seed=PASS_SEED, weather_number=WEATHER_NUMBER)
     world, game = screen.world, screen.game
     # Find a place to stand: beside a pass, with a wall of mountains next to it.
     straight = STEPS[:4]
@@ -330,7 +332,7 @@ def mountain_passes() -> np.ndarray:
 
 def river_delta() -> np.ndarray:
     """Draw the map screen with the player standing where the great river meets the sea."""
-    screen = MapScreen(seed=DELTA_SEED)
+    screen = MapScreen(seed=DELTA_SEED, weather_number=WEATHER_NUMBER)
     world, game = screen.world, screen.game
     game.player_x, game.player_y = (int(value) for value in np.argwhere(world.delta)[0])
     screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
@@ -341,7 +343,7 @@ def river_delta() -> np.ndarray:
 
 def calendar_and_sun() -> np.ndarray:
     """Draw the map screen twice: at dusk in the south, and looking at the far north."""
-    screen = MapScreen(seed=SCREEN_SEED)
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
     game, world = screen.game, screen.world
     while game.part_of_day != "dusk":
         screen.wait()
@@ -364,7 +366,7 @@ def calendar_and_sun() -> np.ndarray:
 
 def day_and_night() -> np.ndarray:
     """Draw the map screen at six moments of the first day, three by two."""
-    screen = MapScreen(seed=SCREEN_SEED)
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
     for _ in range(12):
         screen.walk(0, -1)  # walk north first, so there is more land than sea in view
     start = screen.game.clock.minutes // (24 * 60) * 24 * 60 + 24 * 60  # the next midnight
@@ -418,7 +420,7 @@ def seasons_whole() -> np.ndarray:
 
 def seasons_in_game_screen() -> np.ndarray:
     """Draw the map screen in the north at noon, halfway through each season, two by two."""
-    screen = MapScreen(seed=SCREEN_SEED)
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
     world, game = screen.world, screen.game
     # Stand in the north, on the first land that can be walked there.
     game.player_x, game.player_y = next(
@@ -440,7 +442,7 @@ def freezing_water() -> np.ndarray:
 
     The mouse points at the lake, so the panel tells what it is that day.
     """
-    screen = MapScreen(seed=SCREEN_SEED)
+    screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
     world, game = screen.world, screen.game
     # The northernmost lake that is open in summer and frozen in winter.
     changes = frozen_lakes(world, 0.875) & ~frozen_lakes(world, 0.375)
@@ -459,6 +461,68 @@ def freezing_water() -> np.ndarray:
         screen.draw(console)
         screens.append(console_to_pixels(console))
     return np.concatenate(screens, axis=0)
+
+
+# The colours of the weather chart: what it shows, and in which colour.
+WEATHER_CHART = [
+    ("cloud", (150, 154, 162)),
+    ("rain", (60, 120, 230)),
+    ("snow", (240, 244, 255)),
+    ("thunder", (250, 220, 60)),
+    ("hail", (190, 120, 240)),
+    ("mist", (150, 200, 170)),
+    ("sandstorm", (220, 170, 90)),
+    ("blizzard", (130, 220, 240)),
+    ("whitecaps", (40, 190, 190)),
+]
+
+
+def weather_model() -> np.ndarray:
+    """Chart the weather of a whole world at six moments of two summer days.
+
+    This is not how the weather will look in the game. It is a chart, like
+    the temperature and rainfall views: it shows where the model puts the
+    clouds, the rain and the storms, in flat colours over a dimmed map.
+    """
+    world = world_in_season(generate_world(SCREEN_SEED), 0.375)
+    cells = terrain_cells(world, "biome", 0.375)
+    gap = 2
+    moments = [(day, hour) for day in (46, 47) for hour in (6, 12, 18)]
+    console = tcod.console.Console(
+        gap + len(moments) // 2 * (world.width + gap), 2 * (world.height + 4) + 2, order="F"
+    )
+    console.clear(bg=BACKGROUND)
+    colours = dict(WEATHER_CHART)
+    for index, (day, hour) in enumerate(moments):
+        x = gap + index % 3 * (world.width + gap)
+        y = 1 + index // 3 * (world.height + 4)
+        draw_world(console, world, 0, 0, x, y, world.width, world.height, cells=cells)
+        weather = weather_at(world, WEATHER_NUMBER, day * 24.0 + hour, 0.375)
+        view = console.rgb[x : x + world.width, y : y + world.height]
+        ground = view["bg"] * 0.45  # the map dimmed, so the weather stands out
+        falling = weather.rain > 0.0
+        layers = [
+            ("cloud", weather.cloud * 0.75),
+            ("rain", np.where(falling & ~weather.snowing, 0.35 + 0.65 * weather.rain, 0.0)),
+            ("snow", np.where(falling & weather.snowing, 0.35 + 0.65 * weather.rain, 0.0)),
+            ("mist", weather.mist),
+            ("whitecaps", weather.whitecaps * 0.8),
+            ("sandstorm", weather.sandstorm),
+            ("blizzard", weather.blizzard),
+            ("hail", weather.hail * 1.0),
+            ("thunder", weather.thunder * 1.0),
+        ]
+        for name, strength in layers:
+            ground += (np.array(colours[name]) - ground) * strength[..., np.newaxis]
+        view["bg"] = np.clip(ground, 0, 255).astype(np.uint8)
+        view["fg"] = (view["bg"] * 0.85).astype(np.uint8)
+        console.print(x, y + world.height + 1, f"Summer day {day - 30}, {hour:02d}:00", fg=TEXT)
+    legend_x = gap
+    for name, colour in WEATHER_CHART:
+        console.print(legend_x, console.height - 1, "  ", bg=colour)
+        console.print(legend_x + 3, console.height - 1, name, fg=DIM)
+        legend_x += len(name) + 6
+    return console_to_pixels(console)
 
 
 def relief() -> np.ndarray:
@@ -501,6 +565,7 @@ def main() -> None:
     save(seasons_whole(), "seasons-whole-world.png")
     save(seasons_in_game_screen(), "seasons-in-game-screen.png", scale=1)
     save(freezing_water(), "freezing-water.png")
+    save(weather_model(), "weather-model.png")
 
 
 if __name__ == "__main__":
