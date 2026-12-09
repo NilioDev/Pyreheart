@@ -52,8 +52,8 @@ LIGHT_GLIDE_SECONDS = 0.25
 # The light never moves faster than this many hours of the game in a second
 # of real time. A player who runs over the map lets days go by in a second;
 # without this limit day and night would flash like a stroboscope. With it,
-# a whole day takes at least three seconds to pass over the map.
-LIGHT_HOURS_PER_SECOND = 8.0
+# a whole day takes about five seconds to pass over the map.
+LIGHT_HOURS_PER_SECOND = 5.0
 
 # The "@" stands on the ground of its region. It is white, except on light
 # ground such as snow and ice, where a white "@" would be invisible.
