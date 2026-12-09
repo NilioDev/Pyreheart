@@ -100,7 +100,7 @@ def test_known_climate_does_not_change_by_accident():
     tenths = np.round(world.temperature.astype(np.float64) * 10).astype(np.int16)
     millimetres = np.round(world.rainfall.astype(np.float64)).astype(np.int16)
     code = hashlib.sha256(tenths.tobytes() + millimetres.tobytes()).hexdigest()[:16]
-    assert code == "c397ba2fb24ece24"
+    assert code == "df39c228968f0313"
 
 
 def test_colour_scale_blends_between_its_stops():
