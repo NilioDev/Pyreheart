@@ -8,6 +8,7 @@ from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.events import WEATHER_KINDS, WeatherChanged
 from pyreheart.game.weather import (
+    AURORA_FROM,
     HOURS_BETWEEN_LOWS,
     LOW_STARTS_AT,
     SNOW_BELOW,
@@ -16,6 +17,7 @@ from pyreheart.game.weather import (
     _damp_ground,
     describe_weather,
     lows_at,
+    aurora_tonight,
     new_weather_number,
     weather_at,
     weather_strengths,
@@ -197,7 +199,7 @@ def blank(world) -> dict[str, np.ndarray]:
     return dict(
         cloud=zero, rain=zero, snowing=no, thunder=no, hail=no, mist=zero, gale=zero,
         sandstorm=zero, blizzard=zero, whitecaps=zero, wind_east=no, wind_speed=zero,
-        pressure=zero, temperature=zero + 10.0,
+        pressure=zero, temperature=zero + 10.0, aurora=zero,
     )  # fmt: skip
 
 
@@ -222,6 +224,10 @@ def test_the_weather_in_words(world):
     assert words(rain=full, hail=yes) == "Hail"
     assert words(rain=full, snowing=yes, blizzard=full) == "Blizzard"
     assert words(sandstorm=full, gale=full) == "Sandstorm"
+    # The northern lights are named when nothing falls or blows.
+    assert words(aurora=full) == "Northern lights"
+    assert words(aurora=full * 0.2) == "Clear sky"
+    assert words(aurora=full, rain=full * 0.4, snowing=yes) == "Snow"
 
 
 def test_how_strong_every_kind_of_weather_is(world):
@@ -320,3 +326,45 @@ def test_the_journey_panel_tells_the_weather():
     # A new game from the screen gets weather of its own again.
     screen.new_game(5)
     assert screen.game.weather_number != NUMBER
+
+
+# ----- The northern lights -----
+
+
+def test_not_every_night_has_northern_lights():
+    nights = np.array([aurora_tonight(NUMBER, day * 24 + 22.0) for day in range(240)])
+    assert ((nights >= 0.0) & (nights <= 1.0)).all()
+    assert 0.2 < (nights == 0.0).mean() < 0.4  # about three nights in ten have none
+    assert 0.2 < (nights == 1.0).mean() < 0.4  # ... and about three in ten are full of them
+    assert ((nights > 0.0) & (nights < 1.0)).any()
+    # A night is one night: from noon to noon the strength stays what it is.
+    for day in range(10):
+        through_the_night = {aurora_tonight(NUMBER, day * 24 + hour) for hour in (12.0, 18.0, 23.9, 24.0, 30.0, 35.9)}
+        assert len(through_the_night) == 1
+    # Another game has its lights on other nights.
+    other = np.array([aurora_tonight(NUMBER + 1, day * 24 + 22.0) for day in range(240)])
+    assert (other != nights).mean() > 0.4
+
+
+def test_the_northern_lights_shine_in_the_dark_of_the_far_north(world):
+    phase = 0.875  # midwinter
+    today = world_in_season(world, phase)
+    day = next(day for day in range(90, 120) if aurora_tonight(NUMBER, day * 24 + 22.0) == 1.0)
+    night = weather_at(today, NUMBER, day * 24 + 22.0, phase)
+    latitude = 1.0 - (np.arange(world.height) + 0.5) / world.height
+    north = latitude > AURORA_FROM
+    assert night.aurora[:, north].max() > 0.8
+    assert (night.aurora[:, ~north] == 0.0).all()  # never over the forests or the desert
+    assert ((night.aurora >= 0.0) & (night.aurora <= 1.0)).all()
+    # Closer to the pole they are brighter.
+    by_row = night.aurora.max(axis=0)
+    assert by_row[2] >= by_row[14] >= by_row[22]
+    # Cloud hides them.
+    assert (night.aurora[night.cloud >= 0.9] == 0.0).all()
+    assert (night.aurora[:, :8][night.cloud[:, :8] < 0.3] > 0.5).any()
+    # By day there is nothing to see, on the very same day.
+    noon = weather_at(today, NUMBER, day * 24 + 12.0, phase)
+    assert (noon.aurora == 0.0).all()
+    # A night without lights has none anywhere.
+    quiet = next(day for day in range(90, 120) if aurora_tonight(NUMBER, day * 24 + 22.0) == 0.0)
+    assert (weather_at(today, NUMBER, quiet * 24 + 22.0, phase).aurora == 0.0).all()

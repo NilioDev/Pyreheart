@@ -1,4 +1,4 @@
-"""The weather: clouds, rain, snow, wind, mist and thunder at any moment.
+"""The weather: clouds, rain, snow, wind, mist, thunder and the northern lights at any moment.
 
 The weather is built the way real weather works, kept simple:
 
@@ -16,6 +16,9 @@ The weather is built the way real weather works, kept simple:
    the morning sun burns it off. A cold sea gives banks of fog in summer.
 6. **Strong wind** shows in what it blows over: sand in the desert, snow on
    frozen ground, white crests on the sea.
+7. **The northern lights.** In the far north the sky can light up at night.
+   Not every night: three in ten have none, most have some and the best
+   are full of it. They are only seen in the dark and under an open sky.
 
 Nothing is stored. The weather of any moment is worked out from three
 things: the world, the clock and the *weather number*. The weather number
@@ -43,7 +46,7 @@ import numpy as np
 from pyreheart.game.clock import HOURS_PER_DAY, MINUTES_PER_HOUR, Clock
 from pyreheart.game.quick_noise import quick_fractal_noise
 from pyreheart.game.seasons import SEA_SWING, sea_ice_now, season_swing
-from pyreheart.game.sun import warmth_of_year
+from pyreheart.game.sun import sunlight, warmth_of_year
 from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.climate import east_wind_share
 from pyreheart.worldgen.generator import latitude_beyond, sea_temperature_beyond
@@ -81,6 +84,13 @@ CALM_BELOW = 0.38  # mist only forms when the wind is weaker than this
 SNOW_BELOW = 0.5  # colder than this, what falls is snow
 THUNDER_ABOVE = 14.0  # showers only bring thunder when it is warmer than this
 HAIL_BETWEEN = (8.0, 19.0)  # hail falls from the cool fronts of spring and summer
+
+# ----- The northern lights -----
+AURORA_FROM = 0.72  # the latitude (0.0 warm end, 1.0 pole) from which the lights can be seen
+AURORA_FULL = 0.9  # ... and from here to the pole they are at their brightest
+NIGHTS_WITHOUT_AURORA = 0.3  # the share of the nights on which nothing happens
+NIGHTS_FULL_OF_AURORA = 0.3  # ... and of the nights on which the lights are at their strongest
+AURORA_HIDDEN_BY_CLOUD = (0.4, 0.9)  # from thin cloud that lets them through to cloud that hides them
 
 # Around the grid that is asked for, the weather is worked out a few regions
 # further. Wind and gusts look at the regions next to them; this way a region
@@ -133,6 +143,7 @@ class Weather:
     wind_speed: np.ndarray  # how hard the wind blows; GALE_FROM and up is a gale
     pressure: np.ndarray  # low where a low is, high in the belts
     temperature: np.ndarray  # degrees Celsius at this time of year
+    aurora: np.ndarray  # 0.0 none to 1.0: how bright the northern lights are in the sky
 
 
 def lows_at(weather_number: int, world_height: int, hours: float, warmth: float) -> list[Low]:
@@ -165,6 +176,18 @@ def lows_at(weather_number: int, world_height: int, hours: float, warmth: float)
         depth = (0.62 + 0.38 * deep) * grown * (1.0 - 0.15 * warmth)
         alive.append(Low(number, x, y, depth, 10.0 + 6.0 * wide, age))
     return alive
+
+
+def aurora_tonight(weather_number: int, hours: float) -> float:
+    """Return how strong the northern lights are in the night around this hour.
+
+    0.0 is a night without them, 1.0 a night full of them. A "night" runs
+    from noon to noon here, so the strength never jumps in the dark.
+    """
+    night = int((hours - HOURS_PER_DAY / 2.0) // HOURS_PER_DAY)
+    chance = float(hash01(derive_seed(weather_number, "aurora"), night, np.arange(1))[0])
+    some = 1.0 - NIGHTS_WITHOUT_AURORA - NIGHTS_FULL_OF_AURORA
+    return float(np.clip((chance - NIGHTS_WITHOUT_AURORA) / some, 0.0, 1.0))
 
 
 def weather_at(
@@ -308,10 +331,18 @@ def _weather_of(
     fog = fog * max(warmth, 0.0) * (0.5 + 0.5 * morning)
     mist = np.maximum(mist, blur(fog))
 
+    # --- 7: the northern lights: in the far north, in the dark, under an open sky ---
+    daylight, _ = sunlight(hours, latitude, (xs + 0.5) / world.width, warmth)
+    dark = np.clip(1.0 - 2.0 * daylight, 0.0, 1.0)  # they fade in once the dusk is half over
+    far_north = smoothstep(AURORA_FROM, AURORA_FULL, latitude)
+    open_sky = (1.0 - smoothstep(*AURORA_HIDDEN_BY_CLOUD, cloud)) * (1.0 - blizzard) * (1.0 - mist)
+    aurora = aurora_tonight(weather_number, hours) * dark * far_north * open_sky
+
     return dict(
         cloud=cloud, rain=rain, snowing=snowing, thunder=thunder, hail=hail, mist=mist,
         gale=gale, sandstorm=sandstorm, blizzard=blizzard, whitecaps=gale * ground.open_sea,
         wind_east=wind_x >= 0.0, wind_speed=wind_speed, pressure=pressure, temperature=temperature,
+        aurora=aurora,
     )  # fmt: skip
 
 
@@ -492,6 +523,8 @@ def describe_weather(weather: Weather, x: int = 0, y: int = 0) -> str:
         return "Mist"
     if weather.gale[x, y] > 0.8:
         return "Storm wind"
+    if weather.aurora[x, y] > 0.3:
+        return "Northern lights"
     cloud = float(weather.cloud[x, y])
     if cloud > 0.7:
         return "Overcast"

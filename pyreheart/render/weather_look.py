@@ -10,6 +10,9 @@
 - **Snow** greys the land a little, so the white flakes show, and the
   flakes come down slowly, swaying.
 - **Lightning** lights up a thunderstorm for a moment, and a bolt strikes.
+- **The northern lights** hang over the far north at night: curtains of
+  green and violet light that sway slowly, and colour the snow and the ice
+  under them.
 - **A gale** shows in what it blows over. On frozen ground and in falling
   snow it is a blizzard: dim storm light, and gusts of white that hide the
   land and let it through again, with flakes driven sideways. Over dry
@@ -25,9 +28,9 @@ stone or a flake, and mist and storms veil them only half, so they stay
 easy to follow in any weather.
 
 The weather is painted before the light of day and night (see light.py),
-so that at night the rain is as dark as the land it falls on. Lightning is
-the exception: it is a light of its own and is painted after it
-(``paint_lightning``).
+so that at night the rain is as dark as the land it falls on. Lightning and
+the northern lights are the exceptions: they are lights of their own and
+are painted after it (``paint_lightning``, ``paint_aurora``).
 """
 
 import numpy as np
@@ -76,6 +79,14 @@ BOLT = np.array((255, 255, 232))
 BOLT_LENGTH = 4  # cells from the top of a bolt to where it strikes
 BOLT_REACH = 9.0  # cells around a bolt that light up brightly
 AFTERGLOW = 0.4  # how bright the frame after a flash still is
+
+# ----- The northern lights -----
+AURORA_GREEN = np.array((70, 235, 150))
+AURORA_VIOLET = np.array((150, 100, 235))
+AURORA_DIMS_THE_NIGHT = 0.35  # the night is darker under the lights, so they stand out
+AURORA_ON_GROUND = 0.72  # how far the ground takes the colour of the light in a bright curtain
+AURORA_ON_TEXT = 0.8  # ... and the characters
+AURORA_OVER_LINES = 0.5  # rivers and passes take only this much of it
 
 # ----- Storms -----
 STORM_OVER_LINES = 0.5  # rivers and passes are hidden only this much by a blizzard or a sandstorm
@@ -400,3 +411,47 @@ def _snow(text, ground, characters, snow, no_flakes, columns, rows, frame: int):
     characters[flakes] = np.where(size < 0.12, ord("*"), np.where(size < 0.55, ord("∙"), ord("·")))
     text[flakes] = SNOWFLAKE
     return text, ground
+
+
+def paint_aurora(
+    console: tcod.console.Console,
+    world: World,
+    weather: Weather,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    frame: int = 0,
+) -> None:
+    """Let the northern lights shine over a drawn piece of map.
+
+    Call this after ``light_the_map``: the lights are brightest in the
+    darkest night. The arguments are those of ``paint_weather``.
+    """
+    aurora = weather.aurora
+    if not (aurora > 0.0).any():
+        return
+    cells = console.rgb[x : x + width, y : y + height]
+    columns = camera_x + np.arange(width)[:, np.newaxis] + np.zeros((1, height))
+    rows = camera_y + np.arange(height)[np.newaxis, :] + np.zeros((width, 1))
+    text = cells["fg"][..., :3].astype(float)
+    ground = cells["bg"][..., :3].astype(float)
+    # Curtains: narrow rays that hang down the map and sway slowly ...
+    sway = 5.0 * quick_fractal_noise(rows / 16.0, frame * 0.012 + 5.0 + 0.0 * rows, 80, 2)
+    rays = quick_fractal_noise((columns + sway) / 2.2 + frame * 0.015, 7.7 + rows / 70.0, 77, 2)
+    # ... gathered in broad folds that drift.
+    fold = quick_fractal_noise((columns + sway) / 11.0, rows / 9.0 - frame * 0.01, 79, 2)
+    curtain = (np.clip(rays * 3.0 + fold * 2.2 - 0.1, 0.0, 1.0) * aurora)[..., np.newaxis]
+    # Green below, violet where the light is thin: the colour wanders too.
+    violet = quick_fractal_noise(columns / 10.0 - frame * 0.01, rows / 5.0, 78, 2) * 2.4 + 0.2
+    colour = AURORA_GREEN + (AURORA_VIOLET - AURORA_GREEN) * np.clip(violet, 0.0, 1.0)[..., np.newaxis]
+
+    dim = (aurora * AURORA_DIMS_THE_NIGHT)[..., np.newaxis]
+    lines = _lines_to_keep(world, columns.astype(int), rows.astype(int))
+    over_text = np.where(lines, AURORA_OVER_LINES, 1.0)[..., np.newaxis]
+    ground = _fade(ground * (1.0 - dim), colour * 0.7, curtain * AURORA_ON_GROUND)
+    text = _fade(text * (1.0 - dim * 0.6 * over_text), colour * 1.05, curtain * AURORA_ON_TEXT * over_text)
+    cells["fg"][..., :3] = np.clip(text, 0, 255).astype(np.uint8)
+    cells["bg"][..., :3] = np.clip(ground, 0, 255).astype(np.uint8)
