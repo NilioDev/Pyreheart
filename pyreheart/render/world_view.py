@@ -14,7 +14,9 @@ Slopes are shaded: land that faces the light is a little lighter and land
 that faces away from it a little darker, which gives mountains and valleys
 their relief.
 
-The characters and colours are a first version and are still to be chosen.
+A last step keeps the map calm: the colours are softened a little and the
+characters fade partly into their ground, so that forests, plains and the sea
+read as quiet areas. Rivers and mountains stay crisp.
 """
 
 import numpy as np
@@ -111,6 +113,11 @@ BIOME_LOOK = {
 OWN_RELIEF = (Biome.GLACIER, Biome.ALPINE_MEADOW, Biome.MOUNTAINS, Biome.SNOW_PEAKS)
 COLOUR_VARIATION = 0.07  # how much lighter or darker one region can be than the next
 
+# Keeping the map calm (see ``calm_colours``).
+COLOUR_STRENGTH = 0.82  # 1.0 leaves the colours as they are, 0.0 makes them grey
+CHARACTER_FADE = 0.45  # how far a character fades into its ground: 0.0 not, 1.0 gone
+GREY_WEIGHTS = (0.30, 0.59, 0.11)  # how much red, green and blue add to brightness
+
 # Slope shading. The light comes from the north-west, the usual choice on maps.
 SHADE_PER_RISE = 1.6  # how much lighter a region gets for each step the land rises
 STRONGEST_SHADE = 0.26  # a slope is never lightened or darkened by more than this share
@@ -126,6 +133,35 @@ def colour_scale(stops: list[tuple[float, tuple[int, int, int]]], values: np.nda
         blend = np.asarray(low_colour) + (np.asarray(high_colour) - np.asarray(low_colour)) * share
         colours = np.where((values >= low)[..., np.newaxis], blend, colours)
     return np.round(colours).astype(np.uint8)
+
+
+def calm_colours(
+    foreground: np.ndarray, background: np.ndarray, crisp: np.ndarray | None = None
+) -> tuple[np.ndarray, np.ndarray]:
+    """Return the text and background colours in their calm, final form.
+
+    Two things happen. The colours lose a little of their strength, by moving
+    each one a step towards the grey of the same brightness. And the
+    characters fade partly into their ground, so thousands of small
+    characters do not all shout at once. Where ``crisp`` is True (rivers and
+    mountains) the characters keep their full contrast.
+
+    This is the last step for everything on the map, also for the sea beyond
+    its edge, so that the two always match.
+    """
+    text = np.asarray(foreground, dtype=np.float64)
+    ground = np.asarray(background, dtype=np.float64)
+    faded = text * (1.0 - CHARACTER_FADE) + ground * CHARACTER_FADE
+    if crisp is not None:
+        faded = np.where(crisp[..., np.newaxis], text, faded)
+    return _softened(faded), _softened(ground)
+
+
+def _softened(colours: np.ndarray) -> np.ndarray:
+    """Move colours towards grey of the same brightness, by COLOUR_STRENGTH."""
+    grey = (colours @ np.array(GREY_WEIGHTS))[..., np.newaxis]
+    softened = grey + (colours - grey) * COLOUR_STRENGTH
+    return np.clip(np.round(softened), 0, 255).astype(np.uint8)
 
 
 def slope_shade(elevation: np.ndarray) -> np.ndarray:
@@ -201,6 +237,10 @@ def terrain_cells(world: World, view: str = "biome") -> tuple[np.ndarray, np.nda
         characters[x, y] = ord(RIVER_CHARACTERS[int(sides[x, y])])
         great = world.flow[x, y] >= GREAT_RIVER_FLOW
         foreground[x, y] = GREAT_RIVER_COLOUR if great else RIVER_COLOUR
+
+    # Rivers and mountains keep their full contrast; everything else is calmed.
+    crisp = world.river | (height >= MOUNTAIN_LEVEL)
+    foreground, background = calm_colours(foreground, background, crisp)
     return characters, foreground, background
 
 
@@ -277,7 +317,10 @@ def draw_world(
     the look of the world is worked out once and not again for every frame.
     """
     character, text_colour, back_colour = OUTSIDE_WORLD
-    console.draw_rect(x, y, width, height, ord(character), fg=text_colour, bg=back_colour)
+    text_colour, back_colour = calm_colours(text_colour, back_colour)
+    console.draw_rect(
+        x, y, width, height, ord(character), fg=tuple(text_colour), bg=tuple(back_colour)
+    )
 
     if view == "biome":
         _draw_ice_beyond(console, world, camera_x, camera_y, x, y, width, height)
@@ -328,10 +371,14 @@ def _draw_ice_beyond(
     codes = np.array([ord(choice) for choice in choices])
     pick = np.broadcast_to(hash01(101, xs, ys), ice.shape)[ice]
     shade = 1.0 + COLOUR_VARIATION * (2.0 * np.broadcast_to(hash01(202, xs, ys), ice.shape)[ice] - 1.0)
+    # Shaded exactly as on the map: first as whole numbers, then calmed.
+    text = np.clip(np.array(text_colour) * shade[:, np.newaxis], 0, 255).astype(np.uint8)
+    ground = np.clip(np.array(back_colour) * shade[:, np.newaxis], 0, 255).astype(np.uint8)
+    text, ground = calm_colours(text, ground)
     on_screen = console.rgb[x : x + width, y : y + height]
     on_screen["ch"][ice] = codes[(pick * len(codes)).astype(int)]
-    on_screen["fg"][ice] = np.clip(np.array(text_colour) * shade[:, np.newaxis], 0, 255)
-    on_screen["bg"][ice] = np.clip(np.array(back_colour) * shade[:, np.newaxis], 0, 255)
+    on_screen["fg"][ice] = text
+    on_screen["bg"][ice] = ground
 
 
 def camera_for(world_size: int, view_size: int, focus: int) -> int:
