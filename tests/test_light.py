@@ -109,3 +109,37 @@ def test_the_chart_views_keep_their_colours_at_night(screen):
     for view in ("height", "temperature", "rainfall"):
         screen.view = view
         assert brightness(drawn(screen, 0.0), MAP_AREA) == brightness(drawn(screen, 12.0), MAP_AREA)
+
+
+def test_in_the_window_the_light_glides_to_the_new_hour():
+    seconds = [0.0]
+    screen = MapScreen(seed=1, animate=True, real_time=lambda: seconds[0])
+    game = screen.game
+    game.clock.minutes = 12 * 60
+    console = new_console()
+    screen.draw(console)  # the light has arrived at noon
+    noon = brightness(console, MAP_AREA)
+    for _ in range(10):
+        screen.wait()  # ten hours later it is night
+    screen.draw(console)
+    assert brightness(console, MAP_AREA) == noon  # no time to glide yet: still the light of noon
+    seen = []
+    for _ in range(40):
+        seconds[0] += 1 / 30  # the window draws thirty times a second
+        screen.draw(console)
+        seen.append(brightness(console, MAP_AREA))
+    # After a tenth of a second the light is on its way: no longer noon, not yet night.
+    assert seen[3] != noon and seen[3] > seen[-1]
+    assert seen[-1] < 0.7 * noon
+    # After a good second the light is that of the game clock: the same as without gliding.
+    still = MapScreen(seed=1)
+    still.game.clock.minutes = game.clock.minutes
+    still.draw(arrived := new_console())
+    assert seen[-1] == brightness(arrived, MAP_AREA)
+
+
+def test_a_screenshot_shows_the_light_of_the_moment_at_once(screen):
+    night = drawn(screen, 0.0)
+    screen.game.clock.minutes = 12 * 60
+    screen.draw(day := new_console())
+    assert brightness(day, MAP_AREA) > 1.5 * brightness(night, MAP_AREA)
