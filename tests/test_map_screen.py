@@ -23,7 +23,7 @@ from pyreheart.worldgen.biomes import Biome
 @pytest.fixture
 def screen():
     """A map screen with a new game in world 1."""
-    return MapScreen(seed=1)
+    return MapScreen(seed=1, weather_number=1)
 
 
 def key(sym, repeat=False):
@@ -166,10 +166,14 @@ def test_player_stands_on_the_ground_of_the_region(screen):
     without_player = new_console()
     screen.draw(without_player)
     cell = player_cell(screen)
-    # The ground under the "@" is the ground of the map, not a black box.
-    cells = terrain_cells(world, "biome")
-    ground = tuple(cells[2][game.player_x, game.player_y])
+    # The ground under the "@" is the ground of the map, not a black box:
+    # the same as when the map is drawn without the player on it.
+    draw_player, screen._draw_player = screen._draw_player, lambda console: None
+    screen.draw(bare_map := new_console())
+    screen._draw_player = draw_player
+    ground = tuple(bare_map.rgb["bg"][cell])
     assert tuple(without_player.rgb["bg"][cell]) == ground
+    assert sum(int(value) for value in ground[:3]) > 60  # the green of the jungle, not black
     # On the ice sheet a white "@" would vanish, so it turns dark there.
     ice_x, ice_y = (int(v[0]) for v in np.nonzero(world.biome == int(Biome.ICE_SHEET)))
     game.player_x, game.player_y = ice_x, ice_y

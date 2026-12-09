@@ -68,7 +68,7 @@ def test_the_polar_summer_evening_is_light_and_the_polar_winter_afternoon_dark()
 
 
 def test_light_reaches_beyond_the_edge_of_the_world():
-    screen = MapScreen(seed=1)
+    screen = MapScreen(seed=1, weather_number=1)
     world = screen.world
     # A view that starts west of the world and ends east of it.
     daylight, _ = light_of_cells(world, -8, 0, world.width + 16, 10, clock_at(6.0))
@@ -78,7 +78,7 @@ def test_light_reaches_beyond_the_edge_of_the_world():
 
 @pytest.fixture
 def screen():
-    return MapScreen(seed=1)
+    return MapScreen(seed=1, weather_number=1)
 
 
 def drawn(screen, hour: float, year_phase: float = 0.125):
@@ -113,7 +113,7 @@ def test_the_chart_views_keep_their_colours_at_night(screen):
 
 def test_in_the_window_the_light_glides_to_the_new_hour():
     seconds = [0.0]
-    screen = MapScreen(seed=1, animate=True, real_time=lambda: seconds[0])
+    screen = MapScreen(seed=1, weather_number=1, animate=True, real_time=lambda: seconds[0])
     game = screen.game
     game.clock.minutes = 12 * 60
     console = new_console()
@@ -132,7 +132,7 @@ def test_in_the_window_the_light_glides_to_the_new_hour():
     assert seen[3] != noon and seen[3] > seen[-1]
     assert seen[-1] < 0.7 * noon
     # After four seconds the light is that of the game clock: the same as without gliding.
-    still = MapScreen(seed=1)
+    still = MapScreen(seed=1, weather_number=1)
     still.game.clock.minutes = game.clock.minutes
     still.draw(arrived := new_console())
     assert seen[-1] == brightness(arrived, MAP_AREA)
@@ -140,7 +140,7 @@ def test_in_the_window_the_light_glides_to_the_new_hour():
 
 def test_running_over_the_map_does_not_make_the_light_flash():
     seconds = [0.0]
-    screen = MapScreen(seed=1, animate=True, real_time=lambda: seconds[0])
+    screen = MapScreen(seed=1, weather_number=1, animate=True, real_time=lambda: seconds[0])
     screen.game.clock.minutes = 12 * 60
     console = new_console()
     screen.draw(console)

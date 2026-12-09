@@ -142,7 +142,7 @@ def test_on_land_the_season_changes_nothing_but_colours(world):
 
 
 def test_the_map_screen_follows_the_season_and_tells_the_temperature_of_the_moment():
-    screen = MapScreen(seed=4)
+    screen = MapScreen(seed=4, weather_number=1)
     game, world = screen.game, screen.world
     console = new_console()
     screen.draw(console)
