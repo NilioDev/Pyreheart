@@ -78,6 +78,10 @@ class Game:
         self._pass_turn(MINUTES_PER_HOUR)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=None)
 
+    def tell(self, message: str) -> None:
+        """Show the player a message that does not come from the rules of the game."""
+        self._tell(message)
+
     def _pass_turn(self, minutes: int) -> None:
         self.clock.advance(minutes)
         self.turn += 1

@@ -6,7 +6,9 @@ import wave
 
 import numpy as np
 import pytest
+import tcod.console
 
+from pyreheart.config import GRID_HEIGHT, GRID_WIDTH
 from pyreheart.game import Game
 from pyreheart.game.events import (
     BossPhaseChanged,
@@ -21,7 +23,13 @@ from pyreheart.game.events import (
 from pyreheart.game.travel import HOURS_TO_CROSS
 from pyreheart.sound import SilentSoundscape, SoundDirector, open_soundscape
 from pyreheart.sound.director import MOOD_OF_BIOME, PASS_MOOD, mood_of
-from pyreheart.sound.klankwerk import KlankwerkSoundscape, find_host
+from pyreheart.sound.klankwerk import (
+    KlankwerkSoundscape,
+    find_host,
+    host_surroundings,
+    look_for_host,
+    sound_check,
+)
 from pyreheart.ui.map_screen import MapScreen
 from pyreheart.worldgen.biomes import Biome
 
@@ -135,6 +143,39 @@ def test_the_map_screen_works_without_any_sound_engine():
 
 def test_find_host_says_none_when_the_engine_is_missing(tmp_path):
     assert find_host(tmp_path) is None
+    files, parts = look_for_host(tmp_path)
+    assert files is None
+    assert any("Klankwerk: MISSING" in part for part in parts)
+
+
+def test_a_silence_that_is_on_purpose_is_no_problem():
+    assert SilentSoundscape().problem is None
+    assert open_soundscape(enabled=False).problem is None
+
+
+def test_the_map_screen_tells_once_why_there_is_no_sound():
+    screen = MapScreen(seed=1, soundscape=SilentSoundscape(because="engine not found"))
+    console = tcod.console.Console(GRID_WIDTH, GRID_HEIGHT, order="F")
+    screen.draw(console)
+    screen.draw(console)
+    told = [message for message in screen.game.messages if message.startswith("No sound")]
+    assert told == ["No sound: engine not found."]
+
+
+def test_the_host_uses_the_libraries_of_this_computer_not_of_the_package():
+    # A packaged game points every program it starts at its own libraries.
+    # The host needs the sound libraries of the computer it runs on.
+    packaged = {"LD_LIBRARY_PATH": "/game/_internal", "HOME": "/home/player"}
+    assert host_surroundings(packaged, packaged=True) == {"HOME": "/home/player"}
+
+    had_its_own = dict(packaged, LD_LIBRARY_PATH_ORIG="/opt/lib")
+    assert host_surroundings(had_its_own, packaged=True) == {
+        "LD_LIBRARY_PATH": "/opt/lib",
+        "HOME": "/home/player",
+    }
+
+    # Started from the source code nothing is changed.
+    assert host_surroundings(packaged, packaged=False) == packaged
 
 
 # ----- The real engine (skipped where Klankwerk or Node is missing) -----
@@ -169,6 +210,24 @@ def test_the_host_plays_what_the_game_asks():
     finally:
         soundscape.close()
     assert not soundscape.alive
+
+
+@needs_klankwerk
+def test_a_host_without_a_sound_device_says_so():
+    soundscape = KlankwerkSoundscape(HOST, silent=True)
+    try:
+        assert soundscape.wait_until_ready() is not None
+        assert soundscape.problem == "no sound device found"
+    finally:
+        soundscape.close()
+    assert soundscape.problem == "no sound device found"  # closing is not "stopped"
+
+
+@needs_klankwerk
+def test_the_sound_check_reports_every_part_and_a_result():
+    report = list(sound_check(listen_seconds=0.5))
+    assert any(line.startswith("Node: found") for line in report)
+    assert any(line.startswith("Result:") for line in report)
 
 
 @needs_klankwerk

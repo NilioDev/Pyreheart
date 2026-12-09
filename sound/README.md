@@ -34,7 +34,8 @@ soundscape  ------------------------------>  your speakers
   This folder is not in the repository; see below.
 
 The game never depends on sound. If Node, the host's packages or Klankwerk
-are missing, or the host stops, the game goes on in silence.
+are missing, or the host stops, the game goes on in silence. It does say so
+once, in the messages: `No sound: <why>.`
 
 ## Setting it up
 
@@ -59,6 +60,20 @@ are missing, or the host stops, the game goes on in silence.
 
 Now `python -m pyreheart` plays sound. `python -m pyreheart --no-sound` runs
 in silence.
+
+## When there is no sound
+
+`python -m pyreheart --sound-check` (or `./Pyreheart --sound-check` in a
+packaged game) tries the sound from start to finish without opening the
+window. It tells which parts it found, whether the host found a sound
+device, plays a mood for a few seconds and passes on what the sound system
+said.
+
+One trap is already taken care of. A packaged game tells every program it
+starts to look for libraries in the game's own folder first. The host must
+use the sound libraries of the computer it runs on, so the game starts it
+with the library search path that was there before the game began
+(`host_surroundings` in `pyreheart/sound/klankwerk.py`).
 
 ## Talking to the host
 

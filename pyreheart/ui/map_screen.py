@@ -64,6 +64,7 @@ class MapScreen:
         """``soundscape`` is what makes the sound; left out, the screen is silent."""
         self.view = view
         self.sound = SoundDirector(soundscape or SilentSoundscape())
+        self._sound_problem_told: str | None = None
         self.new_game(seed)
 
     def new_game(self, seed: int) -> None:
@@ -154,6 +155,7 @@ class MapScreen:
     def draw(self, console: tcod.console.Console) -> None:
         """Fill the console with the map and the bar below it."""
         console.clear(bg=BACKGROUND)
+        self._tell_sound_problem()
         area = MAP_AREA
         draw_world(
             console, self.world, self.camera_x, self.camera_y,
@@ -166,6 +168,13 @@ class MapScreen:
         title = "LOOKING AT" if looking else "LOCATION"
         self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
         self._draw_messages(console)
+
+    def _tell_sound_problem(self) -> None:
+        """Say once, in the messages, why there is no sound (if there should be)."""
+        problem = self.sound.soundscape.problem
+        if problem and problem != self._sound_problem_told:
+            self._sound_problem_told = problem
+            self.game.tell(f"No sound: {problem}.")
 
     def _cells(self) -> tuple:
         """Return the look of the whole world in the current view.

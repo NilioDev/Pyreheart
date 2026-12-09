@@ -16,6 +16,11 @@ TENSION_LEVELS = ("calm", "uneasy", "danger")
 class Soundscape:
     """The wishes the game can have. Subclasses decide where commands go."""
 
+    @property
+    def problem(self) -> str | None:
+        """Why nothing can be heard, in a few words, or None when all is well."""
+        return None
+
     def send(self, command: dict) -> None:
         """Carry out one command. Each kind of soundscape does this its own way."""
         raise NotImplementedError
@@ -70,8 +75,14 @@ class SilentSoundscape(Soundscape):
     what the game asked for.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, because: str | None = None) -> None:
+        """``because`` says why the game is silent, when that is not on purpose."""
         self.sent: list[dict] = []
+        self._because = because
+
+    @property
+    def problem(self) -> str | None:
+        return self._because
 
     def send(self, command: dict) -> None:
         self.sent.append(command)

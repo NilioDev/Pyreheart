@@ -5,6 +5,7 @@ Start with another world:     python -m pyreheart --seed 7
 Save a screenshot, no window: python -m pyreheart --screenshot shot.png
 Show the font test screen:    python -m pyreheart --test-screen
 Run without sound:            python -m pyreheart --no-sound
+Find out why there is none:   python -m pyreheart --sound-check
 """
 
 import argparse
@@ -47,7 +48,19 @@ def main() -> None:
         action="store_true",
         help="run in silence, even when the sound engine is there",
     )
+    parser.add_argument(
+        "--sound-check",
+        action="store_true",
+        help="try the sound, report what works and what does not, and exit",
+    )
     args = parser.parse_args()
+
+    if args.sound_check:
+        from pyreheart.sound.klankwerk import sound_check
+
+        for line in sound_check():
+            print(line, flush=True)
+        return
 
     from pyreheart.sound import SilentSoundscape, open_soundscape
 
