@@ -1,4 +1,4 @@
-"""Tests for the look of the weather on the map: cloud shadows, rain and snow."""
+"""Tests for the look of the weather on the map: clouds, rain, snow, mist, hail, lightning and storms."""
 
 import numpy as np
 import pytest
@@ -8,10 +8,15 @@ from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.weather import Weather
 from pyreheart.render.weather_look import (
     AFTERGLOW,
+    BLIZZARD_FROM,
     BOLT,
     FRAMES_PER_SECOND,
     MIST,
     RAIN_STROKES_FROM,
+    SAND,
+    SAND_STREAMS_FROM,
+    SNOW_VEIL,
+    WAVES_BREAK_FROM,
     flash_of,
     paint_lightning,
     paint_weather,
@@ -341,3 +346,150 @@ def test_in_the_window_the_storm_flashes_by_day_and_by_night():
     # A screenshot is one moment: the storm is there, without a flash.
     still = stormy_screen(THUNDERY)
     assert bolts(map_cells(still)) == 0
+
+
+# ----- Storms: blizzard, sandstorm and a rough sea -----
+
+FULL = np.ones((WIDTH, HEIGHT))
+EVERYWHERE = np.ones((WIDTH, HEIGHT), dtype=bool)
+
+
+def away_from(cells: np.ndarray, colour: np.ndarray, layer: str = "bg") -> np.ndarray:
+    return np.abs(cells[layer][..., :3].astype(float) - colour).sum(axis=-1)
+
+
+def new_characters(cells: np.ndarray, clear: np.ndarray, characters: str) -> np.ndarray:
+    """Return where one of ``characters`` stands that the clear map does not have there."""
+    return np.isin(cells["ch"], [ord(one) for one in characters]) & (cells["ch"] != clear["ch"])
+
+
+def moved_along(now: np.ndarray, later: np.ndarray, columns: int, rows: int) -> float:
+    """Return the share of the cells of ``now`` that are found in ``later``, this far on."""
+    moved = np.roll(now, (columns, rows), axis=(0, 1))
+    inner = np.zeros(now.shape, dtype=bool)
+    inner[4:-4, 4:-4] = True  # the roll wraps around the edges: leave them out
+    return float((moved & later & inner).sum() / max((moved & inner).sum(), 1))
+
+
+def test_a_blizzard_hides_the_land_in_gusts_of_white(world):
+    clear = painted(world, weather_with())
+    blizzard = weather_with(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=FULL)
+    storm = painted(world, blizzard, frame=20)
+    # The land goes towards the white of driven snow, but not evenly: in a
+    # gust it is hidden, between two gusts it shows through the dim light.
+    land = brightness(clear) > 0  # all of it; the sea under a blizzard is ice in the game
+    assert away_from(storm, SNOW_VEIL).mean() < 0.6 * away_from(clear, SNOW_VEIL).mean()
+    hidden = away_from(storm, SNOW_VEIL)[land]
+    assert np.quantile(hidden, 0.9) > 2.0 * np.quantile(hidden, 0.1) + 20
+    # Flakes in three sizes, and every one of them is whiter than what lies under it.
+    flakes = new_characters(storm, clear, "*∙·")
+    assert 0.08 < flakes.mean() < 0.5
+    assert (brightness(storm, "fg")[flakes] > brightness(storm, "bg")[flakes] + 8).all()
+    assert {chr(character) for character in storm["ch"][flakes]} == {"*", "∙", "·"}
+    # The gusts roll on while the game waits.
+    assert (painted(world, blizzard, frame=50)["bg"] != storm["bg"]).any()
+
+
+def test_a_blizzard_drives_its_snow_with_the_wind(world):
+    clear = painted(world, weather_with())
+    for wind_east, sideways in ((False, -2), (True, 2)):
+        blizzard = weather_with(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=FULL, wind_east=EVERYWHERE & wind_east)
+        now = new_characters(painted(world, blizzard, frame=20), clear, "∙")
+        later = new_characters(painted(world, blizzard, frame=21), clear, "∙")
+        # The fastest flakes fly two columns with the wind and one row down in a frame.
+        assert moved_along(now, later, sideways, 1) > 0.5
+        assert moved_along(now, later, -sideways, 1) < 0.3
+
+
+def test_snow_only_falls_quietly_outside_the_blizzard(world):
+    west = np.zeros((WIDTH, HEIGHT))
+    west[:40] = 1.0  # a blizzard over the west half of the view, quiet snowfall over the east
+    weather = weather_with(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=west)
+    clear = painted(world, weather_with())
+    now = new_characters(painted(world, weather, frame=20), clear, "*∙·")
+    a_frame_later = new_characters(painted(world, weather, frame=21), clear, "*∙·")
+    in_the_storm = west > BLIZZARD_FROM
+    # Quiet flakes take four frames for a row: a frame later they hang where they were.
+    assert now[~in_the_storm].sum() > 50
+    assert (now[~in_the_storm] == a_frame_later[~in_the_storm]).all()
+    # In the blizzard nothing hangs still.
+    assert (now[in_the_storm] != a_frame_later[in_the_storm]).mean() > 0.1
+
+
+def test_a_sandstorm_is_an_ochre_wall_with_sand_streaming_through(world):
+    clear = painted(world, weather_with())
+    lines = line_cells(world)
+    for wind_east, step in ((False, -1), (True, 1)):
+        sandstorm = weather_with(sandstorm=FULL, gale=FULL, wind_east=EVERYWHERE & wind_east)
+        storm = painted(world, sandstorm, frame=20)
+        # The land is swallowed by the colour of dust.
+        assert away_from(storm, SAND * 0.9).mean() < 0.35 * away_from(clear, SAND * 0.9).mean()
+        # Grains and dust stream through it, lighter than the wall.
+        grains = new_characters(storm, clear, "~")
+        dust = new_characters(storm, clear, "-")
+        assert 0.15 < grains.mean() < 0.35 and 0.15 < dust.mean() < 0.35
+        assert (brightness(storm, "fg")[grains] > brightness(storm, "bg")[grains] + 40).all()
+        assert (brightness(storm, "fg")[dust] > brightness(storm, "bg")[dust]).all()
+        # A frame later every grain is one column further with the wind.
+        later = new_characters(painted(world, sandstorm, frame=21), clear, "~")
+        sand_already = clear["ch"] == ord("~")  # the ripples of a desert look like grains
+        free = ~(lines | sand_already) & ~np.roll(lines | sand_already, step, axis=0)
+        free[:1] = free[-1:] = False  # the roll wraps around the edge of the view
+        assert (np.roll(grains, step, axis=0)[free] == later[free]).all()
+    # A light sandstorm is a haze only: nothing streams yet.
+    haze = painted(world, weather_with(sandstorm=FULL * (SAND_STREAMS_FROM - 0.1)), frame=20)
+    assert (haze["ch"] == clear["ch"]).all()
+    assert away_from(haze, SAND * 0.9).mean() < away_from(clear, SAND * 0.9).mean()
+
+
+def test_the_sea_breaks_white_in_a_gale(world):
+    clear = painted(world, weather_with())
+    rough = np.zeros((WIDTH, HEIGHT))
+    rough[:8] = 1.0  # the sea west of the map
+    rough[8:16] = WAVES_BREAK_FROM - 0.1  # ... and a stretch where the wind is not hard enough
+    gale = weather_with(whitecaps=rough, gale=FULL)
+
+    def foam(cells: np.ndarray) -> np.ndarray:
+        return (cells["ch"] == ord("≈")) & (brightness(cells, "fg") > brightness(clear, "fg") + 20)
+
+    now = foam(painted(world, gale, frame=30))
+    assert 0.04 < now[:8].mean() < 0.16  # a few crests, not a white sea
+    assert not now[8:].any()
+    assert (painted(world, gale, frame=30)["bg"] == clear["bg"]).all()  # only the crests change
+    # The crests travel slowly: they stay a moment, and a second later they are elsewhere.
+    assert (foam(painted(world, gale, frame=31)) == now).all()
+    assert (foam(painted(world, gale, frame=45)) != now).any()
+
+
+def test_rivers_and_passes_stay_in_sight_in_a_storm(world):
+    lines = line_cells(world)
+    clear = painted(world, weather_with())
+    for storm in (weather_with(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=FULL),
+                  weather_with(sandstorm=FULL, gale=FULL)):  # fmt: skip
+        for frame in range(12):
+            cells = painted(world, storm, frame)
+            assert (cells["ch"][lines] == clear["ch"][lines]).all()
+        # The storm takes away less of a line than of the land around it.
+        change_on_lines = np.abs(cells["fg"][..., :3].astype(float) - clear["fg"][..., :3])[lines].mean()
+        change_elsewhere = np.abs(cells["fg"][..., :3].astype(float) - clear["fg"][..., :3])[~lines].mean()
+        assert change_on_lines < 0.75 * change_elsewhere
+
+
+WINTER_STORM = 98 * MINUTES_PER_DAY + 12 * 60  # with weather number 1 a blizzard blows over the north of seed 4
+
+
+def test_in_the_window_a_blizzard_blows_while_the_game_waits():
+    seconds = [0.0]
+    screen = MapScreen(seed=4, weather_number=1, animate=True, real_time=lambda: seconds[0])
+    screen.game.player_x, screen.game.player_y = 26, 14
+    screen.walk(0, 0)  # no step; only lets the view follow the player
+    screen.game.clock.minutes = WINTER_STORM
+    screen._lit_minutes = float(WINTER_STORM)
+    blizzard = screen._weather(screen.game.clock).blizzard > BLIZZARD_FROM
+    assert blizzard.mean() > 0.2
+    assert screen.game.weather_in_words == "Blizzard"
+    first = map_cells(screen)
+    seconds[0] += 1.0 / FRAMES_PER_SECOND
+    second = map_cells(screen)
+    assert (first["ch"] != second["ch"])[blizzard].mean() > 0.1
+    assert (first["ch"] == second["ch"])[~blizzard].mean() > 0.9
