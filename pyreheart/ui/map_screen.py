@@ -16,6 +16,7 @@ from pyreheart.game import Game
 from pyreheart.game.clock import describe_duration, describe_hour
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
+from pyreheart.render.light import light_the_map
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
@@ -31,6 +32,9 @@ LOCATION_PANEL = Rect(58, 35, 22, 10)
 SCROLL_MARGIN = 6
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
+# Day and night show on the normal map. The other views are charts of the
+# world (height, temperature, rainfall) and keep their colours at any hour.
+LIT_VIEW = "biome"
 
 # The "@" stands on the ground of its region. It is white, except on light
 # ground such as snow and ice, where a white "@" would be invisible.
@@ -162,6 +166,11 @@ class MapScreen:
             console, self.world, self.camera_x, self.camera_y,
             area.x, area.y, area.width, area.height, self.view, cells=self._cells(),
         )  # fmt: skip
+        if self.view == LIT_VIEW:
+            light_the_map(
+                console, self.world, self.camera_x, self.camera_y,
+                area.x, area.y, area.width, area.height, self.game.clock,
+            )  # fmt: skip
         self._draw_look(console)
         self._draw_player(console)
         self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())

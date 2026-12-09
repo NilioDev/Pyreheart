@@ -1,0 +1,111 @@
+"""Tests for day and night on the map: how light it is, and what it does to colours."""
+
+import numpy as np
+import pytest
+
+from pyreheart.game.clock import MINUTES_PER_DAY, MINUTES_PER_HOUR, MINUTES_PER_YEAR, Clock
+from pyreheart.game.sun import sunlight
+from pyreheart.render.light import light_of_cells, lit
+from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, PLAYER_TEXT, MapScreen
+from pyreheart.ui.panels import new_console
+
+MIDSUMMER, MIDWINTER = 0.375, 0.875
+
+
+def clock_at(hour: float, year_phase: float = 0.125) -> Clock:
+    """A clock at an hour of the day, in the day that starts at this phase of the year."""
+    day = round(year_phase * MINUTES_PER_YEAR / MINUTES_PER_DAY)
+    return Clock(day * MINUTES_PER_DAY + round(hour * MINUTES_PER_HOUR))
+
+
+def one(value: float) -> np.ndarray:
+    return np.array([value])
+
+
+GREEN = np.array([[60, 140, 50]], dtype=np.uint8)
+
+
+def test_full_daylight_leaves_colours_alone():
+    assert (lit(GREEN, daylight=one(1.0), glow=one(0.0)) == GREEN).all()
+
+
+def test_night_is_darker_bluer_and_greyer():
+    red, green, blue = (int(value) for value in lit(GREEN, daylight=one(0.0), glow=one(0.0))[0])
+    assert red < 60 and green < 140  # darker
+    assert blue / green > 50 / 140  # the blue share went up
+    assert green - red < 140 - 60  # less colour: red and green moved towards each other
+    assert green > 55  # ... but not black: the night stays readable
+
+
+def test_low_sun_makes_colours_warmer():
+    red, green, blue = (int(value) for value in lit(GREEN, daylight=one(1.0), glow=one(1.0))[0])
+    assert red > 60 and blue < 50
+
+
+def test_noon_is_day_and_midnight_is_night_everywhere():
+    latitude, eastness = np.meshgrid(np.linspace(0, 1, 9), np.linspace(0, 1, 9))
+    for warmth in (-1.0, 0.0, 1.0):
+        daylight, _ = sunlight(12.0, latitude, eastness, warmth)
+        assert (daylight > 0.95).all()
+        daylight, glow = sunlight(0.0, latitude, eastness, warmth)
+        assert (daylight < 0.05).all() and (glow == 0.0).all()
+
+
+def test_morning_comes_from_the_east():
+    eastness = np.linspace(0.0, 1.0, 9)
+    daylight, glow = sunlight(6.0, np.full(9, 0.3), eastness, warmth=0.0)
+    assert (np.diff(daylight) > 0).all()  # every step east is lighter
+    assert glow.max() > 0.5  # and the low sun glows
+
+
+def test_the_polar_summer_evening_is_light_and_the_polar_winter_afternoon_dark():
+    latitude = np.array([0.0, 1.0])  # the warm south and the pole
+    middle = np.full(2, 0.5)
+    summer, _ = sunlight(21.0, latitude, middle, warmth=1.0)
+    assert summer[0] < 0.05 and summer[1] > 0.6
+    winter, _ = sunlight(16.0, latitude, middle, warmth=-1.0)
+    assert winter[0] > 0.9 and winter[1] < 0.1
+
+
+def test_light_reaches_beyond_the_edge_of_the_world():
+    screen = MapScreen(seed=1)
+    world = screen.world
+    # A view that starts west of the world and ends east of it.
+    daylight, _ = light_of_cells(world, -8, 0, world.width + 16, 10, clock_at(6.0))
+    assert daylight.shape == (world.width + 16, 10)
+    assert (np.diff(daylight[:, 5]) >= 0).all() and daylight[0, 5] < daylight[-1, 5]
+
+
+@pytest.fixture
+def screen():
+    return MapScreen(seed=1)
+
+
+def drawn(screen, hour: float, year_phase: float = 0.125):
+    screen.game.clock = clock_at(hour, year_phase)
+    console = new_console()
+    screen.draw(console)
+    return console
+
+
+def brightness(console, rect) -> float:
+    cells = console.rgb[rect.x : rect.x + rect.width, rect.y : rect.y + rect.height]
+    return float(cells["bg"].astype(float).mean())
+
+
+def test_the_map_is_dark_at_night_and_the_bar_is_not(screen):
+    day, night = drawn(screen, 12.0), drawn(screen, 0.0)
+    assert brightness(night, MAP_AREA) < 0.6 * brightness(day, MAP_AREA)
+    assert brightness(night, JOURNEY_PANEL) == brightness(day, JOURNEY_PANEL)
+    # The player stays as bright as by day.
+    cell = (
+        MAP_AREA.x + screen.game.player_x - screen.camera_x,
+        MAP_AREA.y + screen.game.player_y - screen.camera_y,
+    )
+    assert tuple(night.rgb["fg"][cell]) == PLAYER_TEXT
+
+
+def test_the_chart_views_keep_their_colours_at_night(screen):
+    for view in ("height", "temperature", "rainfall"):
+        screen.view = view
+        assert brightness(drawn(screen, 0.0), MAP_AREA) == brightness(drawn(screen, 12.0), MAP_AREA)

@@ -161,6 +161,8 @@ def test_slopes_facing_the_light_are_lighter():
 
 def test_player_stands_on_the_ground_of_the_region(screen):
     game, world = screen.game, screen.world
+    noon = 12 * 60  # in full daylight the map shows its own colours
+    game.clock.minutes = noon
     without_player = new_console()
     screen.draw(without_player)
     cell = player_cell(screen)
@@ -172,6 +174,7 @@ def test_player_stands_on_the_ground_of_the_region(screen):
     ice_x, ice_y = (int(v[0]) for v in np.nonzero(world.biome == int(Biome.ICE_SHEET)))
     game.player_x, game.player_y = ice_x, ice_y
     screen.walk(0, 0)  # no step; only lets the view follow the player
+    game.clock.minutes = noon
     console = new_console()
     screen.draw(console)
     cell = player_cell(screen)

@@ -17,6 +17,8 @@ so every computer works out exactly the same times.
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from pyreheart.game.clock import HOURS_PER_DAY, Clock
 from pyreheart.worldgen.world import World
 
@@ -38,10 +40,42 @@ def warmth_of_year(year_phase: float) -> float:
     return 2.0 * smooth - 1.0
 
 
-def day_length(latitude: float, warmth: float) -> float:
-    """Return the hours of daylight at a latitude (0.0 warm end, 1.0 pole)."""
+def day_length(latitude, warmth: float):
+    """Return the hours of daylight at a latitude (0.0 warm end, 1.0 pole).
+
+    ``latitude`` may be one number or a whole grid of them.
+    """
     swing = SHORTEST_SWING + (LONGEST_SWING - SHORTEST_SWING) * latitude * latitude
     return NOON + warmth * swing
+
+
+def sunlight(hours: float, latitude, eastness, warmth: float) -> tuple[np.ndarray, np.ndarray]:
+    """Return how light it is in many places at once, as (daylight, glow).
+
+    ``daylight`` is 1.0 in full day and 0.0 in full night, with a smooth
+    twilight in between. ``glow`` is 1.0 where the low sun colours the land
+    warm, just after sunrise and just before sunset, and 0.0 elsewhere.
+    ``latitude`` and ``eastness`` are grids: 0.0 warm end to 1.0 pole, and
+    0.0 west edge to 1.0 east edge.
+    """
+    length = day_length(np.asarray(latitude, dtype=float), warmth)
+    # The time by the sun in each place: the east is ahead of the west.
+    local = (hours + (np.asarray(eastness, dtype=float) - 0.5) * EAST_IS_EARLIER) % HOURS_PER_DAY
+    sunrise = NOON - length / 2.0
+    sunset = NOON + length / 2.0
+    rising = _smooth_step(sunrise - TWILIGHT_HOURS, sunrise + TWILIGHT_HOURS, local)
+    setting = _smooth_step(sunset - TWILIGHT_HOURS, sunset + TWILIGHT_HOURS, local)
+    daylight = rising * (1.0 - setting)
+    morning = np.clip(1.0 - np.abs(local - (sunrise + 0.5)) / (TWILIGHT_HOURS * 1.5), 0.0, 1.0)
+    evening = np.clip(1.0 - np.abs(local - (sunset - 0.5)) / (TWILIGHT_HOURS * 1.5), 0.0, 1.0)
+    glow = np.maximum(morning, evening)
+    return daylight, glow * glow * (3.0 - 2.0 * glow)
+
+
+def _smooth_step(low, high, value) -> np.ndarray:
+    """Return 0.0 below ``low``, 1.0 above ``high`` and a smooth rise in between."""
+    share = np.clip((value - low) / (high - low), 0.0, 1.0)
+    return share * share * (3.0 - 2.0 * share)
 
 
 @dataclass(frozen=True)
