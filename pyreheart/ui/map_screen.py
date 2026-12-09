@@ -13,7 +13,8 @@ import tcod.console
 import tcod.event
 
 from pyreheart.game import Game
-from pyreheart.game.clock import describe_duration
+from pyreheart.game.clock import describe_duration, describe_hour
+from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
@@ -215,7 +216,8 @@ class MapScreen:
     def _journey_lines(self) -> list[str]:
         game, world = self.game, self.world
         return [
-            game.clock.describe(),
+            game.clock.describe_date(),
+            f"{game.clock.describe_time()}  {game.part_of_day}",
             f"Turn {game.turn}",
             "",
             f"Seed {world.seed}",
@@ -231,13 +233,14 @@ class MapScreen:
             travel = f"Cross  {describe_duration(minutes_to_cross(world, x, y))}"
         else:
             travel = "No way through"
+        sun = daylight_now(world, x, y, self.game.clock)
         return [
             describe_terrain(world, x, y),
-            "",
             f"Region {x}, {y}",
             f"Height {float(world.elevation[x, y]):+.2f}",
             f"Temp   {round(float(world.temperature[x, y]))}°C",
             f"Rain   {round(float(world.rainfall[x, y]))} mm",
+            f"Sun    {describe_hour(sun.sunrise)}-{describe_hour(sun.sunset)}",
             travel,
         ]
 

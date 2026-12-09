@@ -126,17 +126,19 @@ def test_screen_shows_the_player_the_time_and_the_messages(screen):
     cell = player_cell(screen)
     assert console.rgb["ch"][cell] == ord("@")
     assert tuple(console.rgb["fg"][cell]) == PLAYER_TEXT
-    assert "Day 1, 08:00" in text_in(console, JOURNEY_PANEL)
+    assert "Spring, day 1" in text_in(console, JOURNEY_PANEL)
+    assert "08:00  day" in text_in(console, JOURNEY_PANEL)
     assert "Your journey begins" in text_in(console, MESSAGES_PANEL)
     location = text_in(console, LOCATION_PANEL)
     game = screen.game
     assert "LOCATION" in location
     assert describe_terrain(screen.world, game.player_x, game.player_y) in location
     assert "Cross" in location
+    assert "Sun    06:" in location  # sunrise and sunset of the region
     # After a step the clock on the screen has moved on.
     screen.walk(0, -1)
     screen.draw(console)
-    assert game.clock.describe() in text_in(console, JOURNEY_PANEL)
+    assert game.clock.describe_time() in text_in(console, JOURNEY_PANEL)
     assert "Turn 1" in text_in(console, JOURNEY_PANEL)
     # Every view can be drawn.
     for view in VIEWS:

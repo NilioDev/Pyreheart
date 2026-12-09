@@ -3,7 +3,8 @@
 from dataclasses import dataclass, field
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.events import EventBus, LandscapeChanged
+from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell
+from pyreheart.game.sun import Daylight, daylight_now
 from pyreheart.game.travel import (
     minutes_to_cross,
     starting_region,
@@ -13,6 +14,8 @@ from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 
 MESSAGES_KEPT = 50  # older messages are forgotten
+SUN_RISES = "The sun rises."
+NIGHT_FALLS = "Night falls."
 
 
 @dataclass(frozen=True)
@@ -62,6 +65,7 @@ class Game:
         diagonal = step_x != 0 and step_y != 0
         minutes = minutes_to_cross(self.world, x, y, diagonal)
         before = _landscape(self.world, self.player_x, self.player_y)
+        sun_was_up = self.sun_is_up
         self.player_x, self.player_y = x, y
         self._pass_turn(minutes)
         message = None
@@ -71,12 +75,30 @@ class Game:
             self._tell(message)
             biome, mountain_pass = _landscape(self.world, x, y)
             self.events.publish(LandscapeChanged(Biome(biome), mountain_pass))
+        self._notice_the_sun(sun_was_up)
         return Step(moved=True, minutes=minutes, message=message)
 
     def wait(self) -> Step:
         """Stay where you are for an hour. Waiting is one turn too."""
+        sun_was_up = self.sun_is_up
         self._pass_turn(MINUTES_PER_HOUR)
+        self._notice_the_sun(sun_was_up)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=None)
+
+    @property
+    def daylight(self) -> Daylight:
+        """Sunrise and sunset where the player stands, on this day."""
+        return daylight_now(self.world, self.player_x, self.player_y, self.clock)
+
+    @property
+    def sun_is_up(self) -> bool:
+        """True when it is day where the player stands."""
+        return self.daylight.sun_is_up(self.clock.hours)
+
+    @property
+    def part_of_day(self) -> str:
+        """Dawn, day, dusk or night where the player stands (see sun.py)."""
+        return self.daylight.part_of_day(self.clock.hours)
 
     def tell(self, message: str) -> None:
         """Show the player a message that does not come from the rules of the game."""
@@ -85,6 +107,18 @@ class Game:
     def _pass_turn(self, minutes: int) -> None:
         self.clock.advance(minutes)
         self.turn += 1
+
+    def _notice_the_sun(self, sun_was_up: bool) -> None:
+        """Tell the player, and whoever listens, when day turned into night or back.
+
+        Only the moment before and the moment after a turn are compared. A
+        long step in the far north can pass a whole short winter day; then
+        it was night before and night after, and nothing is said.
+        """
+        if self.sun_is_up == sun_was_up:
+            return
+        self._tell(NIGHT_FALLS if sun_was_up else SUN_RISES)
+        self.events.publish(NightFell() if sun_was_up else DayBroke())
 
     def _tell(self, message: str) -> None:
         if self.messages and self.messages[-1] == message:
