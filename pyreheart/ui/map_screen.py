@@ -18,7 +18,6 @@ import tcod.event
 
 from pyreheart.game import Game
 from pyreheart.game.clock import (
-    DAYS_PER_YEAR,
     MINUTES_PER_DAY,
     MINUTES_PER_HOUR,
     Clock,
@@ -202,9 +201,11 @@ class MapScreen:
         console.clear(bg=BACKGROUND)
         self._tell_sound_problem()
         area = MAP_AREA
+        # The season shows in the normal map only, also in the ice beyond its edge.
+        season = self.game.clock.year_phase_today if self.view == LIT_VIEW else None
         draw_world(
             console, self.world, self.camera_x, self.camera_y,
-            area.x, area.y, area.width, area.height, self.view, cells=self._cells(),
+            area.x, area.y, area.width, area.height, self.view, self._cells(), season,
         )  # fmt: skip
         if self.view == LIT_VIEW:
             light_the_map(
@@ -261,7 +262,7 @@ class MapScreen:
         """
         day = self.game.clock.day_of_year if self.view == LIT_VIEW else None
         if self._cells_are_of != (self.view, day):
-            year_phase = None if day is None else (day - 0.5) / DAYS_PER_YEAR
+            year_phase = None if day is None else self.game.clock.year_phase_today
             self._cells_drawn = terrain_cells(self.world, self.view, year_phase)
             self._cells_are_of = (self.view, day)
         return self._cells_drawn
@@ -306,7 +307,7 @@ class MapScreen:
 
     def _location_lines(self) -> list[str]:
         """Tell about the region under the mouse, or else where the player stands."""
-        world = self.world
+        world = self.game.world_now  # with the ice of today
         x, y = self.look or (self.game.player_x, self.game.player_y)
         if can_enter(world, x, y):
             travel = f"Cross  {describe_duration(minutes_to_cross(world, x, y))}"

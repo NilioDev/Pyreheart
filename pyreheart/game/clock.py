@@ -62,6 +62,15 @@ class Clock:
         return self.minutes % MINUTES_PER_YEAR / MINUTES_PER_YEAR
 
     @property
+    def year_phase_today(self) -> float:
+        """How far the year is at noon today.
+
+        The seasons change the map and the water once a day, not every
+        minute: everything that follows the season uses this number.
+        """
+        return (self.day_of_year - 0.5) / DAYS_PER_YEAR
+
+    @property
     def hours(self) -> float:
         """The time of day in hours, with the minutes as a fraction: 14:30 is 14.5."""
         return self.minutes % MINUTES_PER_DAY / MINUTES_PER_HOUR

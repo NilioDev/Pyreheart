@@ -31,6 +31,7 @@ import tcod.console
 from PIL import Image
 
 from pyreheart.game.clock import MINUTES_PER_YEAR, Clock
+from pyreheart.game.seasons import frozen_lakes
 from pyreheart.render import world_view
 from pyreheart.render.light import light_the_map
 from pyreheart.render.screenshot import console_to_pixels
@@ -434,6 +435,32 @@ def seasons_in_game_screen() -> np.ndarray:
     return np.concatenate(rows, axis=0)
 
 
+def freezing_water() -> np.ndarray:
+    """Draw the map screen beside a lake in the north, in summer and in winter.
+
+    The mouse points at the lake, so the panel tells what it is that day.
+    """
+    screen = MapScreen(seed=SCREEN_SEED)
+    world, game = screen.world, screen.game
+    # The northernmost lake that is open in summer and frozen in winter.
+    changes = frozen_lakes(world, 0.875) & ~frozen_lakes(world, 0.375)
+    lake_x, lake_y = min(zip(*np.nonzero(changes)), key=lambda region: (region[1], region[0]))
+    game.player_x, game.player_y = next(
+        (int(x), int(y))
+        for x, y in ((lake_x - 1, lake_y), (lake_x, lake_y - 1), (lake_x + 1, lake_y))
+        if can_enter(world, x, y) and not world.lake[x, y]
+    )
+    screen.camera_y = camera_for(world.height, MAP_AREA.height, game.player_y)
+    screen.look = (int(lake_x), int(lake_y))
+    screens = []
+    for year_phase in (0.375, 0.875):
+        game.clock.minutes = round(year_phase * MINUTES_PER_YEAR) + 12 * 60
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=0)
+
+
 def relief() -> np.ndarray:
     """Draw one world three times: no slope shading, as built, and stronger."""
     world = generate_world(SCREEN_SEED)
@@ -473,6 +500,7 @@ def main() -> None:
     save(sunrise_over_the_world(), "sunrise-over-the-world.png")
     save(seasons_whole(), "seasons-whole-world.png")
     save(seasons_in_game_screen(), "seasons-in-game-screen.png", scale=1)
+    save(freezing_water(), "freezing-water.png")
 
 
 if __name__ == "__main__":

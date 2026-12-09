@@ -8,6 +8,7 @@ from pyreheart.game.seasons import (
     ALWAYS_ICE,
     LARGEST_SWING,
     SMALLEST_SWING,
+    frozen_rivers,
     season_swing,
     season_weights,
     snow_cover,
@@ -115,20 +116,25 @@ def test_snow_whitens_the_ground_and_trees_stay_dark(world):
     assert winter_text.mean() < winter_ground.mean() - 60  # dark trees against it
 
 
-def test_rivers_and_passes_look_the_same_in_every_season():
+def test_open_rivers_and_passes_look_the_same_in_every_season():
     world = generate_world(15)  # a world with passes
     _, summer_text, _ = terrain_cells(world, "biome", SUMMER)
     _, winter_text, winter_ground = terrain_cells(world, "biome", WINTER)
     _, _, summer_ground = terrain_cells(world, "biome", SUMMER)
-    assert (summer_text[world.river] == winter_text[world.river]).all()
+    # A river that does not freeze keeps its colour (the ice is in test_ice.py).
+    flowing = world.river & ~frozen_rivers(world, WINTER)
+    assert flowing.any()
+    assert (summer_text[flowing] == winter_text[flowing]).all()
     assert (summer_text[world.mountain_pass] == winter_text[world.mountain_pass]).all()
     assert (summer_ground[world.mountain_pass] == winter_ground[world.mountain_pass]).all()
 
 
-def test_the_season_changes_nothing_but_colours(world):
+def test_on_land_the_season_changes_nothing_but_colours(world):
     plain = terrain_cells(world, "biome")
+    dry_land = world.land & ~world.lake  # water is another story: it freezes and thaws
     for season in (SPRING, SUMMER, AUTUMN, WINTER):
-        assert (terrain_cells(world, "biome", season)[0] == plain[0]).all()  # the same characters
+        characters = terrain_cells(world, "biome", season)[0]
+        assert (characters[dry_land] == plain[0][dry_land]).all()  # the same characters
     # The chart views do not know seasons at all.
     for view in ("height", "temperature", "rainfall"):
         for before, after in zip(terrain_cells(world, view), terrain_cells(world, view, WINTER)):

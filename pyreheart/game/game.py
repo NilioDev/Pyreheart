@@ -4,9 +4,12 @@ from dataclasses import dataclass, field
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell
+from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now
 from pyreheart.game.travel import (
+    can_enter,
     minutes_to_cross,
+    nearest_open_region,
     starting_region,
     step_blocked_because,
 )
@@ -16,6 +19,7 @@ from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 MESSAGES_KEPT = 50  # older messages are forgotten
 SUN_RISES = "The sun rises."
 NIGHT_FALLS = "Night falls."
+ICE_BREAKS = "The ice breaks! You swim ashore."
 
 
 @dataclass(frozen=True)
@@ -39,6 +43,9 @@ class Game:
     messages: list[str] = field(default_factory=list)  # the newest message is last
     # What happens in the game is published here, for sound and others (see events.py).
     events: EventBus = field(default_factory=EventBus)
+    # The world of today and the day of the year it belongs to (see ``world_now``).
+    _world_now: World | None = field(default=None, init=False, repr=False, compare=False)
+    _world_now_day: int = field(default=0, init=False, repr=False, compare=False)
 
     @classmethod
     def new(cls, seed: int) -> "Game":
@@ -54,36 +61,49 @@ class Game:
 
         ``step_x`` and ``step_y`` are -1, 0 or 1: one region west or east,
         north or south. Walking into water or into mountains without a pass
-        does nothing and costs no time.
+        does nothing and costs no time. The water counts as it is today:
+        a frozen lake can be walked, an open lake cannot.
         """
+        world = self.world_now
         x, y = self.player_x + step_x, self.player_y + step_y
-        reason = step_blocked_because(self.world, self.player_x, self.player_y, step_x, step_y)
+        reason = step_blocked_because(world, self.player_x, self.player_y, step_x, step_y)
         if reason is not None:
             self._tell(reason)
             return Step(moved=False, minutes=0, message=reason)
 
         diagonal = step_x != 0 and step_y != 0
-        minutes = minutes_to_cross(self.world, x, y, diagonal)
-        before = _landscape(self.world, self.player_x, self.player_y)
+        minutes = minutes_to_cross(world, x, y, diagonal)
+        before = _landscape(world, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
         self.player_x, self.player_y = x, y
         self._pass_turn(minutes)
-        message = None
-        if _landscape(self.world, x, y) != before:
-            # Only a change of landscape is worth a message.
-            message = _entering(self.world, x, y)
-            self._tell(message)
-            biome, mountain_pass = _landscape(self.world, x, y)
-            self.events.publish(LandscapeChanged(Biome(biome), mountain_pass))
+        message = self._notice_the_land(before)
         self._notice_the_sun(sun_was_up)
         return Step(moved=True, minutes=minutes, message=message)
 
     def wait(self) -> Step:
         """Stay where you are for an hour. Waiting is one turn too."""
+        before = _landscape(self.world_now, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
         self._pass_turn(MINUTES_PER_HOUR)
+        message = self._notice_the_land(before)
         self._notice_the_sun(sun_was_up)
-        return Step(moved=False, minutes=MINUTES_PER_HOUR, message=None)
+        return Step(moved=False, minutes=MINUTES_PER_HOUR, message=message)
+
+    @property
+    def world_now(self) -> World:
+        """The world as it is today: the same land, with the water of this season.
+
+        ``world`` is the world as it was generated, on an average day. Here
+        the lakes and rivers are frozen or open and the pack ice has grown
+        or shrunk, as the time of year has it (see ``world_in_season``).
+        Working that out takes a moment, so the answer is kept for the day.
+        """
+        day = self.clock.day_of_year
+        if self._world_now is None or self._world_now_day != day:
+            self._world_now = world_in_season(self.world, self.clock.year_phase_today)
+            self._world_now_day = day
+        return self._world_now
 
     @property
     def daylight(self) -> Daylight:
@@ -107,6 +127,28 @@ class Game:
     def _pass_turn(self, minutes: int) -> None:
         self.clock.advance(minutes)
         self.turn += 1
+
+    def _notice_the_land(self, before: tuple[int, bool]) -> str | None:
+        """Tell the player, and whoever listens, about the land after a turn.
+
+        ``before`` is the landscape the player stood in before the turn.
+        Returns the message about entering another landscape, if there is one.
+
+        A new day can thaw the lake the player stands on. Nobody can stay
+        on open water, so the player then swims to the nearest shore.
+        """
+        world = self.world_now
+        if not can_enter(world, self.player_x, self.player_y):
+            self.player_x, self.player_y = nearest_open_region(world, self.player_x, self.player_y)
+            self._tell(ICE_BREAKS)
+        x, y = self.player_x, self.player_y
+        if _landscape(world, x, y) == before:
+            return None  # only a change of landscape is worth a message
+        message = _entering(world, x, y)
+        self._tell(message)
+        biome, mountain_pass = _landscape(world, x, y)
+        self.events.publish(LandscapeChanged(Biome(biome), mountain_pass))
+        return message
 
     def _notice_the_sun(self, sun_was_up: bool) -> None:
         """Tell the player, and whoever listens, when day turned into night or back.
