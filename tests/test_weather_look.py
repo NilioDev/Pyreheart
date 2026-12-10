@@ -6,6 +6,7 @@ import tcod.console
 
 from pyreheart.game.clock import MINUTES_PER_DAY
 from pyreheart.game.weather import Weather, aurora_tonight
+from pyreheart.render import weather_look
 from pyreheart.render.weather_look import (
     AFTERGLOW,
     BLIZZARD_FROM,
@@ -13,9 +14,11 @@ from pyreheart.render.weather_look import (
     FRAMES_PER_SECOND,
     MIST,
     RAIN_STROKES_FROM,
+    RAIN_VEIL,
     SAND,
     SAND_STREAMS_FROM,
     SNOW_VEIL,
+    STORM_WIND_FROM,
     WAVES_BREAK_FROM,
     flash_of,
     paint_aurora,
@@ -448,7 +451,7 @@ def test_the_sea_breaks_white_in_a_gale(world):
     rough = np.zeros((WIDTH, HEIGHT))
     rough[:8] = 1.0  # the sea west of the map
     rough[8:16] = WAVES_BREAK_FROM - 0.1  # ... and a stretch where the wind is not hard enough
-    gale = weather_with(whitecaps=rough, gale=FULL)
+    gale = weather_with(whitecaps=rough)  # the crests alone, without the storm wind over them
 
     def foam(cells: np.ndarray) -> np.ndarray:
         return (cells["ch"] == ord("≈")) & (brightness(cells, "fg") > brightness(clear, "fg") + 20)
@@ -466,7 +469,8 @@ def test_rivers_and_passes_stay_in_sight_in_a_storm(world):
     lines = line_cells(world)
     clear = painted(world, weather_with())
     for storm in (weather_with(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=FULL),
-                  weather_with(sandstorm=FULL, gale=FULL)):  # fmt: skip
+                  weather_with(sandstorm=FULL, gale=FULL),
+                  weather_with(gale=FULL, rain=FULL * 0.6)):  # fmt: skip
         for frame in range(12):
             cells = painted(world, storm, frame)
             assert (cells["ch"][lines] == clear["ch"][lines]).all()
@@ -474,6 +478,110 @@ def test_rivers_and_passes_stay_in_sight_in_a_storm(world):
         change_on_lines = np.abs(cells["fg"][..., :3].astype(float) - clear["fg"][..., :3])[lines].mean()
         change_elsewhere = np.abs(cells["fg"][..., :3].astype(float) - clear["fg"][..., :3])[~lines].mean()
         assert change_on_lines < 0.75 * change_elsewhere
+
+
+# ----- Storm wind: a gale over open land and over the sea -----
+
+SEA_WEST = slice(0, 6)  # the columns of open sea west of the map
+STREAKS = "-·"
+
+
+def colourfulness(cells: np.ndarray) -> np.ndarray:
+    """How far the ground is from grey: the most minus the least of red, green and blue."""
+    ground = cells["bg"][..., :3].astype(int)
+    return ground.max(axis=-1) - ground.min(axis=-1)
+
+
+def test_a_storm_dims_the_land_and_the_sea_and_gusts_roll_over_them(world):
+    clear = painted(world, weather_with())
+    storm = painted(world, weather_with(gale=FULL), frame=20)
+    # The light of a storm: everything loses colour, the land as well as the sea.
+    assert colourfulness(storm)[SEA_WEST].mean() < 0.9 * colourfulness(clear)[SEA_WEST].mean()
+    assert colourfulness(storm)[30:50].mean() < 0.9 * colourfulness(clear)[30:50].mean()
+    # No character changes, except where a streak of wind passes.
+    changed = storm["ch"] != clear["ch"]
+    assert (changed == new_characters(storm, clear, STREAKS)).all()
+    # Gusts: here the land shows pale, there it does not, and a second later that has moved on.
+    lift = brightness(storm) - brightness(clear)
+    assert lift.max() > 15 and lift.min() < -3
+    later = brightness(painted(world, weather_with(gale=FULL), frame=35)) - brightness(clear)
+    assert np.abs(later - lift).mean() > 3
+    # A wind that is no storm yet shows nothing.
+    breeze = painted(world, weather_with(gale=FULL * (STORM_WIND_FROM - 0.05)), frame=20)
+    assert (breeze == clear).all()
+
+
+def test_streaks_of_wind_race_along_with_the_storm(world):
+    clear = painted(world, weather_with())
+    lines = line_cells(world)
+    for wind_east, step in ((EVERYWHERE, 2), (~EVERYWHERE, -2)):
+        storm = weather_with(gale=FULL, wind_east=wind_east)
+        now = painted(world, storm, frame=20)
+        heads = new_characters(now, clear, "-")
+        assert 0.01 < heads.mean() < 0.08  # a few streaks, not a screen full of them
+        assert heads[SEA_WEST].any() and heads[30:50].any()  # over the sea and over the land
+        assert not (heads & lines).any()
+        assert (brightness(now, "fg")[heads] > brightness(now, "bg")[heads] + 20).all()
+        # A frame later a streak is two columns further with the wind, unless its gust has passed.
+        later = new_characters(painted(world, storm, frame=21), clear, "-")
+        assert moved_along(heads, later, step, 0) > 0.6
+    # Over the sea a streak is spray: bluer than a streak of wind over the land.
+    blue_over_red = now["fg"][..., 2].astype(int) - now["fg"][..., 0]
+    assert blue_over_red[SEA_WEST][heads[SEA_WEST]].mean() > blue_over_red[30:50][heads[30:50]].mean()
+
+
+def test_in_a_storm_the_rain_rides_in_the_wind(world, monkeypatch):
+    clear = painted(world, weather_with())
+    gale = np.zeros((WIDTH, HEIGHT))
+    gale[:40] = 1.0  # a storm over the west half of the view, quiet rain over the east half
+    rain = FULL * 0.6
+    wet_storm = painted(world, weather_with(rain=rain, gale=gale), frame=20)
+    calm_rain = painted(world, weather_with(rain=rain), frame=20)
+    dry_storm = painted(world, weather_with(gale=gale), frame=20)
+    strokes = new_characters(wet_storm, clear, "/")
+    # No drop falls in the storm; outside it the rain falls as always.
+    assert not strokes[:40].any()
+    assert (strokes[40:] == new_characters(calm_rain, clear, "/")[40:]).all() and strokes[40:].sum() > 50
+    # The rain is in the streaks of wind: more of them than in a dry storm, in the colour of rain.
+    wet_streaks, dry_streaks = (new_characters(cells, clear, "-") for cells in (wet_storm, dry_storm))
+    assert wet_streaks[:40].sum() > 1.3 * dry_streaks[:40].sum()
+    assert not wet_streaks[40:].any()
+    # And it hangs in curtains: the gusts thicken the veil of the rain.
+    monkeypatch.setattr(weather_look, "RAIN_CURTAIN", 0.0)
+    no_curtains = painted(world, weather_with(rain=rain, gale=gale), frame=20)
+    assert (no_curtains["ch"] == wet_storm["ch"]).all()
+    to_veil = [away_from(cells, RAIN_VEIL)[:40].mean() for cells in (wet_storm, no_curtains)]
+    assert to_veil[0] < 0.9 * to_veil[1]
+    assert (no_curtains[40:] == wet_storm[40:]).all()  # outside the storm there are none
+
+
+def test_a_blizzard_or_a_sandstorm_takes_the_place_of_the_storm_wind(world):
+    for own_look in (dict(rain=FULL * 0.5, snowing=EVERYWHERE, blizzard=FULL), dict(sandstorm=FULL)):
+        for frame in (0, 20):
+            with_gale = painted(world, weather_with(gale=FULL, **own_look), frame)
+            assert (with_gale == painted(world, weather_with(**own_look), frame)).all()
+
+
+SEA_STORM = 47 * MINUTES_PER_DAY + 15 * 60  # with weather number 1 a storm blows over land and sea here
+
+
+def test_in_the_window_a_storm_blows_over_land_and_sea():
+    seconds = [0.0]
+    screen = MapScreen(seed=4, weather_number=1, animate=True, real_time=lambda: seconds[0])
+    screen.game.player_x, screen.game.player_y = 26, 34
+    screen.walk(0, 0)  # no step; only lets the view follow the player
+    screen.game.clock.minutes = SEA_STORM
+    screen._lit_minutes = float(SEA_STORM)
+    gale = screen._weather(screen.game.clock).gale
+    assert (gale > 0.8).mean() > 0.2
+    first = map_cells(screen)
+    seconds[0] += 1.0 / FRAMES_PER_SECOND
+    second = map_cells(screen)
+    streaks = first["ch"] == ord("-")
+    land = np.zeros(streaks.shape, dtype=bool)
+    land[8:72] = screen.world.land[:, screen.camera_y : screen.camera_y + MAP_AREA.height]
+    assert (streaks & land).sum() > 10 and (streaks & ~land).sum() > 10
+    assert (streaks != (second["ch"] == ord("-"))).any()  # they race on while the game waits
 
 
 WINTER_STORM = 98 * MINUTES_PER_DAY + 12 * 60  # with weather number 1 a blizzard blows over the north of seed 4

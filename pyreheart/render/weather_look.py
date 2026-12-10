@@ -18,6 +18,12 @@
   land and let it through again, with flakes driven sideways. Over dry
   land it is a sandstorm: an ochre wall with sand streaming through it. On
   the open sea the waves break white.
+- **Storm wind** is the gale itself, over all other land and over the sea:
+  the light turns dim and grey, gusts roll along with the wind (the land
+  shows its pale side in them, the sea a grey-green swell) and streaks of
+  wind race along the rows, as spray over the water. Rain no longer falls
+  in such a storm: it hangs in curtains that roll with the gusts, and it
+  rides along in the streaks of wind.
 
 All of it keeps moving while the game waits for the player: the ``frame``
 counts on in real time. Where the weather is and how strong it is only
@@ -107,6 +113,23 @@ SAND_STREAMS_FROM = 0.45  # from this strength up sand is seen streaming
 FOAM = np.array((214, 228, 242))  # the white of a breaking wave
 WAVES_BREAK_FROM = 0.5  # from this strength of gale the sea breaks white
 
+# ----- Storm wind -----
+STORM_WIND_FROM = 0.45  # a gale of this strength starts to show over open land and sea
+STORM_WIND_FULL = 0.85  # ... and from this strength it shows in full
+STORM_GIVES_WAY = 0.3  # a blizzard or a sandstorm of this strength has taken its place
+STORM_LIGHT = 0.30  # how much of its colour the land loses in the dim light of a storm
+STORM_DIMS = 0.80  # ... and how bright what is left still is
+GUST_ON_LAND = np.array((196, 206, 188))  # the pale side of leaves and bent grass
+GUST_ON_SEA = np.array((122, 150, 162))  # a heaving grey-green swell
+GUST_SHOWS_ON_LAND = 0.34  # how far the land goes towards that colour in a full gust
+GUST_SHOWS_ON_SEA = 0.26  # ... and the sea
+WIND_STREAK = np.array((226, 234, 226))  # a streak of wind over land; over the sea it is FOAM
+WIND_STREAKS_FROM = 0.25  # from this strength of storm streaks of wind are seen
+WIND_STREAKS = 0.045  # the share of the cells that carry a streak in a full storm
+RAIN_DRIVES_FROM = 0.3  # in a storm of this strength rain no longer falls: it rides in the wind
+RAIN_IN_STREAKS = 1.7  # so many times more streaks of wind where they carry rain
+RAIN_CURTAIN = 0.38  # how much thicker the veil of the rain is in a full gust
+
 # ----- Snow -----
 SNOW_VEIL = np.array((206, 214, 228))  # what the characters fade to under snowfall
 SNOW_SHADE = np.array((150, 162, 186))  # ... and the ground: grey, so white flakes show
@@ -149,16 +172,22 @@ def paint_weather(
 
     text, ground = _cloud_shadow(text, ground, weather.cloud)
     text, ground = _mist(text, ground, weather.mist, lines, columns, rows, frame)
-    text, ground = _rain(text, ground, characters, rain, lines, columns, rows, frame)
+    # The wind streams along the rows: to the east or to the west.
+    direction = np.where(weather.wind_east, 1, -1)
+    gust = _gusts(columns, rows, direction, frame)
+    storm, sea = _storm_wind(world, weather, columns, rows)
+    driven = (storm > RAIN_DRIVES_FROM) & (rain > RAIN_STROKES_FROM)  # rain that rides in the wind
+    text, ground = _rain(text, ground, characters, rain, lines | driven, columns, rows, frame)
+    text, ground = _rain_curtains(text, ground, rain, storm * gust, lines)
     _hail(text, characters, weather.hail & (rain > 0.0), lines, columns, rows, frame)
     calm = ~lines & (weather.blizzard < BLIZZARD_FROM)  # where flakes can fall quietly
     text, ground = _snow(text, ground, characters, snow, ~calm, columns, rows, frame)
-    # The wind streams along the rows: to the east or to the west.
-    direction = np.where(weather.wind_east, 1, -1)
     where = (characters, lines, columns, rows, direction, frame)
-    text, ground = _blizzard(weather.blizzard, text, ground, *where)
+    text, ground = _blizzard(weather.blizzard, gust, text, ground, *where)
     text, ground = _sandstorm(weather.sandstorm, text, ground, *where)
     _whitecaps(text, characters, weather.whitecaps, columns, rows, direction, frame)
+    text, ground = _storm_light(text, ground, storm, gust, sea, lines)
+    _wind_streaks(text, ground, storm, gust, sea, driven, *where)
 
     cells["ch"] = characters
     cells["fg"][..., :3] = np.clip(text, 0, 255).astype(np.uint8)
@@ -189,8 +218,12 @@ def _cloud_shadow(text: np.ndarray, ground: np.ndarray, cloud: np.ndarray):
     return shaded[0], shaded[1]
 
 
-def _rain(text, ground, characters, rain, lines, columns, rows, frame: int):
-    """Lay the veil of the rain over the land and let the drops fall."""
+def _rain(text, ground, characters, rain, no_strokes, columns, rows, frame: int):
+    """Lay the veil of the rain over the land and let the drops fall.
+
+    ``no_strokes`` is where no drop is drawn: on the lines of rivers and
+    passes, and where a storm drives the rain along (see ``_wind_streaks``).
+    """
     wet = rain > 0.0
     if not wet.any():
         return text, ground
@@ -206,7 +239,7 @@ def _rain(text, ground, characters, rain, lines, columns, rows, frame: int):
     diagonal = columns + rows
     along = rows - frame + (hash01(32, diagonal) * RAIN_GAP).astype(int)
     share = (RAIN_SHARE + 0.35 * downpour) * np.clip(rain * 1.5, 0.0, 1.0)
-    dropping = (hash01(31, diagonal) < share) & (rain > RAIN_STROKES_FROM) & ~lines
+    dropping = (hash01(31, diagonal) < share) & (rain > RAIN_STROKES_FROM) & ~no_strokes
     tail = dropping & ((along + 1) % RAIN_GAP == 0)
     characters[tail] = ord("/")
     text[tail] = _fade(ground[tail], RAIN_STROKE, 0.38)
@@ -240,16 +273,94 @@ def _hail(text, characters, hail, lines, columns, rows, frame: int) -> None:
     text[stones] = HAILSTONE
 
 
-def _blizzard(blizzard, text, ground, characters, lines, columns, rows, direction, frame: int):
+def _gusts(columns, rows, direction, frame: int) -> np.ndarray:
+    """Return the gusts of the wind: waves from 0.0 to 1.0 that roll along the rows.
+
+    Every storm uses the same waves, so that a blizzard, the storm over the
+    land next to it and the storm over the sea heave as one.
+    """
+    wave = quick_fractal_noise(
+        (columns - direction * frame * 0.45) / 6.0, rows / 3.5 + frame * 0.012, 91, 2
+    )
+    return np.clip(wave * 2.2 + 0.5, 0.0, 1.0)
+
+
+def _storm_wind(world: World, weather: Weather, columns, rows):
+    """Return how hard the storm blows over open land and sea, and where the sea is.
+
+    The strength runs from 0.0 to 1.0. It is 0.0 where a blizzard or a
+    sandstorm has taken the place of the storm: those have a look of their own.
+    """
+    inside = (columns >= 0) & (columns < world.width) & (rows >= 0) & (rows < world.height)
+    x_on_map = np.clip(columns, 0, world.width - 1)
+    y_on_map = np.clip(rows, 0, world.height - 1)
+    sea = ~(inside & world.land[x_on_map, y_on_map])
+    storm = (weather.gale - STORM_WIND_FROM) / (STORM_WIND_FULL - STORM_WIND_FROM)
+    for other in (weather.blizzard, weather.sandstorm):
+        storm = storm * (1.0 - np.clip(other / STORM_GIVES_WAY, 0.0, 1.0))
+    return np.clip(storm, 0.0, 1.0), sea
+
+
+def _rain_curtains(text, ground, rain, gust_of_storm, lines):
+    """Thicken the veil of the rain in every gust of a storm, so it hangs in rolling curtains."""
+    curtain = gust_of_storm * np.clip(rain * 1.5, 0.0, 1.0) * RAIN_CURTAIN
+    if not (curtain > 0.0).any():
+        return text, ground
+    curtain = curtain[..., np.newaxis]
+    over_text = np.where(lines, STORM_OVER_LINES, 1.0)[..., np.newaxis]
+    text = _fade(text, RAIN_VEIL * 1.45, curtain * over_text)
+    ground = _fade(ground, RAIN_VEIL * 1.05, curtain)
+    return text, ground
+
+
+def _storm_light(text, ground, storm, gust, sea, lines):
+    """Dim the land and the sea under a storm, and let the gusts roll over them."""
+    if not (storm > 0.0).any():
+        return text, ground
+    strength = storm[..., np.newaxis]
+    pale = np.where(sea[..., np.newaxis], GUST_ON_SEA, GUST_ON_LAND)
+    shows = np.where(sea, GUST_SHOWS_ON_SEA, GUST_SHOWS_ON_LAND) * gust
+    over_text = np.where(lines, STORM_OVER_LINES, 1.0)[..., np.newaxis]
+    lit = []
+    for colours, over in ((text, over_text), (ground, 1.0)):
+        # Storm light: darker and greyer. In a gust the land shows its pale side.
+        brightness = (colours * GREY_WEIGHTS).sum(axis=-1, keepdims=True)
+        colours = _fade(colours, brightness * STORM_DIMS, strength * STORM_LIGHT * over)
+        lit.append(_fade(colours, pale, strength * shows[..., np.newaxis] * over))
+    return lit[0], lit[1]
+
+
+def _wind_streaks(
+    text, ground, storm, gust, sea, driven, characters, lines, columns, rows, direction, frame: int
+) -> None:
+    """Let streaks of wind race along the rows of a storm. Changes the arrays in place.
+
+    Over the sea a streak is spray. Where the storm drives the rain along
+    (``driven``) there are more of them, in the colour of the rain.
+    """
+    blowing = (storm > WIND_STREAKS_FROM) & ~lines
+    if not blowing.any():
+        return
+    # More streaks in a gust, and each one is a bright head with a faint tail behind it.
+    share = WIND_STREAKS * (0.35 + 1.3 * gust) * storm * np.where(driven, RAIN_IN_STREAKS, 1.0)
+    colour = np.where(sea[..., np.newaxis], FOAM, WIND_STREAK).astype(float)
+    colour[driven] = RAIN_STROKE
+    across = columns - direction * 2 * frame
+    tail = blowing & (hash01(57, across + direction, rows) < share)
+    characters[tail] = ord("·")
+    text[tail] = _fade(ground[tail], colour[tail], 0.35)
+    head = blowing & (hash01(57, across, rows) < share)
+    characters[head] = ord("-")
+    text[head] = _fade(ground[head], colour[head], 0.7)
+
+
+def _blizzard(
+    blizzard, gust, text, ground, characters, lines, columns, rows, direction, frame: int
+):
     """Let a blizzard hide the land in gusts of white, with snow driving sideways."""
     inside = blizzard > BLIZZARD_FROM
     if not inside.any():
         return text, ground
-    # Gusts: waves of thicker snow that roll along with the wind.
-    wave = quick_fractal_noise(
-        (columns - direction * frame * 0.45) / 6.0, rows / 3.5 + frame * 0.012, 91, 2
-    )
-    gust = np.clip(wave * 2.2 + 0.5, 0.0, 1.0)
     over_text = np.where(lines, STORM_OVER_LINES, 1.0)[..., np.newaxis]
     # Under the storm the light is dim and blue-grey, so the white of the snow stands out.
     dim = (blizzard * 0.8)[..., np.newaxis]

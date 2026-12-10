@@ -537,6 +537,22 @@ def storm_on_the_map() -> np.ndarray:
     return np.concatenate(rows, axis=0)
 
 
+def storm_wind_on_the_map() -> np.ndarray:
+    """Draw the map screen in a storm that blows over green land and over the sea, in two places."""
+    seconds = [1.0]
+    screen = MapScreen(
+        seed=SCREEN_SEED, weather_number=WEATHER_NUMBER, animate=True, real_time=lambda: seconds[0]
+    )
+    screens = []
+    # (the row to stand near, the day of the game, the hour)
+    for row, day, hour in ((34, 47, 15.0), (20, 36, 15.0)):
+        _stand_at(screen, row, day, hour)
+        console = new_screen()
+        screen.draw(console)
+        screens.append(console_to_pixels(console))
+    return np.concatenate(screens, axis=1)
+
+
 def northern_lights() -> np.ndarray:
     """Draw the map screen in the far north on a winter night full of northern lights."""
     screen = MapScreen(seed=SCREEN_SEED, weather_number=WEATHER_NUMBER)
@@ -652,6 +668,7 @@ def main() -> None:
     save(weather_on_the_map(), "weather-on-the-map.png")
     save(thunder_hail_mist(), "thunder-hail-mist.png", scale=1)
     save(storm_on_the_map(), "storm-on-the-map.png", scale=1)
+    save(storm_wind_on_the_map(), "storm-wind-on-the-map.png", scale=1)
     save(northern_lights(), "northern-lights.png")
 
 
