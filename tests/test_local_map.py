@@ -1,0 +1,168 @@
+"""Tests for local maps: the forest region up close, entering it and leaving it."""
+
+import numpy as np
+import pytest
+import tcod.event
+
+from pyreheart.game import Game
+from pyreheart.game.game import LOCAL_STEP_SECONDS
+from pyreheart.local import Ground, can_be_entered, generate_forest
+from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
+from pyreheart.local.local_map import LOCAL_SIZE, SOLID
+from pyreheart.ui.map_screen import MAP_AREA, MapScreen
+from pyreheart.ui.panels import new_console
+from pyreheart.worldgen import generate_world
+
+
+@pytest.fixture(scope="module")
+def world():
+    return generate_world(1)
+
+
+def forest_regions(world, count):
+    """A spread of forest regions of a world, to test more than one map."""
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    assert len(xs) >= count, "world 1 has too few forests"
+    picks = np.linspace(0, len(xs) - 1, count).astype(int)
+    return [(int(xs[i]), int(ys[i])) for i in picks]
+
+
+def test_the_same_region_always_gives_the_same_map(world):
+    x, y = forest_regions(world, 1)[0]
+    first, second = generate_forest(world, x, y), generate_forest(world, x, y)
+    assert np.array_equal(first.ground, second.ground)
+    assert first.arrival == second.arrival and first.ruin == second.ruin
+
+
+def test_neighbouring_forests_look_different(world):
+    (x1, y1), (x2, y2) = forest_regions(world, 2)
+    assert not np.array_equal(generate_forest(world, x1, y1).ground, generate_forest(world, x2, y2).ground)
+
+
+@pytest.mark.parametrize("pick", range(6))
+def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
+    x, y = forest_regions(world, 6)[pick]
+    local = generate_forest(world, x, y)
+    assert (local.width, local.height) == (LOCAL_SIZE, LOCAL_SIZE)
+    kinds = set(np.unique(local.ground).tolist())
+    for needed in (Ground.GRASS, Ground.TREE, Ground.PINE, Ground.BROOK, Ground.WALL, Ground.PILLAR):
+        assert needed in kinds, f"no {needed.name} in the forest of region {x}, {y}"
+    # The player arrives on open ground.
+    assert local.can_stand(*local.arrival)
+    assert local.ground_at(*local.arrival) not in (Ground.BROOK,)
+    # From there every edge can be reached, and the inside of the ruin too.
+    reach = reachable_from(local.ground, local.arrival)
+    assert reach[0, :].any() and reach[-1, :].any() and reach[:, 0].any() and reach[:, -1].any()
+    rx, ry, rw, rh = local.ruin
+    inside = reach[rx + 1 : rx + rw - 1, ry + 1 : ry + rh - 1]
+    assert inside.any(), "the ruin cannot be entered"
+    # The brook runs through the whole region, from the north edge to the south edge.
+    assert all((local.ground[:, row] == Ground.BROOK).any() for row in range(local.height))
+    # It never runs through the ruin.
+    assert not (local.ground[rx : rx + rw, ry : ry + rh] == Ground.BROOK).any()
+
+
+def test_trees_walls_and_pillars_cannot_be_walked_through(world):
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    for kind in SOLID:
+        xs, ys = np.nonzero(local.ground == kind)
+        assert not local.can_stand(int(xs[0]), int(ys[0]))
+    assert not local.can_stand(-1, 0) and not local.can_stand(0, LOCAL_SIZE)
+
+
+def game_in_a_forest():
+    """A new game in world 1, with the player put down in the forest nearest the start."""
+    game = Game.new(1, weather_number=1)
+    xs, ys = np.nonzero(np.isin(game.world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    nearest = int(((xs - game.player_x) ** 2 + (ys - game.player_y) ** 2).argmin())
+    game.player_x, game.player_y = int(xs[nearest]), int(ys[nearest])
+    return game
+
+
+def test_only_forests_can_be_entered():
+    game = Game.new(1, weather_number=1)  # the journey begins in the jungle
+    assert not can_be_entered(game.world, game.player_x, game.player_y)
+    message = game.enter_region()
+    assert not game.on_local_map
+    assert "Find a forest" in message
+
+
+def test_entering_a_forest_puts_the_player_on_its_local_map():
+    game = game_in_a_forest()
+    region = (game.player_x, game.player_y)
+    game.enter_region()
+    assert game.on_local_map
+    assert (game.local.region_x, game.local.region_y) == region
+    assert (game.local_x, game.local_y) == game.local.arrival
+    assert game.messages[-1] == "You walk into the forest." or "forest" in game.messages[-1]
+
+
+def test_steps_in_the_forest_take_seconds_and_trees_stop_you():
+    game = game_in_a_forest()
+    game.enter_region()
+    local = game.local
+    minutes, turn = game.clock.minutes, game.turn
+    # Walk six steps over open ground: a minute passes.
+    walked = 0
+    while walked < 60 // LOCAL_STEP_SECONDS:
+        for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if local.can_stand(game.local_x + step[0], game.local_y + step[1]):
+                assert game.step(*step).moved
+                walked += 1
+                break
+    assert game.turn == turn + walked
+    assert game.clock.minutes == minutes + 1
+    # Walking into a tree does nothing and costs nothing.
+    xs, ys = np.nonzero(np.isin(local.ground, [Ground.TREE, Ground.PINE]))
+    tree_x, tree_y = int(xs[0]), int(ys[0])
+    game.local_x, game.local_y = tree_x - 1, tree_y
+    before = (game.turn, game.clock.minutes)
+    step = game.step(1, 0)
+    assert not step.moved and (game.local_x, game.local_y) == (tree_x - 1, tree_y)
+    assert (game.turn, game.clock.minutes) == before
+    assert "in the way" in game.messages[-1]
+
+
+def test_walking_off_the_edge_leads_back_to_the_world_map():
+    game = game_in_a_forest()
+    region = (game.player_x, game.player_y)
+    game.enter_region()
+    game.local_x, game.local_y = 0, game.local.arrival[1]
+    game.step(-1, 0)
+    assert not game.on_local_map
+    assert (game.player_x, game.player_y) == region  # back in the same region
+    assert game.messages[-1] == "You leave the forest."
+
+
+def key(sym):
+    return tcod.event.KeyDown(scancode=tcod.event.Scancode.UNKNOWN, sym=sym, mod=tcod.event.Modifier.NONE)
+
+
+def test_the_screen_shows_the_local_map_after_pressing_enter():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    screen.game.player_x, screen.game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    game = screen.game
+    assert game.on_local_map
+    console = new_console()
+    screen.draw(console)
+    # The "@" stands where the player stands on the local map.
+    cell = (game.local_x - screen.local_camera_x, game.local_y - screen.local_camera_y)
+    assert MAP_AREA.contains(*cell)
+    assert console.rgb["ch"][cell] == ord("@")
+    # The map shows trees, and keys of the world map do nothing here.
+    shown = console.rgb["ch"][MAP_AREA.x : MAP_AREA.width, MAP_AREA.y : MAP_AREA.height]
+    assert (shown == ord("♣")).any() or (shown == ord("♠")).any()
+    view = screen.view
+    screen.handle_event(key(tcod.event.KeySym.TAB))
+    assert screen.view == view
+    # The view follows the player and keeps them on screen.
+    for _ in range(40):
+        screen.walk(1, 0)
+        screen.walk(0, 1)
+        if not game.on_local_map:
+            break
+        x = game.local_x - screen.local_camera_x
+        y = game.local_y - screen.local_camera_y
+        assert MAP_AREA.contains(x, y)
