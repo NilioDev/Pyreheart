@@ -1,0 +1,141 @@
+"""What goes on in the head of a monster: what it does when its turn comes.
+
+For now a monster knows three moods:
+
+- **Wandering.** It has not seen the player. It strolls to a spot nearby,
+  rests there for a few beats and picks another spot.
+- **Hunting.** It sees the player and comes for them, by the shortest way,
+  as fast as it can. Next to the player it stops. (It cannot attack yet.)
+- **Searching.** It lost sight of the player and walks to where it last saw
+  them. If the player is not there either, it gives up and wanders again.
+
+A wandering monster that sees the player is startled for half a beat
+before it comes: whoever sees the other first has a head start. A searching
+monster that finds the player again is not: it was after them already.
+
+``take_turn`` does one action and returns how many ticks it took. The
+timeline (see timeline.py) then knows when the monster is next.
+"""
+
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from pyreheart.game.creatures import Creature, Mood
+from pyreheart.game.timeline import TICKS_PER_BEAT
+from pyreheart.local.sight import line_of_sight
+
+if TYPE_CHECKING:
+    from pyreheart.game.game import Game
+
+NO_WAY = np.iinfo(np.int32).max  # in ``Game.steps_to_hero``: no way to the player from here
+
+NOTICE_TICKS = 50  # how long a monster is startled when it first sees the player
+STROLL = 2  # a wandering monster takes this many times longer over a step
+REST_BEATS = (2, 5)  # how long it rests between two strolls: at least, at most
+WANDER_REACH = 8  # how many cells away it picks its next spot, at most
+GIVE_UP_TICKS = 150  # how long it looks around where it lost the player
+
+# The eight cells around a cell, straight ones first: of two equally good
+# steps a monster takes the first, so it does not zigzag without need.
+AROUND = ((0, -1), (1, 0), (0, 1), (-1, 0), (-1, -1), (1, -1), (1, 1), (-1, 1))
+
+
+def take_turn(game: "Game", monster: Creature) -> int:
+    """Let a monster do one thing. Returns how many ticks that takes it."""
+    hero = game.hero
+    if sees(game, monster, hero):
+        monster.last_seen = hero.place
+        was = monster.mood
+        monster.mood = Mood.HUNTING
+        monster.path = []
+        if was is Mood.WANDERING:
+            game.monster_noticed(monster)
+            return NOTICE_TICKS
+        return _hunt(game, monster)  # also when it was searching: it has found them again
+
+    if monster.mood is Mood.HUNTING:
+        # The player slipped out of sight: go and look where they were.
+        monster.mood = Mood.SEARCHING
+        monster.path = game.way_between(monster.place, monster.last_seen)
+    if monster.mood is Mood.SEARCHING:
+        if _walk_on(game, monster):
+            return monster.step_ticks
+        monster.mood = Mood.WANDERING
+        monster.path = []
+        game.monster_gave_up(monster)
+        return GIVE_UP_TICKS
+    return _wander(game, monster)
+
+
+def sees(game: "Game", monster: Creature, other: Creature) -> bool:
+    """True when the monster sees the other creature: close enough for the light, and nothing in between."""
+    distance = np.hypot(other.x - monster.x, other.y - monster.y)
+    if distance > monster.sight_in(game.daylight_here):
+        return False
+    return line_of_sight(game.local, monster.place, other.place)
+
+
+def _hunt(game: "Game", monster: Creature) -> int:
+    """Take one step towards the player, around the other monsters if need be."""
+    hero = game.hero
+    if monster.next_to(hero.x, hero.y):
+        return monster.step_ticks  # it stands ready
+    # Around the monsters that stand next to the player already: so a pack
+    # ends up all around the player, not in a row behind the first. Where
+    # there is no way around them, it walks up behind them.
+    steps = game.steps_to_hero()
+    if steps[monster.place] == NO_WAY:
+        steps = game.steps_to_hero(through_the_ring=True)
+    step = _downhill(game, monster, steps)
+    if step is not None:
+        monster.x, monster.y = step
+    return monster.step_ticks
+
+
+def _downhill(game: "Game", monster: Creature, steps: np.ndarray) -> tuple[int, int] | None:
+    """The free cell around the monster from which the way to the player is shortest.
+
+    ``steps`` tells for every cell how far it is to the player (see
+    ``Game.steps_to_hero``). None when no free cell is closer than the
+    monster is now.
+    """
+    best, closest = None, int(steps[monster.x, monster.y])
+    for step_x, step_y in AROUND:
+        x, y = monster.x + step_x, monster.y + step_y
+        if not game.local.can_stand(x, y) or game.creature_at(x, y) is not None:
+            continue
+        if int(steps[x, y]) < closest:
+            best, closest = (x, y), int(steps[x, y])
+    return best
+
+
+def _wander(game: "Game", monster: Creature) -> int:
+    """Stroll along the way to a spot nearby; having arrived, rest and pick the next spot."""
+    if monster.path and _walk_on(game, monster):
+        return monster.step_ticks * STROLL
+    monster.path = game.way_between(monster.place, _somewhere_near(game, monster))
+    rest = int(game.dice.integers(REST_BEATS[0], REST_BEATS[1] + 1))
+    return rest * TICKS_PER_BEAT
+
+
+def _walk_on(game: "Game", monster: Creature) -> bool:
+    """Take the next step of the monster's path. False when there is none, or someone is in the way."""
+    if not monster.path:
+        return False
+    x, y = monster.path[0]
+    if game.creature_at(x, y) is not None:
+        return False
+    monster.path.pop(0)
+    monster.x, monster.y = x, y
+    return True
+
+
+def _somewhere_near(game: "Game", monster: Creature) -> tuple[int, int]:
+    """Pick a cell near the monster that it can stand on (or else the cell it is on)."""
+    for _ in range(8):
+        step_x, step_y = (int(step) for step in game.dice.integers(-WANDER_REACH, WANDER_REACH + 1, 2))
+        x, y = monster.x + step_x, monster.y + step_y
+        if game.local.can_stand(x, y):
+            return x, y
+    return monster.place

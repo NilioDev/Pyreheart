@@ -430,3 +430,43 @@ def light_local(
         result[~(seen_now | remembered)] = UNSEEN
         cells[layer][..., :3] = result
     cells["ch"][~(seen_now | remembered)] = ord(" ")
+
+
+# A monster the player sees always shows, also under the crown of a tree and
+# in the dark: its letter keeps at least this much of its own colour. On
+# light ground such as snow it is drawn dark instead, like the player.
+CREATURE_SHOWS = 0.78
+CREATURE_ON_LIGHT = 0.28
+LIGHT_GROUND = 140  # ground brighter than this (0 to 255) counts as light
+FULLY_LIT_GROUND = 56  # on ground at least this bright a creature has its full colour
+
+
+def draw_creatures(
+    console: tcod.console.Console,
+    creatures: list,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> None:
+    """Put the letter of every creature in the list on a drawn and lit piece of local map.
+
+    The arguments are those of ``draw_local``; call this after ``light_local``.
+    Give it only the creatures the player sees (see ``Game.monsters_in_sight``).
+    """
+    for creature in creatures:
+        cell_x, cell_y = x + creature.x - camera_x, y + creature.y - camera_y
+        if not (x <= cell_x < x + width and y <= cell_y < y + height):
+            continue
+        colour = np.array(creature.kind.colour, dtype=np.float64)
+        ground = console.rgb["bg"][cell_x, cell_y, :3].astype(np.float64)
+        if ground @ np.array((0.30, 0.59, 0.11)) > LIGHT_GROUND:
+            shown = colour * CREATURE_ON_LIGHT
+        else:
+            # As bright as the ground around it is lit, but never fainter than CREATURE_SHOWS.
+            lit_as_ground = colour * min(1.0, float(ground.max()) / FULLY_LIT_GROUND)
+            shown = np.maximum(lit_as_ground, colour * CREATURE_SHOWS)
+        console.rgb["ch"][cell_x, cell_y] = ord(creature.kind.letter)
+        console.rgb["fg"][cell_x, cell_y, :3] = np.round(shown).astype(np.uint8)

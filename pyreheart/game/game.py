@@ -3,11 +3,24 @@
 from dataclasses import dataclass, field
 
 import numpy as np
+import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell, WeatherChanged
+from pyreheart.game.creatures import PLAYER, Creature, Mood
+from pyreheart.game.encounters import monsters_of
+from pyreheart.game.events import (
+    CombatEnded,
+    CombatStarted,
+    DayBroke,
+    EventBus,
+    LandscapeChanged,
+    NightFell,
+    WeatherChanged,
+)
+from pyreheart.game.minds import take_turn
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
+from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline
 from pyreheart.game.travel import (
     can_enter,
     minutes_to_cross,
@@ -28,17 +41,21 @@ from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import field_of_view, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
+from pyreheart.worldgen.noise import derive_seed
 
 MESSAGES_KEPT = 50  # older messages are forgotten
 SUN_RISES = "The sun rises."
 NIGHT_FALLS = "Night falls."
 ICE_BREAKS = "The ice breaks! You swim ashore."
-# A step on a local map is a few metres and takes a few seconds. How fast
-# time should go there is still open; this is a first guess, to be felt in
-# play. The energy system of the combat trial decides it for real.
+# A step on a local map is a few metres and takes a few seconds: one beat
+# of the timeline (see timeline.py). How many seconds of the clock a beat
+# is, is still open; this is a first guess, to be felt in play.
 LOCAL_STEP_SECONDS = 10
+TICKS_PER_MINUTE = TICKS_PER_BEAT * 60 // LOCAL_STEP_SECONDS
+# How many monsters ahead the forecast of who is next looks, at most.
+FORECAST_AHEAD = 60
+NO_WAY = np.iinfo(np.int32).max  # in ``steps_to_hero``: from here there is no way to the player
 WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
-SECONDS_PER_MINUTE = 60
 ENTER_KEY_HINT = "Enter: go into the forest."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
@@ -85,12 +102,23 @@ class Game:
     # The local map the player walks on, or None while on the world map.
     # A local map is one region of the world up close (see local/).
     local: LocalMap | None = field(default=None, repr=False, compare=False)
-    local_x: int = 0  # where the player stands on the local map
-    local_y: int = 0
+    # The player on the local map, as one of its creatures (see creatures.py).
+    hero: Creature | None = field(default=None, repr=False, compare=False)
+    # The monsters on the local map.
+    monsters: list[Creature] = field(default_factory=list, repr=False, compare=False)
+    # Who is next on the local map (see timeline.py). While the game waits
+    # for the player, the player is not on it: it is the player's turn.
+    timeline: Timeline | None = field(default=None, repr=False, compare=False)
+    # The dice of the local map: every choice a monster leaves to chance.
+    # They start from the seed of the map, so the same game goes the same way.
+    dice: np.random.Generator | None = field(default=None, repr=False, compare=False)
     # The cells of the local map the player sees right now (see local/sight.py).
     local_visible: np.ndarray | None = field(default=None, repr=False, compare=False)
-    # Seconds that passed on a local map but do not make a whole minute yet.
-    _seconds: int = field(default=0, repr=False, compare=False)
+    # Ticks that passed on a local map but do not make a whole minute yet.
+    _ticks: int = field(default=0, repr=False, compare=False)
+    # For every cell how far it is to walk to the player, kept for as long
+    # as the player stands in the same place (see ``steps_to_hero``).
+    _steps_to_hero: dict = field(default_factory=dict, repr=False, compare=False)
 
     @classmethod
     def new(cls, seed: int, weather_number: int | None = None) -> "Game":
@@ -142,11 +170,7 @@ class Game:
         On the world map that is an hour; on a local map it is as long as a step.
         """
         if self.local is not None:
-            sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
-            self._pass_local_turn(LOCAL_STEP_SECONDS)
-            self._look_around()
-            self._notice_the_sun(sun_was_up)
-            self._notice_the_weather(weather_was)
+            self._hero_acted(TICKS_PER_BEAT)
             return Step(moved=False, minutes=0, message=None)
         before = _landscape(self.world_now, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
@@ -174,17 +198,22 @@ class Game:
             name = _biome_name(self.world_now, self.player_x, self.player_y)
             message = f"No way into the {name} yet. Find a forest."
         else:
-            self.local = generate_forest(self.world, self.player_x, self.player_y)
-            self.local_x, self.local_y = self.local.arrival
-            self._look_around()
+            self.arrive_on(generate_forest(self.world, self.player_x, self.player_y))
             message = f"You walk into the {_biome_name(self.world, self.player_x, self.player_y)}."
         self._tell(message)
         return message
 
     def leave_region(self) -> str:
         """Go back from the local map to the world map, in the same region."""
+        if self.in_a_fight:
+            self.events.publish(CombatEnded())
         self.local = None
         self.local_visible = None
+        self.hero = None
+        self.monsters = []
+        self.timeline = None
+        self.dice = None
+        self._steps_to_hero = {}
         message = "You leave the forest."
         self._tell(message)
         return message
@@ -192,8 +221,9 @@ class Game:
     def _step_on_local_map(self, step_x: int, step_y: int) -> Step:
         """Walk one cell on the local map. Walking off its edge leaves the region.
 
-        Tree trunks, fallen trees, walls and pillars stop the player, and
-        cost no time. Under the crown of a tree the player walks on.
+        Tree trunks, fallen trees, walls, pillars and monsters stop the
+        player, and that costs no time. Under the crown of a tree the player
+        walks on. A step takes one beat; then the monsters act.
         """
         local = self.local
         x, y = self.local_x + step_x, self.local_y + step_y
@@ -209,13 +239,189 @@ class Game:
                 message = BLOCKED_BY.get(local.ground_at(x, y), "Something is in the way.")
             self._tell(message)
             return Step(moved=False, minutes=0, message=message)
-        sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
+        monster = self.creature_at(x, y)
+        if monster is not None:
+            message = f"A {monster.kind.name.lower()} is in the way."
+            self._tell(message)
+            return Step(moved=False, minutes=0, message=message)
         self.local_x, self.local_y = x, y
-        minutes = self._pass_local_turn(LOCAL_STEP_SECONDS)
+        self._steps_to_hero = {}  # the player moved: the ways to them are others now
+        minutes = self._hero_acted(self.hero.step_ticks)
+        return Step(moved=True, minutes=minutes, message=None)
+
+    # ----- Who is next on the local map (see timeline.py) -----
+
+    @property
+    def local_x(self) -> int:
+        """Where the player stands on the local map."""
+        return self.hero.x if self.hero is not None else 0
+
+    @local_x.setter
+    def local_x(self, x: int) -> None:
+        self.hero.x = x
+
+    @property
+    def local_y(self) -> int:
+        return self.hero.y if self.hero is not None else 0
+
+    @local_y.setter
+    def local_y(self, y: int) -> None:
+        self.hero.y = y
+
+    def arrive_on(self, local: LocalMap, monsters: list[Creature] | None = None) -> None:
+        """Put the player on a local map, with its monsters and a fresh timeline.
+
+        ``monsters`` are the monsters to meet there; left out, they are the
+        ones that live on the map (see encounters.py). Tests give their own.
+        """
+        self.local = local
+        self.hero = Creature(PLAYER, *local.arrival)
+        self.timeline = Timeline()
+        self.dice = np.random.default_rng(derive_seed(local.seed, "creatures"))
+        self.monsters = []
+        self._steps_to_hero = {}
+        for monster in monsters_of(local, self.dice) if monsters is None else monsters:
+            self.add_monster(monster)
         self._look_around()
+
+    def add_monster(self, monster: Creature, ticks_from_now: int | None = None) -> None:
+        """Put a monster on the local map; it acts for the first time ``ticks_from_now`` from now.
+
+        Left out, that moment is picked by the dice, somewhere within the
+        monster's first step: not all monsters move at the same moment.
+        """
+        if ticks_from_now is None:
+            ticks_from_now = int(self.dice.integers(monster.step_ticks)) + 1
+        self.monsters.append(monster)
+        self.timeline.put(monster, ticks_from_now, Rank.MONSTER)
+
+    def _hero_acted(self, ticks: int) -> int:
+        """The player did something that takes ``ticks`` ticks: now the others act.
+
+        What the player did has happened already. The player is busy for
+        ``ticks`` ticks; everyone whose moment comes in that time acts, in
+        the order of the timeline, until it is the player's turn again.
+        Returns the whole minutes that passed on the clock.
+        """
+        sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
+        self._look_around()
+        hero, timeline = self.hero, self.timeline
+        timeline.put(hero, ticks, Rank.PLAYER)
+        while True:
+            next_up = timeline.take_next()
+            if next_up is hero:
+                break
+            if isinstance(next_up, Creature):
+                timeline.put(next_up, take_turn(self, next_up), Rank.MONSTER)
+            else:
+                next_up(self)  # a happening: something that takes place at this moment
+        self._ticks += ticks
+        minutes, self._ticks = divmod(self._ticks, TICKS_PER_MINUTE)
+        self._pass_turn(minutes)
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
-        return Step(moved=True, minutes=minutes, message=None)
+        return minutes
+
+    def creature_at(self, x: int, y: int) -> Creature | None:
+        """The creature that stands in the cell (x, y) of the local map: a monster or the player."""
+        for creature in (self.hero, *self.monsters):
+            if creature.place == (x, y):
+                return creature
+        return None
+
+    def monster_in_sight_at(self, x: int, y: int) -> Creature | None:
+        """The monster in the cell (x, y), if the player sees it right now."""
+        creature = self.creature_at(x, y)
+        if creature is None or creature.is_player or not self.local_visible[x, y]:
+            return None
+        return creature
+
+    @property
+    def monsters_in_sight(self) -> list[Creature]:
+        """The monsters the player sees right now."""
+        return [monster for monster in self.monsters if self.local_visible[monster.x, monster.y]]
+
+    def who_is_next(self, count: int) -> list[Creature]:
+        """Forecast who acts next, the player first: the player and the monsters that hunt them.
+
+        It assumes that everyone keeps doing ordinary steps at their own
+        speed (see ``Timeline.order_ahead``). A monster the player does not
+        see is left out: the forecast gives nothing away. So is a monster
+        that only wanders: nobody can tell when it will take its next stroll.
+        """
+        hero, timeline = self.hero, self.timeline
+        timeline.put(hero, 0, Rank.PLAYER)  # only for the forecast: it is the player's turn now
+        ahead = timeline.order_ahead(FORECAST_AHEAD, lambda who: getattr(who, "step_ticks", None))
+        timeline.remove(hero)
+        in_sight = self.monsters_in_sight
+        shown = [
+            who for who in ahead
+            if who is hero or (who in in_sight and who.mood is Mood.HUNTING)
+        ]  # fmt: skip
+        return shown[:count]
+
+    def beats_until(self, monster: Creature) -> float:
+        """In how many beats from now this monster acts."""
+        return self.timeline.ticks_until(monster) / TICKS_PER_BEAT
+
+    @property
+    def in_a_fight(self) -> bool:
+        """True while a monster is after the player: it hunts them or searches for them."""
+        return any(monster.mood is not Mood.WANDERING for monster in self.monsters)
+
+    def monster_noticed(self, monster: Creature) -> None:
+        """A monster saw the player and starts to hunt (its mood has changed already)."""
+        others = [other for other in self.monsters if other is not monster]
+        if all(other.mood is Mood.WANDERING for other in others):
+            self.events.publish(CombatStarted())
+        if self.local_visible[monster.x, monster.y]:
+            self._tell(f"A {monster.kind.name.lower()} has seen you.")
+
+    def monster_gave_up(self, monster: Creature) -> None:
+        """A monster lost the player for good and wanders again (its mood has changed already)."""
+        if not self.in_a_fight:
+            self.events.publish(CombatEnded())
+
+    def steps_to_hero(self, through_the_ring: bool = False) -> np.ndarray:
+        """For every cell of the local map how far it is to walk to the player.
+
+        A straight step counts 2 and a diagonal step 3, so the shortest way
+        is also the straightest. A hunting monster walks "downhill" on this
+        map: to the cell around it with the lowest number.
+
+        The monsters that stand next to the player already will not move
+        aside, so their cells count as closed: the numbers lead the others
+        around them, to a free cell next to the player. From a cell with
+        NO_WAY there is no such way. ``through_the_ring`` gives the map
+        without closed cells: the way to walk up behind the others.
+
+        Both maps are kept until the player or the ring around them moves,
+        and serve all monsters together.
+        """
+        ring = frozenset() if through_the_ring else frozenset(
+            monster.place for monster in self.monsters if monster.next_to(*self.hero.place)
+        )  # fmt: skip
+        key = (self.hero.place, ring)
+        if key not in self._steps_to_hero:
+            steps = np.full(self.local.ground.shape, NO_WAY, dtype=np.int32)
+            steps[self.hero.place] = 0
+            cost = self.local.walkable.astype(np.int8)
+            for place in ring:
+                cost[place] = 0
+            tcod.path.dijkstra2d(steps, cost, cardinal=2, diagonal=3, out=steps)
+            self._steps_to_hero[key] = steps
+        return self._steps_to_hero[key]
+
+    def way_between(self, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]]:
+        """The cells of the shortest way to walk from ``start`` to ``goal``, without ``start``.
+
+        Empty when there is no way, or when ``start`` is the goal.
+        """
+        graph = tcod.path.SimpleGraph(cost=self.local.walkable.astype(np.int8), cardinal=2, diagonal=3)
+        finder = tcod.path.Pathfinder(graph)
+        finder.add_root(start)
+        way = [tuple(cell) for cell in finder.path_to(goal).tolist()]
+        return way[1:] if way and way[0] == tuple(start) else []
 
     @property
     def daylight_here(self) -> float:
@@ -232,17 +438,6 @@ class Game:
         radius = sight_radius(self.daylight_here)
         self.local_visible = field_of_view(self.local, self.local_x, self.local_y, radius)
         self.local.explored |= self.local_visible
-
-    def _pass_local_turn(self, seconds: int) -> int:
-        """One turn on a local map: a few seconds pass. Returns the whole minutes that passed.
-
-        The clock counts whole minutes, so the seconds are saved up until
-        they make a minute.
-        """
-        self._seconds += seconds
-        minutes, self._seconds = divmod(self._seconds, SECONDS_PER_MINUTE)
-        self._pass_turn(minutes)
-        return minutes
 
     @property
     def world_now(self) -> World:

@@ -14,9 +14,14 @@ lantern reaches and a little beyond in the moonlight.
 
 What the player has seen once is remembered: it stays on the screen, dimmed,
 as the player last saw it.
+
+Monsters see by the same rules (``line_of_sight``). Because a trunk hides
+only what stands close behind it, whoever stands behind a tree sees further
+than they are seen: a tree is a place to hide, for the player and for a wolf.
 """
 
 import numpy as np
+import tcod.los
 import tcod.map
 from tcod import libtcodpy
 
@@ -84,3 +89,20 @@ def _fov(transparent: np.ndarray, x: int, y: int, radius: int) -> np.ndarray:
         light_walls=True,
         algorithm=libtcodpy.FOV_SYMMETRIC_SHADOWCAST,
     )
+
+
+def line_of_sight(local: LocalMap, eye: tuple[int, int], target: tuple[int, int]) -> bool:
+    """True when someone at ``eye`` can see the cell ``target``, however far it is.
+
+    The rules are those of ``field_of_view``, along one straight line: a
+    wall or a pillar on the line blocks it, a trunk only when the target
+    stands close behind it.
+    """
+    between = tcod.los.bresenham(eye, target)[1:-1]
+    for x, y in between.tolist():
+        ground = Ground(int(local.ground[x, y]))
+        if ground in (Ground.WALL, Ground.PILLAR):
+            return False
+        if ground is Ground.TRUNK and np.hypot(target[0] - x, target[1] - y) <= TRUNK_SHADOW:
+            return False
+    return True
