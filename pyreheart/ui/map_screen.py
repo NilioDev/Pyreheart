@@ -30,13 +30,14 @@ from pyreheart.game.clock import (
 )
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
+from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
-from pyreheart.render.local_view import draw_local, light_local, local_cells
+from pyreheart.render.local_view import draw_creatures, draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
@@ -56,6 +57,7 @@ SCROLL_MARGIN = 6
 LOCAL_SCROLL_MARGIN = 12
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
+WHO_IS_NEXT_SHOWN = 8  # how many letters the row of who is next holds
 # Day and night show on the normal map. The other views are charts of the
 # world (height, temperature, rainfall) and keep their colours at any hour.
 LIT_VIEW = "biome"
@@ -286,6 +288,8 @@ class MapScreen:
         else:
             self._draw_world_map(console)
         self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
+        if self.game.on_local_map:
+            self._draw_who_is_next(console)
         looking = self.look is not None
         title = "LOOKING AT" if looking else "LOCATION"
         self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
@@ -314,6 +318,10 @@ class MapScreen:
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
             area.x, area.y, frame, flashes=self.animate,
+        )  # fmt: skip
+        draw_creatures(
+            console, game.monsters_in_sight, self.local_camera_x, self.local_camera_y,
+            area.x, area.y, area.width, area.height,
         )  # fmt: skip
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
@@ -484,15 +492,35 @@ class MapScreen:
 
     def _journey_lines(self) -> list[str]:
         game, world = self.game, self.world
-        return [
+        lines = [
             game.clock.describe_date(),
             f"{game.clock.describe_time()}  {game.part_of_day}",
             game.weather_in_words,
             f"Turn {game.turn}",
+        ]
+        if game.on_local_map:
+            return lines  # the last lines are for who is next (see ``_draw_who_is_next``)
+        return lines + [
             f"Seed {world.seed}",
             f"{world.width} x {world.height} regions",
             f"View: {self.view}",
         ]
+
+    def _draw_who_is_next(self, console: tcod.console.Console) -> None:
+        """Show who acts next while a monster the player sees is after them.
+
+        A row of letters, the player first: "@ w w @ w T" means you, the
+        wolf twice, you, the wolf, the troll. It is a forecast that assumes
+        everyone keeps taking ordinary steps (see ``Game.who_is_next``).
+        """
+        order = self.game.who_is_next(WHO_IS_NEXT_SHOWN)
+        if all(creature.is_player for creature in order):
+            return
+        inner = JOURNEY_PANEL.inner
+        row = inner.y + inner.height - 2
+        console.print(inner.x + 1, row, "Who is next", fg=DIM)
+        for place, creature in enumerate(order):
+            console.print(inner.x + 1 + 2 * place, row + 1, creature.kind.letter, fg=creature.kind.colour)
 
     def _location_lines(self) -> list[str]:
         """Tell about the region under the mouse, or else where the player stands."""
@@ -523,6 +551,17 @@ class MapScreen:
         local = game.local
         x, y = self.look or (game.local_x, game.local_y)
         tree, crown = local.tree_at(x, y), local.crown_over(x, y)
+        monster = game.monster_in_sight_at(x, y)
+        if monster is not None:
+            return [
+                monster.kind.name,
+                monster.mood.value.capitalize(),
+                f"Acts in {game.beats_until(monster):.1f} beats",
+                f"A step: {beats(monster.step_ticks):.1f} beats",
+                GROUND_NAMES[local.ground_at(x, y)],
+                f"Region {local.region_x}, {local.region_y}",
+                f"Cell   {x}, {y}",
+            ]
         if tree is not None:
             first, second = tree.name, "Trunk"
         else:
