@@ -1,0 +1,105 @@
+"""The season and the weather on a local map."""
+
+import dataclasses
+
+import numpy as np
+import pytest
+
+from pyreheart.local import Ground, generate_forest
+from pyreheart.local.forest import ENTERABLE_BIOMES
+from pyreheart.local.trees import FULL_BLOCKS
+from pyreheart.render.local_season import (
+    BROADLEAVED, SUMMER, TWIGS, LocalSeason, season_of_region,
+)
+from pyreheart.render.local_view import local_cells
+from pyreheart.render.local_weather import paint_local_weather, weather_over
+from pyreheart.game.weather import weather_now
+from pyreheart.game.clock import Clock
+from pyreheart.ui.panels import new_console
+from pyreheart.worldgen import generate_world
+
+WINTER = LocalSeason(0.0, 0.0, 0.0, 1.0, 0.0, False)
+AUTUMN = LocalSeason(0.0, 0.0, 1.0, 0.0, 0.0, False)
+SNOWED_IN = LocalSeason(0.0, 0.0, 0.0, 1.0, 1.0, True)
+
+
+@pytest.fixture(scope="module")
+def world():
+    return generate_world(1)
+
+
+@pytest.fixture(scope="module")
+def forest(world):
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    return generate_forest(world, int(xs[0]), int(ys[0]))
+
+
+def broadleaved_crown_cells(local):
+    """Full crown cells on top that belong to a broadleaved tree."""
+    cells = []
+    for number, tree in enumerate(local.trees):
+        if tree.kind in BROADLEAVED:
+            for x, y, block in tree.crown_cells():
+                if local.inside(x, y) and local.canopy[x, y] == number and block in FULL_BLOCKS:
+                    if local.ground[x, y] not in (Ground.TRUNK, Ground.LOG):
+                        cells.append((x, y))
+    return cells
+
+
+def test_the_season_of_a_region_follows_the_year(world):
+    season = season_of_region(world, 33, 73, 0.375)  # midsummer
+    assert season.summer == 1.0 and season.snow == 0.0
+    cold = season_of_region(world, 33, 2, 0.875)  # deep winter near the pole
+    assert cold.winter == 1.0
+
+
+def test_broadleaved_trees_stand_bare_in_winter(forest):
+    cells = broadleaved_crown_cells(forest)
+    assert cells
+    summer, winter = local_cells(forest, SUMMER), local_cells(forest, WINTER)
+    assert all(winter.characters[cell] == ord(TWIGS) for cell in cells)
+    assert not any(summer.characters[cell] == ord(TWIGS) for cell in cells)
+
+
+def test_autumn_colours_the_leaves(forest):
+    cells = tuple(np.array(broadleaved_crown_cells(forest)).T)
+    summer, autumn = local_cells(forest, SUMMER), local_cells(forest, AUTUMN)
+    # Summer crowns are green; autumn crowns are more red than green.
+    green = summer.ground[cells].astype(int)
+    red = autumn.ground[cells].astype(int)
+    assert (green[:, 1] > green[:, 0]).mean() > 0.9
+    assert (red[:, 0] > red[:, 1]).mean() > 0.9
+
+
+def test_snow_whitens_the_ground_and_freezes_the_brook(forest):
+    summer, snowed = local_cells(forest, SUMMER), local_cells(forest, SNOWED_IN)
+    open_ground = (forest.ground == Ground.GRASS) & (forest.canopy < 0)
+    assert snowed.ground[open_ground].mean() > summer.ground[open_ground].mean() + 80
+    brook = forest.ground == Ground.BROOK
+    assert brook.any()
+    assert not np.isin(snowed.characters[brook], [ord("≈"), ord("~")]).any()
+
+
+def test_rain_falls_on_the_local_map_and_a_clear_sky_leaves_it(world, forest):
+    clear = weather_now(
+        world, 1, Clock(600), first_column=forest.region_x, first_row=forest.region_y, width=1, height=1
+    )
+    clear = dataclasses.replace(
+        clear, cloud=np.zeros((1, 1)), rain=np.zeros((1, 1)), mist=np.zeros((1, 1)),
+        gale=np.zeros((1, 1)), sandstorm=np.zeros((1, 1)), blizzard=np.zeros((1, 1)),
+    )  # fmt: skip
+    rainy = dataclasses.replace(clear, cloud=np.full((1, 1), 0.9), rain=np.full((1, 1), 0.8))
+    assert weather_over(rainy, 7, 5).rain.shape == (7, 5)
+    look = local_cells(forest)
+    pictures = []
+    for weather in (clear, rainy):
+        console = new_console()
+        from pyreheart.render.local_view import draw_local
+
+        draw_local(console, forest, look, 0, 0, 0, 0, 80, 35)
+        before = console.rgb.copy()
+        paint_local_weather(console, world, forest, weather, 0, 0, 0, 0, 80, 35)
+        pictures.append((before, console.rgb.copy()))
+    (before, after), (rain_before, rain_after) = pictures
+    assert np.array_equal(before["ch"], after["ch"])
+    assert (rain_after["ch"] == ord("/")).sum() > 50 or (rain_after["ch"] != rain_before["ch"]).sum() > 50

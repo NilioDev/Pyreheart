@@ -34,6 +34,9 @@ from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
+from pyreheart.render.local_season import (
+    SUMMER, TWIGS, LocalSeason, crown_colours, season_the_ground, snow_on_crown,
+)
 from pyreheart.render.world_view import calm_colours
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
@@ -77,6 +80,8 @@ LOOKS = {
     ),
 }  # fmt: skip
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
+# The ground that changes colour through the year (see local_season.py).
+GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH)
 
 
 @dataclass(frozen=True)
@@ -120,6 +125,7 @@ LEAF_BRIGHTER = 1.28  # the leaf characters are this much lighter than their cro
 # first radius the crowns are as see-through as they get, at the second they
 # are whole again. In between they fade, so the circle has a soft edge.
 SEE_THROUGH_INNER = 2.5
+BARE_SHADOW = 0.3  # a bare tree throws this much of its summer shadow
 SEE_THROUGH_OUTER = 5.5
 # How see-through a crown gets: 1.0 would take it away completely. A trace of
 # its green stays, so the player still knows they stand under a tree.
@@ -150,10 +156,13 @@ class LocalLook(NamedTuple):
     crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
 
 
-def local_cells(local: LocalMap) -> LocalLook:
-    """Return the look of a whole local map, with and without the crowns of its trees."""
-    with_crowns = _cells(local, crowns=True)
-    bare = _cells(local, crowns=False)
+def local_cells(local: LocalMap, season: LocalSeason = SUMMER) -> LocalLook:
+    """Return the look of a whole local map, with and without the crowns of its trees.
+
+    ``season`` is the time of year in the region (see local_season.py).
+    """
+    with_crowns = _cells(local, True, season)
+    bare = _cells(local, False, season)
     crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
     if KEEP_CROWN_EDGE:
         # Only the cells that are all crown fade; the half blocks at the edge stay.
@@ -172,7 +181,9 @@ def _full_crown_cells(local: LocalMap) -> np.ndarray:
     return full
 
 
-def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+def _cells(
+    local: LocalMap, crowns: bool, season: LocalSeason = SUMMER
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the characters, text colours and ground colours of a whole local map.
 
     With ``crowns`` False the trees are only their trunks and their shadows.
@@ -199,9 +210,13 @@ def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.nd
         text[here] = colour
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
+    season_the_ground(
+        season, local.biome, local.ground, variety, characters, text, ground_colour,
+        GROWS_WITH_THE_YEAR, (Ground.BROOK,),
+    )  # fmt: skip
     _turn_logs(local, characters)
     under_characters, under_text = characters.copy(), text.copy()
-    _draw_trees(local, characters, text, ground_colour, crisp, crowns)
+    _draw_trees(local, characters, text, ground_colour, crisp, crowns, season)
     if crowns and SHOWS_THROUGH:
         through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
         characters[through] = under_characters[through]
@@ -227,6 +242,7 @@ def _draw_trees(
     ground_colour: np.ndarray,
     crisp: np.ndarray,
     crowns: bool = True,
+    season: LocalSeason = SUMMER,
 ) -> None:
     """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
 
@@ -243,25 +259,38 @@ def _draw_trees(
     trunk_xs = np.array([tree.x for tree in trees])
     trunk_ys = np.array([tree.y for tree in trees])
     own_shade = 1.0 + TREE_SHADES * (hash01(shade_seed, trunk_xs, trunk_ys) - 0.5)
+    picks = hash01(derive_seed(local.seed, "autumn"), trunk_xs, trunk_ys)
+    seasoned = [
+        crown_colours(tree.kind, TREE_LOOKS[tree.kind].light, TREE_LOOKS[tree.kind].dark, pick, season)
+        for tree, pick in zip(trees, picks)
+    ]
+    snow_seed = derive_seed(local.seed, "snow on crowns")
 
-    for tree in trees:
+    for tree, (_, _, bare) in zip(trees, seasoned):
         shadow = TREE_LOOKS[tree.kind].shadow
+        if bare:
+            shadow = 1.0 - (1.0 - shadow) * BARE_SHADOW
         for x, y, block in tree.crown_cells():
             # The light comes from the north-west, so the shadow falls one cell to the south-east.
             if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
                 ground_colour[x + 1, y + 1] *= shadow
 
-    for tree, shade in zip(trees if crowns else [], own_shade):
+    for tree, shade, (light, dark, bare) in zip(trees if crowns else [], own_shade, seasoned):
         look = TREE_LOOKS[tree.kind]
         half_reach = tree.reach / 2.0
         for x, y, block in tree.crown_cells():
             if not local.inside(x, y):
                 continue
             # From 1.0 on the side of the light to 0.0 on the side of the shadow.
-            towards_light = 0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach
-            green = (look.dark + (look.light - look.dark) * np.clip(towards_light, 0.0, 1.0)) * shade
+            towards_light = float(np.clip(0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach, 0.0, 1.0))
+            green = (dark + (light - dark) * towards_light) * shade
             crisp[x, y] = True
-            if block in FULL_BLOCKS:
+            if bare:
+                # Only twigs are left: the ground shows through them.
+                characters[x, y] = ord(TWIGS if block in FULL_BLOCKS else block)
+                text[x, y] = green
+            elif block in FULL_BLOCKS:
+                green = snow_on_crown(green, tree.kind, float(hash01(snow_seed, x, y)[0]), towards_light, season)
                 ground_colour[x, y] = green
                 characters[x, y] = ord(" ")
                 start = 0.0

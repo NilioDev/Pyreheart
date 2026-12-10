@@ -162,20 +162,40 @@ def paint_weather(
     cells = console.rgb[x : x + width, y : y + height]
     columns = camera_x + np.arange(width)[:, np.newaxis] + np.zeros((1, height), dtype=int)
     rows = camera_y + np.arange(height)[np.newaxis, :] + np.zeros((width, 1), dtype=int)
+    lines = _lines_to_keep(world, columns, rows)
+    paint_weather_on(cells, weather, columns, rows, lines, _sea(world, columns, rows), frame)
+
+
+def paint_weather_on(
+    cells: np.ndarray,
+    weather: Weather,
+    columns: np.ndarray,
+    rows: np.ndarray,
+    lines: np.ndarray,
+    sea: np.ndarray,
+    frame: int = 0,
+) -> None:
+    """Paint the weather over drawn cells of any map: the world map or a local map.
+
+    ``cells`` is a piece of ``console.rgb``. Every other grid has its shape:
+    ``weather`` holds the weather over each cell, ``columns`` and ``rows``
+    say where each cell lies (they pick the pattern of rain and snow),
+    ``lines`` is True where a line must never be covered (a river, a pass)
+    and ``sea`` is True over open water.
+    """
     text = cells["fg"][..., :3].astype(float)
     ground = cells["bg"][..., :3].astype(float)
     characters = cells["ch"].copy()
     falling = weather.rain > 0.0
     rain = np.where(falling & ~weather.snowing, weather.rain, 0.0)
     snow = np.where(falling & weather.snowing, weather.rain, 0.0)
-    lines = _lines_to_keep(world, columns, rows)
 
     text, ground = _cloud_shadow(text, ground, weather.cloud)
     text, ground = _mist(text, ground, weather.mist, lines, columns, rows, frame)
     # The wind streams along the rows: to the east or to the west.
     direction = np.where(weather.wind_east, 1, -1)
     gust = _gusts(columns, rows, direction, frame)
-    storm, sea = _storm_wind(world, weather, columns, rows)
+    storm = _storm_wind(weather)
     driven = (storm > RAIN_DRIVES_FROM) & (rain > RAIN_STROKES_FROM)  # rain that rides in the wind
     text, ground = _rain(text, ground, characters, rain, lines | driven, columns, rows, frame)
     text, ground = _rain_curtains(text, ground, rain, storm * gust, lines)
@@ -285,20 +305,24 @@ def _gusts(columns, rows, direction, frame: int) -> np.ndarray:
     return np.clip(wave * 2.2 + 0.5, 0.0, 1.0)
 
 
-def _storm_wind(world: World, weather: Weather, columns, rows):
-    """Return how hard the storm blows over open land and sea, and where the sea is.
+def _sea(world: World, columns, rows) -> np.ndarray:
+    """Return which cells of the world map are sea (beyond the edge of the map too)."""
+    inside = (columns >= 0) & (columns < world.width) & (rows >= 0) & (rows < world.height)
+    x_on_map = np.clip(columns, 0, world.width - 1)
+    y_on_map = np.clip(rows, 0, world.height - 1)
+    return ~(inside & world.land[x_on_map, y_on_map])
+
+
+def _storm_wind(weather: Weather):
+    """Return how hard the storm blows over open land and sea.
 
     The strength runs from 0.0 to 1.0. It is 0.0 where a blizzard or a
     sandstorm has taken the place of the storm: those have a look of their own.
     """
-    inside = (columns >= 0) & (columns < world.width) & (rows >= 0) & (rows < world.height)
-    x_on_map = np.clip(columns, 0, world.width - 1)
-    y_on_map = np.clip(rows, 0, world.height - 1)
-    sea = ~(inside & world.land[x_on_map, y_on_map])
     storm = (weather.gale - STORM_WIND_FROM) / (STORM_WIND_FULL - STORM_WIND_FROM)
     for other in (weather.blizzard, weather.sandstorm):
         storm = storm * (1.0 - np.clip(other / STORM_GIVES_WAY, 0.0, 1.0))
-    return np.clip(storm, 0.0, 1.0), sea
+    return np.clip(storm, 0.0, 1.0)
 
 
 def _rain_curtains(text, ground, rain, gust_of_storm, lines):
@@ -535,18 +559,28 @@ def paint_aurora(
     width: int,
     height: int,
     frame: int = 0,
+    lines: np.ndarray | None = None,
+    size: float = 1.0,
+    strength: float = 1.0,
 ) -> None:
     """Let the northern lights shine over a drawn piece of map.
 
     Call this after ``light_the_map``: the lights are brightest in the
-    darkest night. The arguments are those of ``paint_weather``.
+    darkest night. The arguments are those of ``paint_weather``. On a local
+    map, pass ``lines`` (see ``paint_weather_on``): there the world has no
+    rivers or passes to keep. ``size`` makes the curtains that many times
+    wider and ``strength`` dims them: up close a cell is much smaller than a
+    region, and the sky should not drown the forest.
     """
-    aurora = weather.aurora
+    aurora = weather.aurora * strength
     if not (aurora > 0.0).any():
         return
     cells = console.rgb[x : x + width, y : y + height]
     columns = camera_x + np.arange(width)[:, np.newaxis] + np.zeros((1, height))
     rows = camera_y + np.arange(height)[np.newaxis, :] + np.zeros((width, 1))
+    if lines is None:
+        lines = _lines_to_keep(world, columns.astype(int), rows.astype(int))
+    columns, rows = columns / size, rows / size
     text = cells["fg"][..., :3].astype(float)
     ground = cells["bg"][..., :3].astype(float)
     # Curtains: narrow rays that hang down the map and sway slowly ...
@@ -560,7 +594,7 @@ def paint_aurora(
     colour = AURORA_GREEN + (AURORA_VIOLET - AURORA_GREEN) * np.clip(violet, 0.0, 1.0)[..., np.newaxis]
 
     dim = (aurora * AURORA_DIMS_THE_NIGHT)[..., np.newaxis]
-    lines = _lines_to_keep(world, columns.astype(int), rows.astype(int))
+
     over_text = np.where(lines, AURORA_OVER_LINES, 1.0)[..., np.newaxis]
     ground = _fade(ground * (1.0 - dim), colour * 0.7, curtain * AURORA_ON_GROUND)
     text = _fade(text * (1.0 - dim * 0.6 * over_text), colour * 1.05, curtain * AURORA_ON_TEXT * over_text)
