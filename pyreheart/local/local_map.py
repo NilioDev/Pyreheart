@@ -8,7 +8,7 @@ Like the world, a local map is a set of grids (numpy arrays) indexed
 ``[x, y]``: x counts cells from west to east, y from north to south.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import IntEnum
 
 import numpy as np
@@ -69,6 +69,12 @@ class LocalMap:
     # Which crown hangs over every cell: the place of that tree in ``trees``,
     # or -1 where the sky is open. Where crowns overlap it is the tree on top.
     canopy: np.ndarray
+    # True for every cell the player has seen at least once on this visit.
+    explored: np.ndarray = field(default=None, repr=False)
+
+    def __post_init__(self) -> None:
+        if self.explored is None:
+            self.explored = np.zeros(self.ground.shape, dtype=bool)
 
     @property
     def width(self) -> int:

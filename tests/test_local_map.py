@@ -228,3 +228,64 @@ def test_fallen_trees_show_through_the_crowns(world):
     under = (local.ground == Ground.LOG) & (local.canopy >= 0)
     assert under.any()
     assert np.isin(look.characters[under], [ord("═"), ord("║")]).all()
+
+
+def test_trunks_and_walls_block_sight(world):
+    from pyreheart.local.sight import field_of_view
+
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    seen = field_of_view(local, *local.arrival, radius=60)
+    # The player sees where they stand, and the trunks that throw a shadow.
+    assert seen[local.arrival]
+    trunks = local.ground == int(Ground.TRUNK)
+    assert (seen & trunks).any()
+    # Something lies hidden: the inside of the ruin, or close behind a trunk.
+    walkable = ~np.isin(local.ground, [int(ground) for ground in SOLID])
+    reach = np.hypot(*np.indices(local.ground.shape) - np.array(local.arrival)[:, None, None]) <= 60
+    assert (walkable & reach & ~seen).any()
+
+
+def test_a_trunk_hides_only_what_lies_close_behind_it():
+    from pyreheart.local.local_map import LocalMap
+    from pyreheart.local.sight import TRUNK_SHADOW, field_of_view
+
+    ground = np.zeros((40, 9), dtype=np.int8)
+    ground[5, 4] = Ground.TRUNK
+    local = LocalMap(0, 0, 1, 0, ground, np.zeros_like(ground, dtype=np.float32), (1, 4), None, [], np.full(ground.shape, -1, dtype=np.int16))
+    seen = field_of_view(local, 1, 4, radius=60)
+    assert seen[5, 4]  # the trunk itself
+    assert not seen[6, 4]  # right behind it
+    assert seen[5 + TRUNK_SHADOW + 2, 4]  # further on the player looks past it
+    ground[5, 4] = Ground.WALL
+    assert not field_of_view(local, 1, 4, radius=60)[30, 4]  # a wall hides all behind it
+
+
+def test_the_night_shrinks_sight_and_the_map_remembers():
+    from pyreheart.local.sight import NIGHT_SIGHT, sight_radius
+
+    assert sight_radius(1.0) > sight_radius(0.5) > sight_radius(0.0) == NIGHT_SIGHT
+    game = game_in_a_forest()
+    game.enter_region()
+    seen_first = game.local.explored.sum()
+    assert seen_first == game.local_visible.sum()
+    for _ in range(15):
+        game.step(1, 0)
+    # What was seen stays remembered, and walking shows more.
+    assert game.local.explored.sum() > seen_first
+    assert not (game.local_visible & ~game.local.explored).any()
+
+
+def test_cells_never_seen_stay_black():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    screen.game.player_x, screen.game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    game = screen.game
+    console = new_console()
+    screen.draw(console)
+    never = ~game.local.explored
+    for x in range(MAP_AREA.width):
+        for y in range(MAP_AREA.height):
+            mx, my = x + screen.local_camera_x, y + screen.local_camera_y
+            if game.local.inside(mx, my) and never[mx, my]:
+                assert console.rgb["ch"][x, y] == ord(" ")
