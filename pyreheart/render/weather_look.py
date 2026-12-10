@@ -255,15 +255,20 @@ def _rain(text, ground, characters, rain, no_strokes, columns, rows, frame: int)
     ground = _fade(ground, RAIN_VEIL, veil) * shimmer[..., np.newaxis]
 
     # Every drop is a short slanted stroke: a bright head and a faint tail
-    # behind it. All drops fall the same way, each along its own diagonal.
+    # behind it. All drops fall the same way, along the diagonals. Whether a
+    # drop falls is chosen per drop, not per diagonal, so the rain is spread
+    # at random and does not fall in bands.
     diagonal = columns + rows
     along = rows - frame + (hash01(32, diagonal) * RAIN_GAP).astype(int)
     share = (RAIN_SHARE + 0.35 * downpour) * np.clip(rain * 1.5, 0.0, 1.0)
-    dropping = (hash01(31, diagonal) < share) & (rain > RAIN_STROKES_FROM) & ~no_strokes
-    tail = dropping & ((along + 1) % RAIN_GAP == 0)
+    falls = (rain > RAIN_STROKES_FROM) & ~no_strokes
+    # A drop keeps its number as it falls: row and frame grow together.
+    drop = np.floor_divide(along, RAIN_GAP)
+    tail = falls & ((along + 1) % RAIN_GAP == 0)
+    tail &= hash01(31, diagonal, np.floor_divide(along + 1, RAIN_GAP)) < share
     characters[tail] = ord("/")
     text[tail] = _fade(ground[tail], RAIN_STROKE, 0.38)
-    head = dropping & (along % RAIN_GAP == 0)
+    head = falls & (along % RAIN_GAP == 0) & (hash01(31, diagonal, drop) < share)
     characters[head] = ord("/")
     text[head] = _fade(ground[head], RAIN_STROKE, 0.8)
     return text, ground

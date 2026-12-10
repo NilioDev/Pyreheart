@@ -304,6 +304,7 @@ class MapScreen:
         weather = paint_local_weather(
             console, self.world, local, game.weather_here, self.local_camera_x,
             self.local_camera_y, area.x, area.y, area.width, area.height, frame,
+            wetness=game.wetness_here,
         )  # fmt: skip
         light_local(
             console, self.world, local, game.local_visible, (game.local_x, game.local_y),

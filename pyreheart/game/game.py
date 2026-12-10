@@ -22,6 +22,7 @@ from pyreheart.game.weather import (
     weather_now,
     weather_strengths,
 )
+from pyreheart.game.wetness import wetness_at
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import field_of_view, sight_radius
@@ -36,6 +37,7 @@ ICE_BREAKS = "The ice breaks! You swim ashore."
 # time should go there is still open; this is a first guess, to be felt in
 # play. The energy system of the combat trial decides it for real.
 LOCAL_STEP_SECONDS = 10
+WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
 SECONDS_PER_MINUTE = 60
 ENTER_KEY_HINT = "Enter: go into the forest."
 BLOCKED_BY = {
@@ -77,6 +79,9 @@ class Game:
     # The weather where the player stands, and the moment and place it belongs to.
     _weather_here: Weather | None = field(default=None, init=False, repr=False, compare=False)
     _weather_here_of: tuple | None = field(default=None, init=False, repr=False, compare=False)
+    # How wet the ground is where the player is, and the moment and place it belongs to.
+    _wetness_here: float = field(default=0.0, init=False, repr=False, compare=False)
+    _wetness_here_of: tuple | None = field(default=None, init=False, repr=False, compare=False)
     # The local map the player walks on, or None while on the world map.
     # A local map is one region of the world up close (see local/).
     local: LocalMap | None = field(default=None, repr=False, compare=False)
@@ -270,6 +275,22 @@ class Game:
             )  # fmt: skip
             self._weather_here_of = moment
         return self._weather_here
+
+    @property
+    def wetness_here(self) -> float:
+        """How wet the ground is where the player is: 0.0 dry to 1.0 soaked (see wetness.py).
+
+        Working it out looks back over the weather of a day, so the answer
+        is kept for WETNESS_EVERY_MINUTES.
+        """
+        minutes = self.clock.minutes // WETNESS_EVERY_MINUTES * WETNESS_EVERY_MINUTES
+        moment = (minutes, self.player_x, self.player_y, self.weather_number)
+        if self._wetness_here_of != moment:
+            self._wetness_here = wetness_at(
+                self.world_now, self.weather_number, Clock(minutes), self.player_x, self.player_y
+            )
+            self._wetness_here_of = moment
+        return self._wetness_here
 
     @property
     def weather_in_words(self) -> str:

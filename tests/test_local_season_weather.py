@@ -103,3 +103,55 @@ def test_rain_falls_on_the_local_map_and_a_clear_sky_leaves_it(world, forest):
     (before, after), (rain_before, rain_after) = pictures
     assert np.array_equal(before["ch"], after["ch"])
     assert (rain_after["ch"] == ord("/")).sum() > 50 or (rain_after["ch"] != rain_before["ch"]).sum() > 50
+
+
+def test_the_ground_soaks_up_the_rain_and_dries_afterwards():
+    from pyreheart.game import Game
+    from pyreheart.game.wetness import wetness_at
+
+    game = Game.new(4, weather_number=1)  # a long shower over this forest on day 47
+    world = game.world
+    day = 46 * 1440
+    before = wetness_at(world, 1, Clock(day - 36 * 60), 18, 34)
+    during = wetness_at(world, 1, Clock(day + 7 * 60), 18, 34)
+    after = [wetness_at(world, 1, Clock(day + hour * 60), 18, 34) for hour in (10, 12, 14)]
+    assert during > 0.9 > before
+    assert during > after[0] > after[1] > after[2] > 0.0  # it dries slowly, not at once
+
+
+def test_puddles_lie_in_open_ground_only_when_it_is_wet(world, forest):
+    from pyreheart.render.local_view import draw_local
+    from pyreheart.render.local_weather import PUDDLE
+
+    look = local_cells(forest)
+    dry = weather_now(world, 1, Clock(600), first_column=forest.region_x, first_row=forest.region_y, width=1, height=1)
+    dry = dataclasses.replace(dry, rain=np.zeros((1, 1)), cloud=np.zeros((1, 1)), mist=np.zeros((1, 1)))
+
+    def puddles(wetness):
+        console = new_console()
+        draw_local(console, forest, look, 0, 0, 0, 0, 80, 35)
+        paint_local_weather(console, world, forest, dry, 0, 0, 0, 0, 80, 35, wetness=wetness)
+        ground = console.rgb["bg"][:80, :35, :3].astype(int)
+        return np.abs(ground - PUDDLE).sum(axis=-1) < 70
+
+    wet = puddles(1.0) & ~puddles(0.0)
+    assert 0 < wet.sum() < 0.2 * 80 * 35
+    assert not (wet & (forest.canopy[:80, :35] >= 0)).any()  # never under a crown
+
+
+def test_raindrops_do_not_fall_in_bands():
+    from pyreheart.render.weather_look import _rain
+
+    width, height = 60, 30
+    columns = np.arange(width)[:, None] + np.zeros((1, height), dtype=int)
+    rows = np.arange(height)[None, :] + np.zeros((width, 1), dtype=int)
+    rain = np.full((width, height), 0.5)
+    seen = np.zeros(width + height, dtype=int)
+    for frame in range(40):
+        characters = np.zeros((width, height), dtype=np.int32)
+        text, ground = np.zeros((width, height, 3)), np.zeros((width, height, 3))
+        _rain(text, ground, characters, rain, np.zeros((width, height), bool), columns, rows, frame)
+        np.add.at(seen, (columns + rows)[characters == ord("/")], 1)
+    # Over a few seconds, rain falls on nearly every diagonal: none stays dry.
+    inner = seen[10 : width + height - 10]
+    assert (inner > 0).mean() > 0.95
