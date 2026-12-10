@@ -199,18 +199,32 @@ def test_crowns_turn_see_through_around_the_player(world):
 
     local = generate_forest(world, *forest_regions(world, 1)[0])
     look = local_cells(local)
-    # A fallen tree under a crown.
-    hidden = np.argwhere(look.crown & (local.ground == Ground.LOG) & (look.characters != look.bare_characters))
-    hx, hy = (int(value) for value in hidden[0])
-    assert look.characters[hx, hy] != look.bare_characters[hx, hy]  # the crown hides it
-    camera_x, camera_y = max(hx - 20, 0), max(hy - 10, 0)
+    # A cell all under a crown, where the crown shows another character than the ground.
+    covered = np.argwhere(look.crown & (look.characters != look.bare_characters))
+    cx, cy = (int(value) for value in covered[len(covered) // 2])
+    camera_x, camera_y = max(cx - 20, 0), max(cy - 10, 0)
 
-    def shown(see_through_at):
+    def shown(see_through_at, x=cx, y=cy):
         console = new_console()
         draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, see_through_at)
-        return console.rgb["ch"][hx - camera_x, hy - camera_y]
+        return console.rgb["ch"][x - camera_x, y - camera_y]
 
-    assert shown(None) == look.characters[hx, hy]
-    assert shown((hx, hy)) == look.bare_characters[hx, hy]  # close by: you see what lies under it
-    far = (int(hx + SEE_THROUGH_OUTER + 2), hy)
-    assert shown(far) == look.characters[hx, hy]  # further away the crown is whole
+    assert shown(None) == look.characters[cx, cy]
+    assert shown((cx, cy)) == look.bare_characters[cx, cy]  # close by: you see the ground
+    far = (int(cx + SEE_THROUGH_OUTER + 2), cy)
+    assert shown(far) == look.characters[cx, cy]  # further away the crown is whole
+    # The half blocks at the edge of a crown never fade: the tree keeps its shape.
+    edges = np.argwhere(np.isin(look.characters, [ord(c) for c in "▄▀▌▐"]) & (local.canopy >= 0))
+    ex, ey = (int(value) for value in edges[0])
+    camera_x, camera_y = max(ex - 20, 0), max(ey - 10, 0)
+    assert shown((ex, ey), ex, ey) == look.characters[ex, ey]
+
+
+def test_fallen_trees_show_through_the_crowns(world):
+    from pyreheart.render.local_view import local_cells
+
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    look = local_cells(local)
+    under = (local.ground == Ground.LOG) & (local.canopy >= 0)
+    assert under.any()
+    assert np.isin(look.characters[under], [ord("═"), ord("║")]).all()

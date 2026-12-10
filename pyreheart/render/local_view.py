@@ -122,7 +122,14 @@ SEE_THROUGH_INNER = 2.5
 SEE_THROUGH_OUTER = 5.5
 # How see-through a crown gets: 1.0 would take it away completely. A trace of
 # its green stays, so the player still knows they stand under a tree.
-SEE_THROUGH_MOST = 0.8
+SEE_THROUGH_MOST = 0.55
+# The edge of a crown (its half blocks) never fades, so a tree keeps its shape
+# and the circle does not look like a bite out of the forest.
+KEEP_CROWN_EDGE = True
+# What stops you never hides under the leaves: a fallen tree under a crown
+# shows through it, a little darker, wherever the player stands.
+SHOWS_THROUGH = (Ground.LOG,)
+SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
 
 
 class LocalLook(NamedTuple):
@@ -147,7 +154,21 @@ def local_cells(local: LocalMap) -> LocalLook:
     with_crowns = _cells(local, crowns=True)
     bare = _cells(local, crowns=False)
     crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
+    if KEEP_CROWN_EDGE:
+        # Only the cells that are all crown fade; the half blocks at the edge stay.
+        crown &= _full_crown_cells(local)
+        crown |= (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
     return LocalLook(*with_crowns, *bare, crown)
+
+
+def _full_crown_cells(local: LocalMap) -> np.ndarray:
+    """True where the crown on top fills the whole cell (not a half block at its edge)."""
+    full = np.zeros(local.ground.shape, dtype=bool)
+    for number, tree in enumerate(local.trees):
+        for x, y, block in tree.crown_cells():
+            if local.inside(x, y) and local.canopy[x, y] == number and block in FULL_BLOCKS:
+                full[x, y] = True
+    return full
 
 
 def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -178,7 +199,13 @@ def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.nd
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
     _turn_logs(local, characters)
+    under_characters, under_text = characters.copy(), text.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns)
+    if crowns and SHOWS_THROUGH:
+        through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
+        characters[through] = under_characters[through]
+        strength = SHOW_THROUGH_STRENGTH
+        text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
 
