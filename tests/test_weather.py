@@ -192,6 +192,24 @@ def test_no_storm_blows_all_year_along_the_edge_of_a_belt(world, a_summer):
     assert sandy.max() < 0.4
 
 
+def test_a_storm_is_rare_and_hail_is_rarer(world, a_summer):
+    winter_world = world_in_season(generate_world(4), WINTER)
+    a_winter = [weather_at(winter_world, NUMBER, 1000.0 + 6.1 * moment, WINTER) for moment in range(40)]
+    for today, moments in ((world, a_summer), (winter_world, a_winter)):
+        storm = np.array([weather.gale > 0.45 for weather in moments])  # from here a storm shows on the map
+        # At any moment a storm blows over a few regions in a hundred at most, in the stormiest season.
+        assert storm[:, today.land].mean() < 0.04
+        assert storm[:, ~today.land].mean() < 0.07
+        # Even in ten stormy days no region on land has a storm for a third of the moments.
+        assert storm.mean(axis=0)[today.land].max() < 0.33
+        assert np.mean([weather.hail[today.land].mean() for weather in moments]) < 0.005
+        assert np.mean([(weather.blizzard > 0.3)[today.land].mean() for weather in moments]) < 0.03
+        assert np.mean([(weather.sandstorm > 0.3)[today.land].mean() for weather in moments]) < 0.03
+    # Rare is not never: this winter has a full storm somewhere, and it is stormier at sea than on land.
+    assert max(weather.gale.max() for weather in a_winter) == 1.0
+    assert storm[:, ~winter_world.land].mean() > 1.5 * storm[:, winter_world.land].mean()
+
+
 def blank(world) -> dict[str, np.ndarray]:
     """A ``Weather`` of one region with nothing going on, as loose fields."""
     zero = np.zeros((1, 1))
