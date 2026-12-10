@@ -2,14 +2,16 @@
 
 A forest region becomes, step by step:
 
-1. The forest: trees everywhere, thicker in some places than in others,
-   broad-leaved trees mixed with patches of pines.
+1. The forest floor: undergrowth, and grass where the forest is thin.
 2. Clearings: a few open patches of grass. The player arrives in the one
    closest to the middle.
 3. A brook that runs through the region from the north edge to the south edge.
 4. A small ruin in a clearing of its own: broken walls, pillars and rubble.
-5. Trails: narrow paths from the arrival clearing to the ruin and to every
-   edge, so that the player can always reach them.
+5. The trees. Each one is a trunk with a crown around it (see trees.py).
+   They stand a few cells apart, so there is always a way between the
+   trunks. Oaks, beeches and birches grow together, and so do pines and
+   spruces.
+6. Fallen trees and bushes.
 
 Everything follows from the seed of the world and the place of the region,
 so the same region always looks the same, on every computer.
@@ -21,14 +23,24 @@ their own local maps later.
 import numpy as np
 
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
+from pyreheart.local.trees import CROWNS, Tree, TreeKind
 from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
 
 ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
 
-# How much of the forest is trees, before the noise makes it thicker or thinner.
-TREE_SHARE = {Biome.FOREST: 0.34, Biome.DEEP_FOREST: 0.50}
+# Trees stand on a loose grid: one tree in most squares of this many cells,
+# each a little off centre. A smaller square is a thicker forest.
+TREE_SPACING = {Biome.FOREST: 5, Biome.DEEP_FOREST: 4}
+TREE_SHARE = 0.78  # the share of squares that has a tree, before the forest gets thicker or thinner
+# Which trees grow among the broad-leaved trees and among the needle trees,
+# with how often each is picked.
+BROADLEAVED = {
+    Biome.FOREST: ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8)),
+    Biome.DEEP_FOREST: ((TreeKind.OAK, 30), (TreeKind.OLD_OAK, 36), (TreeKind.BIRCH, 14), (TreeKind.BEECH, 20)),
+}
+NEEDLE_TREES = ((TreeKind.PINE, 50), (TreeKind.SPRUCE, 22), (TreeKind.TALL_SPRUCE, 28))
 CLEARINGS = {Biome.FOREST: 5, Biome.DEEP_FOREST: 4}
 ARRIVAL_CLEARING_RADIUS = 9
 RUIN_WIDTH, RUIN_HEIGHT = 15, 11
@@ -36,6 +48,8 @@ RUIN_WIDTH, RUIN_HEIGHT = 15, 11
 RUIN_BROOK_DISTANCE = 16
 # A wall piece of the ruin is still standing at this share; the rest is rubble.
 WALL_STANDING = 0.72
+FALLEN_TREES = 12  # how many are tried; some find no room
+BUSH_SHARE = 0.012  # the share of the forest floor that has a bush
 
 
 def can_be_entered(world: World, x: int, y: int) -> bool:
@@ -46,27 +60,33 @@ def can_be_entered(world: World, x: int, y: int) -> bool:
 def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     """Make the local map of the forest region (region_x, region_y)."""
     biome = Biome(int(world.biome[region_x, region_y]))
+    if biome not in ENTERABLE_BIOMES:
+        biome = Biome.FOREST
     seed = derive_seed(world.seed, "local", region_y * world.width + region_x)
     size = LOCAL_SIZE
     xs, ys = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
 
-    ground = _forest(xs, ys, seed, TREE_SHARE.get(biome, TREE_SHARE[Biome.FOREST]))
-    brook_x = _brook_course(seed, size)
+    # How thick the forest is in every cell: from about -1 (thin) to 1 (thick).
+    thickness = fractal_noise(xs / 22.0, ys / 22.0, derive_seed(seed, "thickness"), octaves=3)
+    ground = np.where(thickness < -0.3, Ground.GRASS, Ground.UNDERGROWTH).astype(np.uint8)
+    # No tree, bush or fallen tree stands where this is True.
+    keep_open = np.zeros((size, size), dtype=bool)
 
     centre = size // 2
     arrival_centre = (
         centre + int(hash01(seed, 1)[0] * 16) - 8,
         centre + int(hash01(seed, 2)[0] * 16) - 8,
     )
-    _clear(ground, xs, ys, arrival_centre, ARRIVAL_CLEARING_RADIUS, seed)
-    for number in range(CLEARINGS.get(biome, CLEARINGS[Biome.FOREST]) - 1):
+    _clear(ground, keep_open, xs, ys, arrival_centre, ARRIVAL_CLEARING_RADIUS, seed)
+    for number in range(CLEARINGS[biome] - 1):
         spot = (
             16 + int(hash01(seed, 10, number)[0] * (size - 32)),
             16 + int(hash01(seed, 11, number)[0] * (size - 32)),
         )
         radius = 5 + int(hash01(seed, 12, number)[0] * 5)
-        _clear(ground, xs, ys, spot, radius, seed + number + 1)
+        _clear(ground, keep_open, xs, ys, spot, radius, seed + number + 1)
 
+    brook_x = _brook_course(seed, size)
     for y in range(size):
         for x in _brook_cells(brook_x, y, seed):
             ground[x, y] = Ground.BROOK
@@ -74,56 +94,128 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     ruin = _place_ruin(seed, size, brook_x, arrival_centre)
     ruin_x, ruin_y, _, _ = ruin
     ruin_centre = (ruin_x + RUIN_WIDTH // 2, ruin_y + RUIN_HEIGHT // 2)
-    _clear(ground, xs, ys, ruin_centre, RUIN_WIDTH // 2 + 4, seed + 99)
+    _clear(ground, keep_open, xs, ys, ruin_centre, RUIN_WIDTH // 2 + 4, seed + 99)
     _build_ruin(ground, ruin, seed)
+    keep_open[ruin_x - 2 : ruin_x + RUIN_WIDTH + 2, ruin_y - 2 : ruin_y + RUIN_HEIGHT + 2] = True
 
-    # Trails from the arrival clearing to the ruin's doors and to every edge.
-    targets = [
-        (ruin_centre[0], ruin_y - 2),
-        (ruin_centre[0], ruin_y + RUIN_HEIGHT + 1),
-        (centre, 0),
-        (centre, size - 1),
-        (0, centre),
-        (size - 1, centre),
-    ]
-    for number, target in enumerate(targets):
-        _trail(ground, arrival_centre, target, seed + 1000 + number)
+    trees = _plant_trees(ground, keep_open, thickness, biome, seed)
+    _fell_trees(ground, keep_open, seed)
+    _grow_bushes(ground, keep_open, xs, ys, seed)
 
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
-    return LocalMap(region_x, region_y, seed, int(biome), ground, variety, arrival, ruin)
+    return LocalMap(
+        region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
+        trees, _canopy(trees, size),
+    )  # fmt: skip
 
 
-def _forest(xs: np.ndarray, ys: np.ndarray, seed: int, tree_share: float) -> np.ndarray:
-    """Trees on a forest floor, thicker where the noise is high."""
-    thickness = fractal_noise(xs / 22.0, ys / 22.0, derive_seed(seed, "thickness"), octaves=3)
-    chance = np.clip(tree_share * (1.0 + 0.9 * thickness), 0.04, 0.85)
-    tree = hash01(derive_seed(seed, "trees"), xs, ys) < chance
-    # Pines grow together in patches, not one here and one there.
-    pines = fractal_noise(xs / 30.0, ys / 30.0, derive_seed(seed, "pines"), octaves=2) > 0.18
-    # Where the forest is thin, the floor is grass instead of undergrowth.
-    grassy = thickness < -0.35
-    ground = np.where(grassy, Ground.GRASS, Ground.UNDERGROWTH).astype(np.uint8)
-    ground[tree & ~pines] = Ground.TREE
-    ground[tree & pines] = Ground.PINE
-    return ground
+def _plant_trees(
+    ground: np.ndarray, keep_open: np.ndarray, thickness: np.ndarray, biome: Biome, seed: int
+) -> list[Tree]:
+    """Plant the trees and return them, small ones first.
+
+    The map is divided in squares. Most squares get one tree, somewhere in
+    the square: that keeps the trunks apart without putting them in rows.
+    Where the forest is thick more squares have a tree, where it is thin fewer.
+    """
+    size = ground.shape[0]
+    spacing = TREE_SPACING[biome]
+    tree_seed = derive_seed(seed, "trees")
+    kind_seed = derive_seed(seed, "kinds")
+    trees: list[Tree] = []
+    for square_x in range(size // spacing + 1):
+        for square_y in range(size // spacing + 1):
+            x = square_x * spacing + int(hash01(tree_seed, 1, square_x, square_y)[0] * spacing)
+            y = square_y * spacing + int(hash01(tree_seed, 2, square_x, square_y)[0] * spacing)
+            if not (0 <= x < size and 0 <= y < size) or keep_open[x, y]:
+                continue
+            if ground[x, y] not in (Ground.GRASS, Ground.UNDERGROWTH):
+                continue
+            chance = TREE_SHARE * (1.0 + 0.45 * float(thickness[x, y]))
+            if hash01(tree_seed, 3, square_x, square_y)[0] > chance:
+                continue
+            # Two trunks never touch, so there is always a way between them.
+            nearby = ground[max(x - 1, 0) : x + 2, max(y - 1, 0) : y + 2]
+            if (nearby == Ground.TRUNK).any():
+                continue
+            # Needle trees grow together in patches, not one here and one there.
+            needles = fractal_noise(x / 30.0, y / 30.0, kind_seed, octaves=2) > 0.18
+            kind = _pick(NEEDLE_TREES if needles else BROADLEAVED[biome], hash01(kind_seed, 1, x, y)[0])
+            crown = int(hash01(kind_seed, 2, x, y)[0] * len(CROWNS[kind]))
+            trees.append(Tree(x, y, kind, crown))
+            ground[x, y] = Ground.TRUNK
+    return sorted(trees, key=lambda tree: tree.reach)  # the sort keeps equal trees in order
+
+
+def _pick(choices: tuple, roll: float) -> TreeKind:
+    """Pick one of ``choices``, a row of (kind, how often), with a roll from 0.0 to 1.0."""
+    roll *= sum(weight for _, weight in choices)
+    for kind, weight in choices:
+        if roll < weight:
+            return kind
+        roll -= weight
+    return choices[-1][0]
+
+
+def _canopy(trees: list[Tree], size: int) -> np.ndarray:
+    """Return which tree's crown hangs over every cell (see ``LocalMap.canopy``)."""
+    canopy = np.full((size, size), -1, dtype=np.int16)
+    for number, tree in enumerate(trees):
+        for x, y, _ in tree.crown_cells():
+            if 0 <= x < size and 0 <= y < size:
+                canopy[x, y] = number
+    return canopy
+
+
+def _fell_trees(ground: np.ndarray, keep_open: np.ndarray, seed: int) -> None:
+    """Lay a few fallen trees on the forest floor: something to walk around, or to hide behind."""
+    size = ground.shape[0]
+    log_seed = derive_seed(seed, "fallen")
+    for number in range(FALLEN_TREES):
+        x = 4 + int(hash01(log_seed, 1, number)[0] * (size - 12))
+        y = 4 + int(hash01(log_seed, 2, number)[0] * (size - 12))
+        length = 3 + int(hash01(log_seed, 3, number)[0] * 3)
+        east_west = hash01(log_seed, 4, number)[0] < 0.5
+        cells = [(x + step, y) if east_west else (x, y + step) for step in range(length)]
+        # It needs room: free forest floor under it and around it.
+        around = ground[x - 1 : cells[-1][0] + 2, y - 1 : cells[-1][1] + 2]
+        if not np.isin(around, [Ground.GRASS, Ground.UNDERGROWTH]).all():
+            continue
+        if any(keep_open[cell] for cell in cells):
+            continue
+        for cell in cells:
+            ground[cell] = Ground.LOG
+
+
+def _grow_bushes(
+    ground: np.ndarray, keep_open: np.ndarray, xs: np.ndarray, ys: np.ndarray, seed: int
+) -> None:
+    """Scatter bushes over the forest floor. A bush stops nobody."""
+    floor = np.isin(ground, [Ground.GRASS, Ground.UNDERGROWTH]) & ~keep_open
+    bush = hash01(derive_seed(seed, "bushes"), xs, ys) < BUSH_SHARE
+    ground[floor & bush] = Ground.BUSH
 
 
 def _clear(
     ground: np.ndarray,
+    keep_open: np.ndarray,
     xs: np.ndarray,
     ys: np.ndarray,
     spot: tuple[int, int],
     radius: int,
     seed: int,
 ) -> None:
-    """Open a clearing of grass around ``spot``, with a ragged edge."""
+    """Open a clearing of grass around ``spot``, with a ragged edge.
+
+    The cells of the clearing are marked in ``keep_open``, so no tree is planted there.
+    """
     distance = np.hypot(xs - spot[0], ys - spot[1])
     edge = radius * (1.0 + 0.3 * fractal_noise(xs / 6.0, ys / 6.0, derive_seed(seed, "edge"), 2))
     inside = distance < edge
-    # Water stays water: a clearing only takes away trees and undergrowth.
-    land = np.isin(ground, [Ground.TREE, Ground.PINE, Ground.UNDERGROWTH])
-    ground[inside & land] = Ground.GRASS
+    keep_open[inside] = True
+    # Water stays water: a clearing only changes the forest floor.
+    ground[inside & (ground == Ground.UNDERGROWTH)] = Ground.GRASS
 
 
 def _brook_course(seed: int, size: int) -> np.ndarray:
@@ -192,34 +284,6 @@ def _build_ruin(ground: np.ndarray, ruin: tuple[int, int, int, int], seed: int) 
     for row in (y0 + 3, y1 - 3):
         for column in (x0 + 4, door_x, x1 - 4):
             ground[column, row] = Ground.PILLAR
-
-
-def _trail(ground: np.ndarray, start: tuple[int, int], target: tuple[int, int], seed: int) -> None:
-    """Clear a narrow, winding path through the trees from ``start`` to ``target``.
-
-    Mostly the path heads straight for its goal; now and then it wanders a
-    step to the side, so it looks like a deer trail and not a ruler line.
-    Only trees are taken away: water and the ruin stay as they are.
-    """
-    size = ground.shape[0]
-    x, y = start
-    for step in range(size * 4):
-        if ground[x, y] in (Ground.TREE, Ground.PINE):
-            ground[x, y] = Ground.UNDERGROWTH
-        if (x, y) == target:
-            return
-        dx, dy = target[0] - x, target[1] - y
-        roll = hash01(seed, step)[0]
-        if roll < 0.2:  # a step to the side
-            if abs(dx) >= abs(dy):
-                y += 1 if roll < 0.1 else -1
-            else:
-                x += 1 if roll < 0.1 else -1
-        elif abs(dx) >= abs(dy):
-            x += 1 if dx > 0 else -1
-        else:
-            y += 1 if dy > 0 else -1
-        x, y = min(max(x, 0), size - 1), min(max(y, 0), size - 1)
 
 
 def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:

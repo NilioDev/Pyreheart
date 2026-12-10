@@ -498,9 +498,15 @@ class MapScreen:
         game = self.game
         local = game.local
         x, y = self.look or (game.local_x, game.local_y)
-        ground = GROUND_NAMES[local.ground_at(x, y)]
+        tree, crown = local.tree_at(x, y), local.crown_over(x, y)
+        if tree is not None:
+            first, second = tree.name, "Trunk"
+        else:
+            first = GROUND_NAMES[local.ground_at(x, y)]
+            second = f"Under a {crown.name.lower()}" if crown is not None else ""
         return [
-            ground,
+            first,
+            second,
             "You are here" if (x, y) == (game.local_x, game.local_y) else "",
             describe_terrain(game.world_now, local.region_x, local.region_y),
             f"Region {local.region_x}, {local.region_y}",

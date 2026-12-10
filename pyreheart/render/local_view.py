@@ -1,23 +1,34 @@
 """Draws a local map: one region up close, in the calm colours of the world map.
 
-The look follows the films of the combat effects proposal: grass and forest
-floor in soft greens with a few small characters, trees as crisp ♣ and ♠,
-running water as ≈ and ~, and the grey stone of a ruin. Every colour goes
-through ``calm_colours``, the same last step as the world map, so the two
-always belong together.
+The ground is drawn first: grass and forest floor in soft greens with a few
+small characters, running water as ≈ and ~, and the grey stone of a ruin.
+
+Then the trees. A tree is a trunk with a crown around it (see local/trees.py).
+The crown is built from block characters of the font: full cells in the
+green of the tree, and half blocks (▄ ▀ ▌ ▐) that round its corners. A few
+leaf characters sit in the crown, each crown is lighter on the side of the
+light (the north-west, as on the world map) and throws a shadow on the
+ground to the south-east. Every kind of tree has its own shape, colours and
+leaves. The trunk is a brown dot: that is the only cell that stops you.
+
+Every colour goes through ``calm_colours``, the same last step as the world
+map, so the two always belong together.
 
 For now the whole region has the daylight of the moment, as on the world
 map. Light of its own, sight and shadow come in the next step.
 """
+
+from dataclasses import dataclass
 
 import numpy as np
 import tcod.console
 
 from pyreheart.game.clock import Clock
 from pyreheart.local.local_map import Ground, LocalMap
+from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.world_view import calm_colours
-from pyreheart.worldgen.noise import derive_seed, fractal_noise
+from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
 
 
@@ -29,21 +40,19 @@ def _rgb(*values: int) -> np.ndarray:
 # with the share of cells that gets each), the text colour, two background
 # colours to mix between, and whether the character stays crisp.
 # A space means: no character, only the colour of the ground.
+_FOREST_FLOOR = (_rgb(36, 58, 33), _rgb(48, 72, 39))
 LOOKS = {
     Ground.GRASS: (
         [('"', 0.14), (",", 0.12), ("'", 0.04)],
-        _rgb(124, 168, 84), (_rgb(44, 72, 38), _rgb(60, 90, 46)), False,
+        _rgb(124, 168, 84), (_rgb(46, 74, 39), _rgb(62, 92, 47)), False,
     ),
     Ground.UNDERGROWTH: (
-        [(",", 0.10), (".", 0.08), ('"', 0.05)],
-        _rgb(96, 132, 70), (_rgb(30, 50, 30), _rgb(42, 64, 36)), False,
+        [(",", 0.10), ('"', 0.07), (".", 0.04), ("'", 0.03)],
+        _rgb(104, 142, 74), _FOREST_FLOOR, False,
     ),
-    Ground.TREE: (
-        [("♣", 1.0)], _rgb(50, 104, 48), (_rgb(22, 40, 24), _rgb(26, 46, 27)), True,
-    ),
-    Ground.PINE: (
-        [("♠", 1.0)], _rgb(36, 84, 56), (_rgb(17, 34, 24), _rgb(21, 40, 28)), True,
-    ),
+    Ground.TRUNK: ([], _rgb(0, 0, 0), _FOREST_FLOOR, False),  # the tree itself is drawn later
+    Ground.BUSH: ([("♣", 1.0)], _rgb(104, 150, 70), _FOREST_FLOOR, True),
+    Ground.LOG: ([("═", 1.0)], _rgb(150, 104, 62), _FOREST_FLOOR, True),
     Ground.BROOK: (
         [("≈", 0.5), ("~", 0.5)], _rgb(120, 170, 220), (_rgb(30, 58, 92), _rgb(38, 68, 102)), True,
     ),
@@ -60,9 +69,44 @@ LOOKS = {
         [(",", 0.4), (".", 0.3), ("'", 0.3)], _rgb(176, 168, 150), (_rgb(62, 58, 52), _rgb(76, 70, 62)), False,
     ),
 }  # fmt: skip
+LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 
-# Tree tops are not all the same green: some are lighter, some darker.
-TREE_SHADES = 0.35
+
+@dataclass(frozen=True)
+class TreeLook:
+    """How one kind of tree is drawn."""
+
+    light: np.ndarray  # the colour of the crown on the side of the light
+    dark: np.ndarray  # the colour of the crown on the side of the shadow
+    # The characters in the crown: (character, the share of full cells that
+    # gets it, its own colour or None for a lighter shade of the crown).
+    leaves: tuple
+    trunk: str = "●"
+    trunk_colour: tuple = (150, 104, 62)
+    shadow: float = 0.8  # how dark the ground is in the shadow of the crown; 1.0 is no shadow
+
+
+_OAK_LEAVES = (("♣", 0.20, None), ('"', 0.14, None))
+_NEEDLES = (("▲", 0.6, _rgb(84, 140, 110)),)
+TREE_LOOKS = {
+    TreeKind.OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES, trunk="•"),
+    TreeKind.OLD_OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES),
+    TreeKind.BEECH: TreeLook(
+        _rgb(84, 136, 58), _rgb(48, 96, 46), (("♣", 0.12, None), ("•", 0.08, None))
+    ),
+    TreeKind.BIRCH: TreeLook(
+        _rgb(158, 188, 86), _rgb(112, 148, 68), (("'", 0.3, None),),
+        trunk="○", trunk_colour=(226, 220, 206), shadow=0.9,
+    ),
+    TreeKind.PINE: TreeLook(
+        _rgb(52, 104, 72), _rgb(30, 70, 52), (("♠", 0.20, None), ("'", 0.14, None))
+    ),
+    TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES, trunk="•"),
+    TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES),
+}  # fmt: skip
+# No two trees of a kind have exactly the same green: each is this much lighter or darker.
+TREE_SHADES = 0.24
+LEAF_BRIGHTER = 1.28  # the leaf characters are this much lighter than their crown
 
 
 def local_cells(local: LocalMap) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
@@ -90,12 +134,86 @@ def local_cells(local: LocalMap) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
             chosen = here & (variety >= start) & (variety < start + share)
             characters[chosen] = ord(character)
             start += share
-        shade = 1.0 + TREE_SHADES * (variety[here] - 0.5) if sharp else np.ones(here.sum())
-        text[here] = colour * shade[:, np.newaxis]
+        text[here] = colour
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
+    _turn_logs(local, characters)
+    _draw_trees(local, characters, text, ground_colour, crisp)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
+
+
+def _turn_logs(local: LocalMap, characters: np.ndarray) -> None:
+    """Give a fallen tree that lies from north to south its upright character."""
+    log = local.ground == Ground.LOG
+    north_south = np.zeros_like(log)
+    north_south[:, 1:] |= log[:, 1:] & log[:, :-1]
+    north_south[:, :-1] |= log[:, :-1] & log[:, 1:]
+    characters[north_south] = ord(LOG_NORTH_SOUTH)
+
+
+def _draw_trees(
+    local: LocalMap,
+    characters: np.ndarray,
+    text: np.ndarray,
+    ground_colour: np.ndarray,
+    crisp: np.ndarray,
+) -> None:
+    """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
+
+    The trees of a local map are in order from small to big, so where two
+    crowns overlap the bigger tree is on top. The trunks come last: a small
+    tree under the crown of a big one still shows where it stands.
+    """
+    trees = local.trees
+    if not trees:
+        return
+    shade_seed = derive_seed(local.seed, "tree shades")
+    trunk_xs = np.array([tree.x for tree in trees])
+    trunk_ys = np.array([tree.y for tree in trees])
+    own_shade = 1.0 + TREE_SHADES * (hash01(shade_seed, trunk_xs, trunk_ys) - 0.5)
+
+    for tree in trees:
+        shadow = TREE_LOOKS[tree.kind].shadow
+        for x, y, block in tree.crown_cells():
+            # The light comes from the north-west, so the shadow falls one cell to the south-east.
+            if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
+                ground_colour[x + 1, y + 1] *= shadow
+
+    for tree, shade in zip(trees, own_shade):
+        look = TREE_LOOKS[tree.kind]
+        half_reach = tree.reach / 2.0
+        for x, y, block in tree.crown_cells():
+            if not local.inside(x, y):
+                continue
+            # From 1.0 on the side of the light to 0.0 on the side of the shadow.
+            towards_light = 0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach
+            green = (look.dark + (look.light - look.dark) * np.clip(towards_light, 0.0, 1.0)) * shade
+            crisp[x, y] = True
+            if block in FULL_BLOCKS:
+                ground_colour[x, y] = green
+                characters[x, y] = ord(" ")
+                start = 0.0
+                for leaf, share, colour in look.leaves:
+                    if start <= variety_of(local, x, y) < start + share:
+                        characters[x, y] = ord(leaf)
+                        text[x, y] = green * LEAF_BRIGHTER if colour is None else colour
+                    start += share
+            else:
+                # A half block or thin crown: the green is the ink, the ground shows beside it.
+                characters[x, y] = ord(block)
+                text[x, y] = green
+
+    for tree in trees:
+        look = TREE_LOOKS[tree.kind]
+        characters[tree.x, tree.y] = ord(look.trunk)
+        text[tree.x, tree.y] = look.trunk_colour
+        crisp[tree.x, tree.y] = True
+
+
+def variety_of(local: LocalMap, x: int, y: int) -> float:
+    """The variety of one cell: a number from 0.0 to 1.0 that never changes."""
+    return float(local.variety[x, y])
 
 
 def draw_local(

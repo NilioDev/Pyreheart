@@ -36,8 +36,7 @@ LOCAL_STEP_SECONDS = 10
 SECONDS_PER_MINUTE = 60
 ENTER_KEY_HINT = "Enter: go into the forest."
 BLOCKED_BY = {
-    Ground.TREE: "An oak stands in the way.",
-    Ground.PINE: "A pine stands in the way.",
+    Ground.LOG: "A fallen tree lies in the way.",
     Ground.WALL: "A wall blocks the way.",
     Ground.PILLAR: "A pillar blocks the way.",
 }
@@ -180,7 +179,8 @@ class Game:
     def _step_on_local_map(self, step_x: int, step_y: int) -> Step:
         """Walk one cell on the local map. Walking off its edge leaves the region.
 
-        Trees, walls and pillars stop the player, and cost no time.
+        Tree trunks, fallen trees, walls and pillars stop the player, and
+        cost no time. Under the crown of a tree the player walks on.
         """
         local = self.local
         x, y = self.local_x + step_x, self.local_y + step_y
@@ -188,7 +188,12 @@ class Game:
             message = self.leave_region()
             return Step(moved=True, minutes=0, message=message)
         if not local.can_stand(x, y):
-            message = BLOCKED_BY.get(local.ground_at(x, y), "Something is in the way.")
+            tree = local.tree_at(x, y)
+            if tree is not None:
+                article = "An" if tree.name[0] in "AEIOU" else "A"
+                message = f"{article} {tree.name.lower()} stands in the way."
+            else:
+                message = BLOCKED_BY.get(local.ground_at(x, y), "Something is in the way.")
             self._tell(message)
             return Step(moved=False, minutes=0, message=message)
         sun_was_up, weather_was = self.sun_is_up, self.weather_strengths

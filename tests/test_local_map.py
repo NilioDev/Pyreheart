@@ -45,13 +45,17 @@ def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
     local = generate_forest(world, x, y)
     assert (local.width, local.height) == (LOCAL_SIZE, LOCAL_SIZE)
     kinds = set(np.unique(local.ground).tolist())
-    for needed in (Ground.GRASS, Ground.TREE, Ground.PINE, Ground.BROOK, Ground.WALL, Ground.PILLAR):
+    for needed in (Ground.GRASS, Ground.TRUNK, Ground.BROOK, Ground.WALL, Ground.PILLAR):
         assert needed in kinds, f"no {needed.name} in the forest of region {x}, {y}"
+    # Broad-leaved trees and needle trees, more than one kind of each.
+    assert len({tree.kind for tree in local.trees}) >= 5
     # The player arrives on open ground.
     assert local.can_stand(*local.arrival)
     assert local.ground_at(*local.arrival) not in (Ground.BROOK,)
     # From there every edge can be reached, and the inside of the ruin too.
+    # In fact every cell where one can stand can be reached.
     reach = reachable_from(local.ground, local.arrival)
+    assert not (local.walkable & ~reach).any()
     assert reach[0, :].any() and reach[-1, :].any() and reach[:, 0].any() and reach[:, -1].any()
     rx, ry, rw, rh = local.ruin
     inside = reach[rx + 1 : rx + rw - 1, ry + 1 : ry + rh - 1]
@@ -62,12 +66,34 @@ def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
     assert not (local.ground[rx : rx + rw, ry : ry + rh] == Ground.BROOK).any()
 
 
-def test_trees_walls_and_pillars_cannot_be_walked_through(world):
+def test_trunks_block_but_crowns_and_bushes_do_not(world):
     local = generate_forest(world, *forest_regions(world, 1)[0])
     for kind in SOLID:
         xs, ys = np.nonzero(local.ground == kind)
         assert not local.can_stand(int(xs[0]), int(ys[0]))
     assert not local.can_stand(-1, 0) and not local.can_stand(0, LOCAL_SIZE)
+    # Under a crown, away from its trunk, one can walk.
+    under = [
+        (x, y) for tree in local.trees for x, y, block in tree.crown_cells()
+        if local.inside(x, y) and (x, y) != (tree.x, tree.y)
+        and local.ground_at(x, y) in (Ground.GRASS, Ground.UNDERGROWTH)
+    ]  # fmt: skip
+    assert under and all(local.can_stand(x, y) for x, y in under)
+    assert local.crown_over(*under[0]) is not None
+    xs, ys = np.nonzero(local.ground == Ground.BUSH)
+    assert local.can_stand(int(xs[0]), int(ys[0]))
+
+
+def test_every_trunk_is_a_tree_and_no_two_trunks_touch(world):
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    trunks = {(int(x), int(y)) for x, y in zip(*np.nonzero(local.ground == Ground.TRUNK))}
+    assert trunks == {(tree.x, tree.y) for tree in local.trees}
+    for x, y in trunks:
+        neighbours = {(x + dx, y + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)} - {(x, y)}
+        assert not neighbours & trunks
+    # Small trees come first, so the big ones are drawn over them.
+    reaches = [tree.reach for tree in local.trees]
+    assert reaches == sorted(reaches)
 
 
 def game_in_a_forest():
@@ -113,8 +139,8 @@ def test_steps_in_the_forest_take_seconds_and_trees_stop_you():
     assert game.turn == turn + walked
     assert game.clock.minutes == minutes + 1
     # Walking into a tree does nothing and costs nothing.
-    xs, ys = np.nonzero(np.isin(local.ground, [Ground.TREE, Ground.PINE]))
-    tree_x, tree_y = int(xs[0]), int(ys[0])
+    tree = next(tree for tree in local.trees if local.can_stand(tree.x - 1, tree.y))
+    tree_x, tree_y = tree.x, tree.y
     game.local_x, game.local_y = tree_x - 1, tree_y
     before = (game.turn, game.clock.minutes)
     step = game.step(1, 0)
@@ -153,7 +179,7 @@ def test_the_screen_shows_the_local_map_after_pressing_enter():
     assert console.rgb["ch"][cell] == ord("@")
     # The map shows trees, and keys of the world map do nothing here.
     shown = console.rgb["ch"][MAP_AREA.x : MAP_AREA.width, MAP_AREA.y : MAP_AREA.height]
-    assert (shown == ord("♣")).any() or (shown == ord("♠")).any()
+    assert (shown == ord("●")).any() or (shown == ord("•")).any()
     view = screen.view
     screen.handle_event(key(tcod.event.KeySym.TAB))
     assert screen.view == view

@@ -13,6 +13,8 @@ from enum import IntEnum
 
 import numpy as np
 
+from pyreheart.local.trees import Tree
+
 LOCAL_SIZE = 128  # cells per side of a local map (the design document says 128 x 128)
 
 
@@ -21,23 +23,25 @@ class Ground(IntEnum):
 
     GRASS = 0  # open grass, as in a clearing
     UNDERGROWTH = 1  # the floor of the forest: moss, ferns and leaves
-    TREE = 2  # a broad-leaved tree: oak, beech
-    PINE = 3  # a needle tree: pine, spruce
-    BROOK = 4  # shallow running water, ankle deep
-    FLAGSTONE = 5  # the stone floor of a ruin
-    WALL = 6  # a wall of a ruin that still stands
-    PILLAR = 7  # a stone pillar
-    RUBBLE = 8  # stones of a wall that fell down
+    TRUNK = 2  # the trunk of a tree; its crown is in ``LocalMap.trees``
+    BUSH = 3  # a low bush: you can push through it
+    LOG = 4  # the trunk of a tree that fell down
+    BROOK = 5  # shallow running water, ankle deep
+    FLAGSTONE = 6  # the stone floor of a ruin
+    WALL = 7  # a wall of a ruin that still stands
+    PILLAR = 8  # a stone pillar
+    RUBBLE = 9  # stones of a wall that fell down
 
 
 # Ground that nobody can walk through.
-SOLID = frozenset({Ground.TREE, Ground.PINE, Ground.WALL, Ground.PILLAR})
+SOLID = frozenset({Ground.TRUNK, Ground.LOG, Ground.WALL, Ground.PILLAR})
 
 GROUND_NAMES = {
     Ground.GRASS: "Grass",
     Ground.UNDERGROWTH: "Forest floor",
-    Ground.TREE: "Oak",
-    Ground.PINE: "Pine",
+    Ground.TRUNK: "Tree",
+    Ground.BUSH: "Bush",
+    Ground.LOG: "Fallen tree",
     Ground.BROOK: "Brook",
     Ground.FLAGSTONE: "Old flagstones",
     Ground.WALL: "Ruined wall",
@@ -60,6 +64,11 @@ class LocalMap:
     variety: np.ndarray
     arrival: tuple[int, int]  # where the player stands after entering the region
     ruin: tuple[int, int, int, int]  # the ruin as (x, y, width, height), walls included
+    # Every tree, small ones first: where two crowns overlap, the bigger tree is on top.
+    trees: list[Tree]
+    # Which crown hangs over every cell: the place of that tree in ``trees``,
+    # or -1 where the sky is open. Where crowns overlap it is the tree on top.
+    canopy: np.ndarray
 
     @property
     def width(self) -> int:
@@ -84,3 +93,15 @@ class LocalMap:
 
     def ground_at(self, x: int, y: int) -> Ground:
         return Ground(int(self.ground[x, y]))
+
+    def tree_at(self, x: int, y: int) -> Tree | None:
+        """The tree whose trunk stands in the cell (x, y), if there is one."""
+        for tree in self.trees:
+            if (tree.x, tree.y) == (x, y):
+                return tree
+        return None
+
+    def crown_over(self, x: int, y: int) -> Tree | None:
+        """The tree whose crown hangs over the cell (x, y), if there is one."""
+        number = int(self.canopy[x, y])
+        return self.trees[number] if number >= 0 else None
