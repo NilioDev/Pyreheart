@@ -164,12 +164,12 @@ def test_rivers_and_passes_are_never_covered(world):
 
 # ----- On the map screen -----
 
-RAINY_DAY = 43 * MINUTES_PER_DAY + 14 * 60  # with weather number 1 it rains over seed 4 here
+RAINY_DAY = 87 * MINUTES_PER_DAY + 14 * 60  # with weather number 1 it rains over seed 4 here
 
 
 def rainy_screen(**options) -> MapScreen:
     screen = MapScreen(seed=4, weather_number=1, **options)
-    screen.game.player_y = 40
+    screen.game.player_y = 24
     screen.walk(0, 0)  # no step; only lets the view follow the player
     screen.game.clock.minutes = RAINY_DAY
     screen._lit_minutes = float(RAINY_DAY)

@@ -94,7 +94,8 @@ GUST_STRENGTH = 0.6  # ... and that is a short, hard wind, not a full storm
 CALM_BELOW = 0.38  # mist only forms when the wind is weaker than this
 
 # ----- Fronts -----
-THUNDER_IN_FRONT = 0.8  # a front with showers this heavy brings thunder (ordinary rain is full at 0.65)
+FRONT_RAINS_FROM = 0.5  # a front this strong starts to rain; 0.45 more and it pours
+THUNDER_IN_FRONT = 0.8  # a front with showers this heavy brings thunder (ordinary rain is full at 0.95)
 HAIL_IN_FRONT = 1.15  # ... and this heavy, hail: a few days a year
 
 # ----- Temperatures, in degrees Celsius -----
@@ -286,7 +287,7 @@ def _weather_of(
     front_rain = front_rain * np.clip(1.0 + 0.8 * climb, 0.2, 2.0)
     # A front brings more rain to wet lands and hardly any under the desert high.
     front_rain = front_rain * (0.45 + 0.9 * wet) * (1.0 - 0.6 * desert_high)
-    rain_of_fronts = np.clip((front_rain - 0.2) / 0.45, 0.0, 1.0)
+    rain_of_fronts = np.clip((front_rain - FRONT_RAINS_FROM) / 0.45, 0.0, 1.0)
     # Thunder and hail need more than a wet front: only its most violent showers bring them.
     violent_front = front_rain > THUNDER_IN_FRONT
     hail_front = front_rain > HAIL_IN_FRONT
