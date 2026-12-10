@@ -1,0 +1,355 @@
+"""Draws a local map: one region up close, in the calm colours of the world map.
+
+The ground is drawn first: grass and forest floor in soft greens with a few
+small characters, running water as ≈ and ~, and the grey stone of a ruin.
+
+Then the trees. A tree is a trunk with a crown around it (see local/trees.py).
+The crown is built from block characters of the font: full cells in the
+green of the tree, and half blocks (▄ ▀ ▌ ▐) that round its corners. A few
+leaf characters sit in the crown, each crown is lighter on the side of the
+light (the north-west, as on the world map) and throws a shadow on the
+ground to the south-east. Every kind of tree has its own shape, colours and
+leaves. The trunk is a brown dot: that is the only cell that stops you.
+
+When the player walks under the trees, the crowns near them turn see-through
+in a circle that fades towards its edge, so that a fallen tree, a bush or a
+monster under the leaves can still be seen. For this the map is drawn twice,
+once with its crowns and once without, and the two are mixed around the player.
+
+Every colour goes through ``calm_colours``, the same last step as the world
+map, so the two always belong together.
+
+For now the whole region has the daylight of the moment, as on the world
+map. Light of its own, sight and shadow come in the next step.
+"""
+
+from dataclasses import dataclass
+from typing import NamedTuple
+
+import numpy as np
+import tcod.console
+
+from pyreheart.game.clock import Clock
+from pyreheart.local.local_map import Ground, LocalMap
+from pyreheart.local.trees import FULL_BLOCKS, TreeKind
+from pyreheart.render.light import light_of_cells, lit
+from pyreheart.render.world_view import calm_colours
+from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
+from pyreheart.worldgen.world import World
+
+
+def _rgb(*values: int) -> np.ndarray:
+    return np.array(values, dtype=np.float64)
+
+
+# For every kind of ground: the characters (picked by the variety of a cell,
+# with the share of cells that gets each), the text colour, two background
+# colours to mix between, and whether the character stays crisp.
+# A space means: no character, only the colour of the ground.
+_FOREST_FLOOR = (_rgb(36, 58, 33), _rgb(48, 72, 39))
+LOOKS = {
+    Ground.GRASS: (
+        [('"', 0.14), (",", 0.12), ("'", 0.04)],
+        _rgb(124, 168, 84), (_rgb(46, 74, 39), _rgb(62, 92, 47)), False,
+    ),
+    Ground.UNDERGROWTH: (
+        [(",", 0.10), ('"', 0.07), (".", 0.04), ("'", 0.03)],
+        _rgb(104, 142, 74), _FOREST_FLOOR, False,
+    ),
+    Ground.TRUNK: ([], _rgb(0, 0, 0), _FOREST_FLOOR, False),  # the tree itself is drawn later
+    Ground.BUSH: ([("♣", 1.0)], _rgb(104, 150, 70), _FOREST_FLOOR, True),
+    Ground.LOG: ([("═", 1.0)], _rgb(150, 104, 62), _FOREST_FLOOR, True),
+    Ground.BROOK: (
+        [("≈", 0.5), ("~", 0.5)], _rgb(120, 170, 220), (_rgb(30, 58, 92), _rgb(38, 68, 102)), True,
+    ),
+    Ground.FLAGSTONE: (
+        [(".", 0.16), (",", 0.04)], _rgb(150, 136, 118), (_rgb(58, 52, 47), _rgb(70, 63, 57)), False,
+    ),
+    Ground.WALL: (
+        [("#", 1.0)], _rgb(214, 200, 182), (_rgb(112, 102, 92), _rgb(128, 116, 104)), True,
+    ),
+    Ground.PILLAR: (
+        [("■", 1.0)], _rgb(226, 214, 198), (_rgb(146, 134, 122), _rgb(146, 134, 122)), True,
+    ),
+    Ground.RUBBLE: (
+        [(",", 0.4), (".", 0.3), ("'", 0.3)], _rgb(176, 168, 150), (_rgb(62, 58, 52), _rgb(76, 70, 62)), False,
+    ),
+}  # fmt: skip
+LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
+
+
+@dataclass(frozen=True)
+class TreeLook:
+    """How one kind of tree is drawn."""
+
+    light: np.ndarray  # the colour of the crown on the side of the light
+    dark: np.ndarray  # the colour of the crown on the side of the shadow
+    # The characters in the crown: (character, the share of full cells that
+    # gets it, its own colour or None for a lighter shade of the crown).
+    leaves: tuple
+    trunk: str = "●"
+    trunk_colour: tuple = (150, 104, 62)
+    shadow: float = 0.8  # how dark the ground is in the shadow of the crown; 1.0 is no shadow
+
+
+_OAK_LEAVES = (("♣", 0.20, None), ('"', 0.14, None))
+_NEEDLES = (("▲", 0.6, _rgb(84, 140, 110)),)
+TREE_LOOKS = {
+    TreeKind.OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES, trunk="•"),
+    TreeKind.OLD_OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES),
+    TreeKind.BEECH: TreeLook(
+        _rgb(84, 136, 58), _rgb(48, 96, 46), (("♣", 0.12, None), ("•", 0.08, None))
+    ),
+    TreeKind.BIRCH: TreeLook(
+        _rgb(158, 188, 86), _rgb(112, 148, 68), (("'", 0.3, None),),
+        trunk="○", trunk_colour=(226, 220, 206), shadow=0.9,
+    ),
+    TreeKind.PINE: TreeLook(
+        _rgb(52, 104, 72), _rgb(30, 70, 52), (("♠", 0.20, None), ("'", 0.14, None))
+    ),
+    TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES, trunk="•"),
+    TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES),
+}  # fmt: skip
+# No two trees of a kind have exactly the same green: each is this much lighter or darker.
+TREE_SHADES = 0.24
+LEAF_BRIGHTER = 1.28  # the leaf characters are this much lighter than their crown
+
+
+# The circle of see-through crowns around the player, in cells: inside the
+# first radius the crowns are as see-through as they get, at the second they
+# are whole again. In between they fade, so the circle has a soft edge.
+SEE_THROUGH_INNER = 2.5
+SEE_THROUGH_OUTER = 5.5
+# How see-through a crown gets: 1.0 would take it away completely. A trace of
+# its green stays, so the player still knows they stand under a tree.
+SEE_THROUGH_MOST = 0.55
+# The edge of a crown (its half blocks) never fades, so a tree keeps its shape
+# and the circle does not look like a bite out of the forest.
+KEEP_CROWN_EDGE = True
+# What stops you never hides under the leaves: a fallen tree under a crown
+# shows through it, a little darker, wherever the player stands.
+SHOWS_THROUGH = (Ground.LOG,)
+SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
+
+
+class LocalLook(NamedTuple):
+    """The look of a whole local map, worked out once per map and kept.
+
+    Every part is a grid [x, y]; the colours have a third axis for red,
+    green and blue. There are two versions: with the crowns of the trees,
+    and without them (``bare_``), for the see-through circle.
+    """
+
+    characters: np.ndarray
+    text: np.ndarray
+    ground: np.ndarray
+    bare_characters: np.ndarray
+    bare_text: np.ndarray
+    bare_ground: np.ndarray
+    crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
+
+
+def local_cells(local: LocalMap) -> LocalLook:
+    """Return the look of a whole local map, with and without the crowns of its trees."""
+    with_crowns = _cells(local, crowns=True)
+    bare = _cells(local, crowns=False)
+    crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
+    if KEEP_CROWN_EDGE:
+        # Only the cells that are all crown fade; the half blocks at the edge stay.
+        crown &= _full_crown_cells(local)
+        crown |= (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
+    return LocalLook(*with_crowns, *bare, crown)
+
+
+def _full_crown_cells(local: LocalMap) -> np.ndarray:
+    """True where the crown on top fills the whole cell (not a half block at its edge)."""
+    full = np.zeros(local.ground.shape, dtype=bool)
+    for number, tree in enumerate(local.trees):
+        for x, y, block in tree.crown_cells():
+            if local.inside(x, y) and local.canopy[x, y] == number and block in FULL_BLOCKS:
+                full[x, y] = True
+    return full
+
+
+def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Return the characters, text colours and ground colours of a whole local map.
+
+    With ``crowns`` False the trees are only their trunks and their shadows.
+    """
+    xs, ys = np.meshgrid(np.arange(local.width), np.arange(local.height), indexing="ij")
+    # Soft patches, so the grass is not one flat colour.
+    patch = (fractal_noise(xs / 5.0, ys / 5.0, derive_seed(local.seed, "patches"), 2) + 1.0) / 2.0
+    patch = np.clip(patch, 0.0, 1.0)[..., np.newaxis]
+    variety = local.variety
+
+    characters = np.full(local.ground.shape, ord(" "), dtype=np.int32)
+    text = np.zeros(local.ground.shape + (3,))
+    ground_colour = np.zeros(local.ground.shape + (3,))
+    crisp = np.zeros(local.ground.shape, dtype=bool)
+    for kind, (choices, colour, (dark, light), sharp) in LOOKS.items():
+        here = local.ground == kind
+        if not here.any():
+            continue
+        start = 0.0
+        for character, share in choices:
+            chosen = here & (variety >= start) & (variety < start + share)
+            characters[chosen] = ord(character)
+            start += share
+        text[here] = colour
+        ground_colour[here] = dark + (light - dark) * patch[here]
+        crisp[here] = sharp
+    _turn_logs(local, characters)
+    under_characters, under_text = characters.copy(), text.copy()
+    _draw_trees(local, characters, text, ground_colour, crisp, crowns)
+    if crowns and SHOWS_THROUGH:
+        through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
+        characters[through] = under_characters[through]
+        strength = SHOW_THROUGH_STRENGTH
+        text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
+    text, ground_colour = calm_colours(text, ground_colour, crisp)
+    return characters, text, ground_colour
+
+
+def _turn_logs(local: LocalMap, characters: np.ndarray) -> None:
+    """Give a fallen tree that lies from north to south its upright character."""
+    log = local.ground == Ground.LOG
+    north_south = np.zeros_like(log)
+    north_south[:, 1:] |= log[:, 1:] & log[:, :-1]
+    north_south[:, :-1] |= log[:, :-1] & log[:, 1:]
+    characters[north_south] = ord(LOG_NORTH_SOUTH)
+
+
+def _draw_trees(
+    local: LocalMap,
+    characters: np.ndarray,
+    text: np.ndarray,
+    ground_colour: np.ndarray,
+    crisp: np.ndarray,
+    crowns: bool = True,
+) -> None:
+    """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
+
+    With ``crowns`` False only the shadows and the trunks are drawn.
+
+    The trees of a local map are in order from small to big, so where two
+    crowns overlap the bigger tree is on top. The trunks come last: a small
+    tree under the crown of a big one still shows where it stands.
+    """
+    trees = local.trees
+    if not trees:
+        return
+    shade_seed = derive_seed(local.seed, "tree shades")
+    trunk_xs = np.array([tree.x for tree in trees])
+    trunk_ys = np.array([tree.y for tree in trees])
+    own_shade = 1.0 + TREE_SHADES * (hash01(shade_seed, trunk_xs, trunk_ys) - 0.5)
+
+    for tree in trees:
+        shadow = TREE_LOOKS[tree.kind].shadow
+        for x, y, block in tree.crown_cells():
+            # The light comes from the north-west, so the shadow falls one cell to the south-east.
+            if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
+                ground_colour[x + 1, y + 1] *= shadow
+
+    for tree, shade in zip(trees if crowns else [], own_shade):
+        look = TREE_LOOKS[tree.kind]
+        half_reach = tree.reach / 2.0
+        for x, y, block in tree.crown_cells():
+            if not local.inside(x, y):
+                continue
+            # From 1.0 on the side of the light to 0.0 on the side of the shadow.
+            towards_light = 0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach
+            green = (look.dark + (look.light - look.dark) * np.clip(towards_light, 0.0, 1.0)) * shade
+            crisp[x, y] = True
+            if block in FULL_BLOCKS:
+                ground_colour[x, y] = green
+                characters[x, y] = ord(" ")
+                start = 0.0
+                for leaf, share, colour in look.leaves:
+                    if start <= variety_of(local, x, y) < start + share:
+                        characters[x, y] = ord(leaf)
+                        text[x, y] = green * LEAF_BRIGHTER if colour is None else colour
+                    start += share
+            else:
+                # A half block or thin crown: the green is the ink, the ground shows beside it.
+                characters[x, y] = ord(block)
+                text[x, y] = green
+
+    for tree in trees:
+        look = TREE_LOOKS[tree.kind]
+        characters[tree.x, tree.y] = ord(look.trunk)
+        text[tree.x, tree.y] = look.trunk_colour
+        crisp[tree.x, tree.y] = True
+
+
+def variety_of(local: LocalMap, x: int, y: int) -> float:
+    """The variety of one cell: a number from 0.0 to 1.0 that never changes."""
+    return float(local.variety[x, y])
+
+
+def draw_local(
+    console: tcod.console.Console,
+    local: LocalMap,
+    cells: LocalLook,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    see_through_at: tuple[int, int] | None = None,
+) -> None:
+    """Draw the part of a local map that starts at (camera_x, camera_y).
+
+    It fills ``width`` x ``height`` cells of the console from (x, y). A map
+    smaller than that area is drawn in the middle of it.
+
+    ``see_through_at`` is a cell of the map, normally where the player
+    stands: the crowns around it turn see-through (see SEE_THROUGH_INNER).
+    """
+    shown_width = min(width, local.width - camera_x)
+    shown_height = min(height, local.height - camera_y)
+    to_x = x + max(0, (width - local.width) // 2)
+    to_y = y + max(0, (height - local.height) // 2)
+    source = (slice(camera_x, camera_x + shown_width), slice(camera_y, camera_y + shown_height))
+    characters = cells.characters[source]
+    text = cells.text[source].astype(np.float64)
+    ground = cells.ground[source].astype(np.float64)
+    if see_through_at is not None:
+        xs = np.arange(camera_x, camera_x + shown_width)[:, np.newaxis]
+        ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
+        distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
+        fade = (SEE_THROUGH_OUTER - distance) / (SEE_THROUGH_OUTER - SEE_THROUGH_INNER)
+        clear = np.clip(fade, 0.0, 1.0) * SEE_THROUGH_MOST * cells.crown[source]
+        amount = clear[..., np.newaxis]
+        text = text + (cells.bare_text[source] - text) * amount
+        ground = ground + (cells.bare_ground[source] - ground) * amount
+        # A cell shows one character: the one of the ground once the crown is more than half gone.
+        characters = np.where(clear > 0.5, cells.bare_characters[source], characters)
+    target = console.rgb[to_x : to_x + shown_width, to_y : to_y + shown_height]
+    target["ch"] = characters
+    target["fg"][..., :3] = np.round(text).astype(np.uint8)
+    target["bg"][..., :3] = np.round(ground).astype(np.uint8)
+
+
+def light_the_region(
+    console: tcod.console.Console,
+    world: World,
+    local: LocalMap,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+    clock: Clock,
+) -> None:
+    """Give a drawn piece of local map the daylight of its region at this moment.
+
+    The whole region shares one light: it is small next to the world, and
+    the morning does not visibly travel across it.
+    """
+    daylight, glow = light_of_cells(world, local.region_x, local.region_y, 1, 1, clock)
+    cells = console.rgb[x : x + width, y : y + height]
+    shape = cells.shape
+    daylight = np.full(shape, float(daylight[0, 0]))
+    glow = np.full(shape, float(glow[0, 0]))
+    cells["fg"][..., :3] = lit(cells["fg"][..., :3], daylight, glow)
+    cells["bg"][..., :3] = lit(cells["bg"][..., :3], daylight, glow)

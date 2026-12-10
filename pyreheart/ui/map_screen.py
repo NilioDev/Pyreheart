@@ -6,6 +6,10 @@ at a time; every step is one turn and costs time. The map scrolls along when
 the player comes close to its edge. Moving the mouse over the map looks at a
 region without walking there.
 
+In a forest, Enter walks into the region: the map then shows its local map,
+the region up close, cell by cell. Walking off the edge of the local map
+leads back to the world map.
+
 The layout of the bar is a first version; the real interface is designed later.
 """
 
@@ -28,7 +32,9 @@ from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
+from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.render.light import light_the_map
+from pyreheart.render.local_view import draw_local, light_the_region, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
@@ -44,6 +50,8 @@ LOCATION_PANEL = Rect(58, 35, 22, 10)
 # The player keeps at least this many regions between themselves and the edge
 # of the map area, so there is always something to see in the direction of travel.
 SCROLL_MARGIN = 6
+# On a local map the view looks further ahead: one cell is only a few steps.
+LOCAL_SCROLL_MARGIN = 12
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
 # Day and night show on the normal map. The other views are charts of the
@@ -73,8 +81,13 @@ LOOK_TEXT = (24, 10, 0)
 LOOK_BACK = (255, 128, 40)
 
 KEY_HELP = [
-    "Arrows walk   . wait   Mouse look",
+    "Arrows walk  . wait  Enter forest",
     "Tab map view   N new world",
+    "F11 fullscreen   Esc quit",
+]
+LOCAL_KEY_HELP = [
+    "Arrows walk   . wait   Mouse look",
+    "Walk off the edge to leave",
     "F11 fullscreen   Esc quit",
 ]
 
@@ -86,6 +99,7 @@ MOVE_KEYS = {
     _KEY.KP_7: (-1, -1), _KEY.KP_9: (1, -1), _KEY.KP_1: (-1, 1), _KEY.KP_3: (1, 1),
 }  # fmt: skip
 WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
+ENTER_KEYS = (_KEY.RETURN, _KEY.KP_ENTER)
 
 
 class MapScreen:
@@ -133,8 +147,14 @@ class MapScreen:
         # it belongs to (see ``_weather``).
         self._weather_painted: Weather | None = None
         self._weather_is_of: tuple | None = None
-        # The region the mouse points at, or None while the player walks.
+        # The region (or, on a local map, the cell) the mouse points at,
+        # or None while the player walks.
         self.look: tuple[int, int] | None = None
+        # The local map whose look was worked out last, and that look (see ``_local_cells``).
+        self._local_cells_of = None
+        self._local_cells_drawn: tuple | None = None
+        self.local_camera_x = 0
+        self.local_camera_y = 0
         self.camera_x = camera_for(self.world.width, MAP_AREA.width, self.game.player_x)
         self.camera_y = camera_for(self.world.height, MAP_AREA.height, self.game.player_y)
 
@@ -145,10 +165,28 @@ class MapScreen:
     # ----- What the player can do -----
 
     def walk(self, step_x: int, step_y: int) -> None:
-        """Try to walk one region; the map scrolls along with the player."""
+        """Try to walk one region (or one cell of a local map); the map scrolls along."""
+        was_local = self.game.on_local_map
         self.game.step(step_x, step_y)
         self.look = None  # back to showing where the player stands
+        if was_local and not self.game.on_local_map:
+            self._back_on_world_map()
         self._follow_player()
+
+    def enter(self) -> None:
+        """Walk from the world map into the region the player stands in, if it can be entered."""
+        if self.game.on_local_map:
+            return
+        self.game.enter_region()
+        if self.game.on_local_map:
+            local = self.game.local
+            self.look = None
+            self.local_camera_x = camera_for(local.width, MAP_AREA.width, self.game.local_x)
+            self.local_camera_y = camera_for(local.height, MAP_AREA.height, self.game.local_y)
+
+    def _back_on_world_map(self) -> None:
+        """After leaving a local map: the light jumps to the hour of now, no glide."""
+        self._lit_minutes = float(self.game.clock.minutes)
 
     def wait(self) -> None:
         """Let an hour pass."""
@@ -164,6 +202,12 @@ class MapScreen:
         if not MAP_AREA.contains(screen_x, screen_y):
             self.look = None
             return
+        local = self.game.local
+        if local is not None:
+            cell_x = screen_x - MAP_AREA.x + self.local_camera_x
+            cell_y = screen_y - MAP_AREA.y + self.local_camera_y
+            self.look = (cell_x, cell_y) if local.inside(cell_x, cell_y) else None
+            return
         world_x = screen_x - MAP_AREA.x + self.camera_x
         world_y = screen_y - MAP_AREA.y + self.camera_y
         self.look = (
@@ -176,6 +220,12 @@ class MapScreen:
 
         The next step brings the view back to the player.
         """
+        if self.game.on_local_map:
+            local = self.game.local
+            last_camera = max(0, local.height - MAP_AREA.height)
+            self.local_camera_y = _keep_between(self.local_camera_y + step_y, 0, last_camera)
+            self.look = None
+            return
         if self.world.height <= MAP_AREA.height:
             return  # the whole world is in view already
         last_camera = self.world.height - MAP_AREA.height
@@ -195,6 +245,10 @@ class MapScreen:
                 self.wait()
             elif event.repeat:
                 return  # the keys below act once, not while they are held down
+            elif event.sym in ENTER_KEYS:
+                self.enter()
+            elif self.game.on_local_map:
+                return  # the keys below belong to the world map
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
@@ -207,6 +261,15 @@ class MapScreen:
 
     def _follow_player(self) -> None:
         game = self.game
+        if game.local is not None:
+            local = game.local
+            self.local_camera_x = _scrolled(
+                self.local_camera_x, game.local_x, local.width, MAP_AREA.width, LOCAL_SCROLL_MARGIN
+            )
+            self.local_camera_y = _scrolled(
+                self.local_camera_y, game.local_y, local.height, MAP_AREA.height, LOCAL_SCROLL_MARGIN
+            )
+            return
         self.camera_x = _scrolled(self.camera_x, game.player_x, self.world.width, MAP_AREA.width)
         self.camera_y = _scrolled(self.camera_y, game.player_y, self.world.height, MAP_AREA.height)
 
@@ -216,6 +279,46 @@ class MapScreen:
         """Fill the console with the map and the bar below it."""
         console.clear(bg=BACKGROUND)
         self._tell_sound_problem()
+        if self.game.on_local_map:
+            self._draw_local_map(console)
+        else:
+            self._draw_world_map(console)
+        self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
+        looking = self.look is not None
+        title = "LOOKING AT" if looking else "LOCATION"
+        self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
+        self._draw_messages(console)
+
+    def _draw_local_map(self, console: tcod.console.Console) -> None:
+        """Draw the region the player walks in, up close, with the daylight of the moment."""
+        game, area = self.game, MAP_AREA
+        local = game.local
+        draw_local(
+            console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
+            area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
+        )  # fmt: skip
+        light_the_region(
+            console, self.world, local, area.x, area.y, area.width, area.height, game.clock
+        )
+        if self.look is not None:
+            self._mark_look(console, self._on_local_screen(*self.look))
+        self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
+
+    def _local_cells(self) -> tuple:
+        """The look of the whole local map, worked out once for every map."""
+        if self._local_cells_of is not self.game.local:
+            self._local_cells_drawn = local_cells(self.game.local)
+            self._local_cells_of = self.game.local
+        return self._local_cells_drawn
+
+    def _on_local_screen(self, cell_x: int, cell_y: int) -> tuple[int, int] | None:
+        """Return the cell of the screen that shows a cell of the local map, if it is in view."""
+        screen_x = MAP_AREA.x + cell_x - self.local_camera_x
+        screen_y = MAP_AREA.y + cell_y - self.local_camera_y
+        return (screen_x, screen_y) if MAP_AREA.contains(screen_x, screen_y) else None
+
+    def _draw_world_map(self, console: tcod.console.Console) -> None:
+        """Draw the world map, with its season, weather and the light of the moment."""
         area = MAP_AREA
         # The season shows in the normal map only, also in the ice beyond its edge.
         season = self.game.clock.year_phase_today if self.view == LIT_VIEW else None
@@ -248,11 +351,6 @@ class MapScreen:
                 )
         self._draw_look(console)
         self._draw_player(console)
-        self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
-        looking = self.look is not None
-        title = "LOOKING AT" if looking else "LOCATION"
-        self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
-        self._draw_messages(console)
 
     def _tell_sound_problem(self) -> None:
         """Say once, in the messages, why there is no sound (if there should be)."""
@@ -335,7 +433,11 @@ class MapScreen:
         return (screen_x, screen_y) if MAP_AREA.contains(screen_x, screen_y) else None
 
     def _draw_player(self, console: tcod.console.Console) -> None:
-        cell = self._on_screen(self.game.player_x, self.game.player_y)
+        self._put_player(console, self._on_screen(self.game.player_x, self.game.player_y))
+
+    @staticmethod
+    def _put_player(console: tcod.console.Console, cell: tuple[int, int] | None) -> None:
+        """Put the "@" in a cell of the screen, in the colour that shows best on its ground."""
         if cell is None:
             return
         # Leave the ground as it is and pick the colour that shows best on it.
@@ -347,9 +449,11 @@ class MapScreen:
 
     def _draw_look(self, console: tcod.console.Console) -> None:
         """Mark the region the mouse points at, keeping its character readable."""
-        if self.look is None:
-            return
-        cell = self._on_screen(*self.look)
+        if self.look is not None:
+            self._mark_look(console, self._on_screen(*self.look))
+
+    @staticmethod
+    def _mark_look(console: tcod.console.Console, cell: tuple[int, int] | None) -> None:
         if cell is not None:
             console.rgb["fg"][cell] = LOOK_TEXT
             console.rgb["bg"][cell] = LOOK_BACK
@@ -368,6 +472,8 @@ class MapScreen:
 
     def _location_lines(self) -> list[str]:
         """Tell about the region under the mouse, or else where the player stands."""
+        if self.game.on_local_map:
+            return self._local_location_lines()
         world = self.game.world_now  # with the ice of today
         x, y = self.look or (self.game.player_x, self.game.player_y)
         if can_enter(world, x, y):
@@ -387,6 +493,26 @@ class MapScreen:
             travel,
         ]
 
+    def _local_location_lines(self) -> list[str]:
+        """Tell about the cell under the mouse on a local map, or else where the player stands."""
+        game = self.game
+        local = game.local
+        x, y = self.look or (game.local_x, game.local_y)
+        tree, crown = local.tree_at(x, y), local.crown_over(x, y)
+        if tree is not None:
+            first, second = tree.name, "Trunk"
+        else:
+            first = GROUND_NAMES[local.ground_at(x, y)]
+            second = f"Under a {crown.name.lower()}" if crown is not None else ""
+        return [
+            first,
+            second,
+            "You are here" if (x, y) == (game.local_x, game.local_y) else "",
+            describe_terrain(game.world_now, local.region_x, local.region_y),
+            f"Region {local.region_x}, {local.region_y}",
+            f"Cell   {x}, {y}",
+        ]
+
     def _draw_messages(self, console: tcod.console.Console) -> None:
         """Show the newest messages, and below them which keys do what."""
         draw_panel(console, MESSAGES_PANEL, "MESSAGES")
@@ -397,8 +523,9 @@ class MapScreen:
             # The newest message is the brightest.
             colour = TEXT if row == len(newest) - 1 else DIM
             console.print(inner.x + 1, inner.y + 1 + row, message[:width], fg=colour)
-        first_help_row = inner.y + inner.height - len(KEY_HELP)
-        for row, line in enumerate(KEY_HELP):
+        key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
+        first_help_row = inner.y + inner.height - len(key_help)
+        for row, line in enumerate(key_help):
             console.print(inner.x + 1, first_help_row + row, line[:width], fg=DIM)
 
     @staticmethod
@@ -418,14 +545,16 @@ def _keep_between(value: int, lowest: int, highest: int) -> int:
     return max(lowest, min(value, highest))
 
 
-def _scrolled(camera: int, focus: int, world_size: int, view_size: int) -> int:
+def _scrolled(
+    camera: int, focus: int, world_size: int, view_size: int, margin: int = SCROLL_MARGIN
+) -> int:
     """Return where the view starts along one direction after the player moved.
 
-    The view only moves when the player comes closer than SCROLL_MARGIN to
+    The view only moves when the player comes closer than ``margin`` to
     its edge, and it never slides past the edge of the world.
     """
     if world_size <= view_size:
         return camera_for(world_size, view_size, focus)  # all in view: stay centred
-    camera = min(camera, focus - SCROLL_MARGIN)
-    camera = max(camera, focus + SCROLL_MARGIN + 1 - view_size)
+    camera = min(camera, focus - margin)
+    camera = max(camera, focus + margin + 1 - view_size)
     return _keep_between(camera, 0, world_size - view_size)
