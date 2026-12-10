@@ -7,10 +7,10 @@ what happens: "the landscape changed", "night fell". Whoever wants to react
 added, changed or left out without touching the rules.
 
 The game publishes ``LandscapeChanged``, ``NightFell``, ``DayBroke`` and
-``WeatherChanged``. The events of a fight (a fight begins, a boss enters a
-new phase) are the ones the design names. They are defined now so that
-sound can be built and tested against them; the game starts publishing
-them when combat exists.
+``WeatherChanged``, and on a local map ``ArrivedOnLocalMap``,
+``CombatStarted``, ``CombatEnded`` and ``BlowLanded``. ``BossPhaseChanged``
+is one the design names; it is defined now so that sound can be built and
+tested against it, and the game starts publishing it when bosses exist.
 """
 
 from collections.abc import Callable
@@ -61,6 +61,28 @@ class CombatStarted:
 @dataclass(frozen=True)
 class CombatEnded:
     """The fight is over."""
+
+
+@dataclass(frozen=True)
+class ArrivedOnLocalMap:
+    """The player arrived on a local map, or starts again on it: nothing of an earlier fight lies there."""
+
+
+@dataclass(frozen=True)
+class BlowLanded:
+    """A blow from close by landed on a local map.
+
+    ``attacker`` and ``target`` are the creatures; ``from_place`` and
+    ``at_place`` are the cells where they stood when it landed. ``killed``
+    is True when the target died of it.
+    """
+
+    attacker: object
+    target: object
+    from_place: tuple[int, int]
+    at_place: tuple[int, int]
+    damage: int
+    killed: bool = False
 
 
 @dataclass(frozen=True)

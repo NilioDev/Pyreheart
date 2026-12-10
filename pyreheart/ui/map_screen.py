@@ -35,6 +35,7 @@ from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
+from pyreheart.render.combat_look import Canvas, CombatLook
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
@@ -96,8 +97,12 @@ KEY_HELP = [
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
-    "Mouse look   Edge of map: leave",
+    "G glow   H hit numbers   Mouse",
 ]
+GLOW_ON = "The red glow when you are hurt: on."
+GLOW_OFF = "The red glow when you are hurt: off."
+NUMBERS_ON = "Numbers at every blow: on."
+NUMBERS_OFF = "Numbers at every blow: off."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -139,6 +144,8 @@ class MapScreen:
         self.animate = animate
         self._real_time = real_time
         self.sound = SoundDirector(soundscape or SilentSoundscape())
+        # The look of a fight on a local map: effects and what stays on the ground.
+        self.combat_look = CombatLook(real_time)
         self._sound_problem_told: str | None = None
         self.new_game(seed, weather_number)
 
@@ -150,6 +157,8 @@ class MapScreen:
         self._lit_minutes = float(self.game.clock.minutes)
         self._lit_at = self._real_time()
         self.sound.follow(self.game)  # the sound of where the journey begins
+        self.combat_look.clear()
+        self.combat_look.listen_to(self.game.events)
         # The look of the world that was drawn last, and what it was the look
         # of: the view and the day of the year (see ``_cells``).
         self._cells_drawn: tuple | None = None
@@ -202,6 +211,16 @@ class MapScreen:
         local = self.game.local
         self.local_camera_x = camera_for(local.width, MAP_AREA.width, self.game.local_x)
         self.local_camera_y = camera_for(local.height, MAP_AREA.height, self.game.local_y)
+
+    def switch_glow(self) -> None:
+        """Turn the red glow along the edge of the map, when the player is hurt, on or off."""
+        self.combat_look.glow = not self.combat_look.glow
+        self.game.tell(GLOW_ON if self.combat_look.glow else GLOW_OFF)
+
+    def switch_numbers(self) -> None:
+        """Turn the numbers that show how much life a blow took on or off."""
+        self.combat_look.numbers = not self.combat_look.numbers
+        self.game.tell(NUMBERS_ON if self.combat_look.numbers else NUMBERS_OFF)
 
     def _back_on_world_map(self) -> None:
         """After leaving a local map: the light jumps to the hour of now, no glide."""
@@ -271,7 +290,11 @@ class MapScreen:
             elif event.sym in ENTER_KEYS:
                 self.enter()
             elif self.game.on_local_map:
-                return  # the keys below belong to the world map
+                # The two switches of the combat trial; the other keys below belong to the world map.
+                if event.sym == _KEY.G:
+                    self.switch_glow()
+                elif event.sym == _KEY.H:
+                    self.switch_numbers()
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
@@ -331,6 +354,11 @@ class MapScreen:
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
         )  # fmt: skip
+        # Blood belongs to the ground: it gets the weather and the light of the ground.
+        self.combat_look.paint_stains(
+            console, local, (game.local_x, game.local_y), self.local_camera_x, self.local_camera_y,
+            area.x, area.y, area.width, area.height,
+        )  # fmt: skip
         # First the weather, then the light: at night the rain is dark too.
         frame = self._weather_frame()
         weather = paint_local_weather(
@@ -347,8 +375,11 @@ class MapScreen:
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
             area.x, area.y, frame, flashes=self.animate,
         )  # fmt: skip
+        # A monster that is dying right now is still drawn by the look of its death.
+        falling = self.combat_look.still_falling()
         draw_corpses(
-            console, game.corpses, game.local.explored, game.local_visible,
+            console, [corpse for corpse in game.corpses if corpse.place not in falling],
+            game.local.explored, game.local_visible,
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
         )  # fmt: skip
         draw_creatures(
@@ -358,6 +389,14 @@ class MapScreen:
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
+        figures = {game.hero.place} | {monster.place for monster in game.monsters_in_sight}
+        self.combat_look.paint(
+            Canvas(
+                console, game.local_visible, figures, self.local_camera_x, self.local_camera_y,
+                area.x, area.y, area.width, area.height,
+            )
+        )  # fmt: skip
+        self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
 
     def _local_cells(self) -> tuple:
         """The look of the whole local map in this season, worked out once and kept.

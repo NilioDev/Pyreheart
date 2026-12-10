@@ -164,7 +164,8 @@ def text_of(console, x, y, width, height) -> str:
 
 
 def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
-    screen = MapScreen(seed=1, weather_number=1)
+    now = [100.0]  # the seconds of the real world; the look of a blow takes a moment of them
+    screen = MapScreen(seed=1, weather_number=1, real_time=lambda: now[0])
     game = screen.game
     game.player_x, game.player_y = 33, 73  # the forest nearest to the start
     screen.handle_event(key(tcod.event.KeySym.RETURN))
@@ -196,6 +197,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     # A dead monster leaves a "%" where it fell.
     troll.life = 1
     screen.walk(*EAST)
+    now[0] += 3.0  # when the look of its death has played
     console = drawn()
     cell = (east[0] - screen.local_camera_x, east[1] - screen.local_camera_y)
     assert MAP_AREA.contains(*cell) and console.rgb["ch"][cell] == ord("%")
