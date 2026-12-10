@@ -474,7 +474,7 @@ def weather_on_the_map() -> np.ndarray:
     world, game = screen.world, screen.game
     screens = []
     # (the row to stand near, the day of the game, the hour)
-    for row, day, hour in ((34, 43, 14), (12, 106, 12)):
+    for row, day, hour in ((38, 46, 14), (26, 95, 14)):
         game.player_x, game.player_y = next(
             (x, y) for y in range(row, world.height) for x in range(26, world.width) if can_enter(world, x, y)
         )
