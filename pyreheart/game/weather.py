@@ -14,8 +14,12 @@ The weather is built the way real weather works, kept simple:
    behind it.
 5. **Mist.** After a calm, clear night mist hangs over damp ground until
    the morning sun burns it off. A cold sea gives banks of fog in summer.
-6. **Strong wind** shows in what it blows over: sand in the desert, snow on
-   frozen ground, white crests on the sea.
+6. **Storms** are rare, as in the real world. Only the deepest lows bring
+   one: a few days a year on land, where the wind is slowed down, and a few
+   weeks a year on the open sea. A storm shows in what it blows over: snow
+   on frozen ground (a blizzard), white crests on the sea. The dry sand of
+   the desert is lifted by less than a storm, so a sandstorm comes a little
+   more often. Thunder and hail only come from the most violent showers.
 7. **The northern lights.** In the far north the sky can light up at night.
    Not every night: three in ten have none, most have some and the best
    are full of it. They are only seen in the dark and under an open sky.
@@ -76,9 +80,22 @@ DESERT_HIGH_WIDTH = 0.09
 # ----- Wind -----
 WIND_FROM_PRESSURE = 12.0  # how hard the wind blows for a difference in pressure
 BELTS_IN_WIND = 0.25  # how much of the pressure of the belts counts for the wind (see below)
-GALE_FROM = 0.62  # wind of this speed starts to count as a gale
-GALE_FULL = 0.95  # ... and this is a full storm
+# A storm is rare. Only the deepest lows bring one, a few times a year, and
+# far more often at sea than on land, where hills and woods slow the wind down.
+GALE_FROM = 0.95  # wind of this speed starts to count as a gale
+GALE_FULL = 1.38  # ... and this is a full storm
+LAND_SLOWS_WIND = 0.85  # over land the wind near the ground has this share of its speed
+# Dry sand is lifted by less than a gale: a strong wind is enough.
+SAND_LIFTS_FROM = 0.74  # wind of this speed starts to lift the sand of the desert
+SAND_LIFTS_FULL = 1.07  # ... and this drives a full sandstorm
+GUST_FROM_SHOWER = 0.95  # only the heaviest thunder showers send out a front of gusts
+GUSTS_SPREAD = 1.6  # the bigger the cluster of showers, the harder its gusts
+GUST_STRENGTH = 0.6  # ... and that is a short, hard wind, not a full storm
 CALM_BELOW = 0.38  # mist only forms when the wind is weaker than this
+
+# ----- Fronts -----
+THUNDER_IN_FRONT = 0.8  # a front with showers this heavy brings thunder (ordinary rain is full at 0.65)
+HAIL_IN_FRONT = 1.15  # ... and this heavy, hail: a few days a year
 
 # ----- Temperatures, in degrees Celsius -----
 SNOW_BELOW = 0.5  # colder than this, what falls is snow
@@ -270,6 +287,9 @@ def _weather_of(
     # A front brings more rain to wet lands and hardly any under the desert high.
     front_rain = front_rain * (0.45 + 0.9 * wet) * (1.0 - 0.6 * desert_high)
     rain_of_fronts = np.clip((front_rain - 0.2) / 0.45, 0.0, 1.0)
+    # Thunder and hail need more than a wet front: only its most violent showers bring them.
+    violent_front = front_rain > THUNDER_IN_FRONT
+    hail_front = front_rain > HAIL_IN_FRONT
 
     # --- 3: the warm wet lands build their own showers every afternoon ---
     warm = smoothstep(14.0, 20.0, temperature)
@@ -305,17 +325,22 @@ def _weather_of(
     cloud = np.clip(np.maximum.reduce([front_cloud * 1.7, heap_cloud * 0.9, fair, rain]), 0.0, 1.0)
     snowing = temperature < SNOW_BELOW
     thunder = ((shower > 0.7) & (temperature > THUNDER_ABOVE)) | (
-        (rain_of_fronts > 0.8) & (temperature > THUNDER_ABOVE + 1.0)
+        violent_front & (temperature > THUNDER_ABOVE + 1.0)
     )
     coolest, warmest = HAIL_BETWEEN
-    hail = land & (rain_of_fronts > 0.9) & (temperature > coolest) & (temperature < warmest)
+    hail = land & hail_front & (temperature > coolest) & (temperature < warmest)
     hail = hail & (warmth > -0.2)  # not in the heart of winter
 
     # --- 6: strong wind, and the gusts that run out from under a thunderstorm ---
-    gust = np.clip(blur((shower > 0.7).astype(float), 3) * 3.0, 0.0, 1.0) * 0.9
-    gale = np.clip(np.maximum((wind_speed - GALE_FROM) / (GALE_FULL - GALE_FROM), gust), 0.0, 1.0)
+    heavy_shower = (shower > GUST_FROM_SHOWER).astype(float)
+    gust = np.clip(blur(heavy_shower, 3) * GUSTS_SPREAD, 0.0, 1.0) * GUST_STRENGTH
+    near_the_ground = wind_speed * np.where(land, LAND_SLOWS_WIND, 1.0)
+    gale = (near_the_ground - GALE_FROM) / (GALE_FULL - GALE_FROM)
+    gale = np.clip(np.maximum(gale, gust), 0.0, 1.0)
+    lifting = (near_the_ground - SAND_LIFTS_FROM) / (SAND_LIFTS_FULL - SAND_LIFTS_FROM)
+    lifting = np.clip(np.maximum(lifting, gust), 0.0, 1.0)  # wind that is strong enough to lift sand
     frozen_ground = land & (temperature < 0.0)
-    sand = np.clip(gale * 1.6, 0.0, 1.0) * ground.dry_land * (rain == 0.0)
+    sand = np.clip(lifting * 1.6, 0.0, 1.0) * ground.dry_land * (rain == 0.0)
     sandstorm = np.clip(blur(sand, 2) * 2.0, 0.0, 1.0) * land
     blizzard = np.clip(gale * 1.5, 0.0, 1.0) * (frozen_ground | (snowing & (rain > 0.0)))
 

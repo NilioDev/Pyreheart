@@ -528,7 +528,7 @@ def storm_on_the_map() -> np.ndarray:
     )
     screens = []
     # (the row to stand near, the day of the game, the hour)
-    for row, day, hour in ((14, 98, 12.0), (14, 98, 15.5), (56, 100, 14.0), (30, 83, 12.0)):
+    for row, day, hour in ((19, 107, 12.0), (19, 107, 15.5), (44, 100, 12.0), (33, 118, 12.0)):
         _stand_at(screen, row, day, hour)
         console = new_screen()
         screen.draw(console)
@@ -545,7 +545,7 @@ def storm_wind_on_the_map() -> np.ndarray:
     )
     screens = []
     # (the row to stand near, the day of the game, the hour)
-    for row, day, hour in ((34, 47, 15.0), (20, 36, 15.0)):
+    for row, day, hour in ((36, 4, 15.0), (29, 119, 9.0)):
         _stand_at(screen, row, day, hour)
         console = new_screen()
         screen.draw(console)
