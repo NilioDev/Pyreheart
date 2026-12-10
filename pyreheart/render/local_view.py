@@ -11,6 +11,11 @@ light (the north-west, as on the world map) and throws a shadow on the
 ground to the south-east. Every kind of tree has its own shape, colours and
 leaves. The trunk is a brown dot: that is the only cell that stops you.
 
+When the player walks under the trees, the crowns near them turn see-through
+in a circle that fades towards its edge, so that a fallen tree, a bush or a
+monster under the leaves can still be seen. For this the map is drawn twice,
+once with its crowns and once without, and the two are mixed around the player.
+
 Every colour goes through ``calm_colours``, the same last step as the world
 map, so the two always belong together.
 
@@ -19,6 +24,7 @@ map. Light of its own, sight and shadow come in the next step.
 """
 
 from dataclasses import dataclass
+from typing import NamedTuple
 
 import numpy as np
 import tcod.console
@@ -109,11 +115,45 @@ TREE_SHADES = 0.24
 LEAF_BRIGHTER = 1.28  # the leaf characters are this much lighter than their crown
 
 
-def local_cells(local: LocalMap) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+# The circle of see-through crowns around the player, in cells: inside the
+# first radius the crowns are as see-through as they get, at the second they
+# are whole again. In between they fade, so the circle has a soft edge.
+SEE_THROUGH_INNER = 2.5
+SEE_THROUGH_OUTER = 5.5
+# How see-through a crown gets: 1.0 would take it away completely. A trace of
+# its green stays, so the player still knows they stand under a tree.
+SEE_THROUGH_MOST = 0.8
+
+
+class LocalLook(NamedTuple):
+    """The look of a whole local map, worked out once per map and kept.
+
+    Every part is a grid [x, y]; the colours have a third axis for red,
+    green and blue. There are two versions: with the crowns of the trees,
+    and without them (``bare_``), for the see-through circle.
+    """
+
+    characters: np.ndarray
+    text: np.ndarray
+    ground: np.ndarray
+    bare_characters: np.ndarray
+    bare_text: np.ndarray
+    bare_ground: np.ndarray
+    crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
+
+
+def local_cells(local: LocalMap) -> LocalLook:
+    """Return the look of a whole local map, with and without the crowns of its trees."""
+    with_crowns = _cells(local, crowns=True)
+    bare = _cells(local, crowns=False)
+    crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
+    return LocalLook(*with_crowns, *bare, crown)
+
+
+def _cells(local: LocalMap, crowns: bool) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the characters, text colours and ground colours of a whole local map.
 
-    Each is a grid [x, y] (the colours have a third axis for red, green
-    and blue). It is worked out once per map and kept.
+    With ``crowns`` False the trees are only their trunks and their shadows.
     """
     xs, ys = np.meshgrid(np.arange(local.width), np.arange(local.height), indexing="ij")
     # Soft patches, so the grass is not one flat colour.
@@ -138,7 +178,7 @@ def local_cells(local: LocalMap) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
     _turn_logs(local, characters)
-    _draw_trees(local, characters, text, ground_colour, crisp)
+    _draw_trees(local, characters, text, ground_colour, crisp, crowns)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
 
@@ -158,8 +198,11 @@ def _draw_trees(
     text: np.ndarray,
     ground_colour: np.ndarray,
     crisp: np.ndarray,
+    crowns: bool = True,
 ) -> None:
     """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
+
+    With ``crowns`` False only the shadows and the trunks are drawn.
 
     The trees of a local map are in order from small to big, so where two
     crowns overlap the bigger tree is on top. The trunks come last: a small
@@ -180,7 +223,7 @@ def _draw_trees(
             if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
                 ground_colour[x + 1, y + 1] *= shadow
 
-    for tree, shade in zip(trees, own_shade):
+    for tree, shade in zip(trees if crowns else [], own_shade):
         look = TREE_LOOKS[tree.kind]
         half_reach = tree.reach / 2.0
         for x, y, block in tree.crown_cells():
@@ -219,29 +262,46 @@ def variety_of(local: LocalMap, x: int, y: int) -> float:
 def draw_local(
     console: tcod.console.Console,
     local: LocalMap,
-    cells: tuple[np.ndarray, np.ndarray, np.ndarray],
+    cells: LocalLook,
     camera_x: int,
     camera_y: int,
     x: int,
     y: int,
     width: int,
     height: int,
+    see_through_at: tuple[int, int] | None = None,
 ) -> None:
     """Draw the part of a local map that starts at (camera_x, camera_y).
 
     It fills ``width`` x ``height`` cells of the console from (x, y). A map
     smaller than that area is drawn in the middle of it.
+
+    ``see_through_at`` is a cell of the map, normally where the player
+    stands: the crowns around it turn see-through (see SEE_THROUGH_INNER).
     """
-    characters, text, ground = cells
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
     to_x = x + max(0, (width - local.width) // 2)
     to_y = y + max(0, (height - local.height) // 2)
     source = (slice(camera_x, camera_x + shown_width), slice(camera_y, camera_y + shown_height))
+    characters = cells.characters[source]
+    text = cells.text[source].astype(np.float64)
+    ground = cells.ground[source].astype(np.float64)
+    if see_through_at is not None:
+        xs = np.arange(camera_x, camera_x + shown_width)[:, np.newaxis]
+        ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
+        distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
+        fade = (SEE_THROUGH_OUTER - distance) / (SEE_THROUGH_OUTER - SEE_THROUGH_INNER)
+        clear = np.clip(fade, 0.0, 1.0) * SEE_THROUGH_MOST * cells.crown[source]
+        amount = clear[..., np.newaxis]
+        text = text + (cells.bare_text[source] - text) * amount
+        ground = ground + (cells.bare_ground[source] - ground) * amount
+        # A cell shows one character: the one of the ground once the crown is more than half gone.
+        characters = np.where(clear > 0.5, cells.bare_characters[source], characters)
     target = console.rgb[to_x : to_x + shown_width, to_y : to_y + shown_height]
-    target["ch"] = characters[source]
-    target["fg"][..., :3] = text[source]
-    target["bg"][..., :3] = ground[source]
+    target["ch"] = characters
+    target["fg"][..., :3] = np.round(text).astype(np.uint8)
+    target["bg"][..., :3] = np.round(ground).astype(np.uint8)
 
 
 def light_the_region(

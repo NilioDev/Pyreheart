@@ -295,7 +295,7 @@ class MapScreen:
         local = game.local
         draw_local(
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
-            area.x, area.y, area.width, area.height,
+            area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
         )  # fmt: skip
         light_the_region(
             console, self.world, local, area.x, area.y, area.width, area.height, game.clock

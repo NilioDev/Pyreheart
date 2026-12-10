@@ -192,3 +192,25 @@ def test_the_screen_shows_the_local_map_after_pressing_enter():
         x = game.local_x - screen.local_camera_x
         y = game.local_y - screen.local_camera_y
         assert MAP_AREA.contains(x, y)
+
+
+def test_crowns_turn_see_through_around_the_player(world):
+    from pyreheart.render.local_view import SEE_THROUGH_OUTER, draw_local, local_cells
+
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    look = local_cells(local)
+    # A fallen tree under a crown.
+    hidden = np.argwhere(look.crown & (local.ground == Ground.LOG) & (look.characters != look.bare_characters))
+    hx, hy = (int(value) for value in hidden[0])
+    assert look.characters[hx, hy] != look.bare_characters[hx, hy]  # the crown hides it
+    camera_x, camera_y = max(hx - 20, 0), max(hy - 10, 0)
+
+    def shown(see_through_at):
+        console = new_console()
+        draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, see_through_at)
+        return console.rgb["ch"][hx - camera_x, hy - camera_y]
+
+    assert shown(None) == look.characters[hx, hy]
+    assert shown((hx, hy)) == look.bare_characters[hx, hy]  # close by: you see what lies under it
+    far = (int(hx + SEE_THROUGH_OUTER + 2), hy)
+    assert shown(far) == look.characters[hx, hy]  # further away the crown is whole
