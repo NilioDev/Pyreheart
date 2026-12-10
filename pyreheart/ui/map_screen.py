@@ -34,6 +34,8 @@ from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.render.light import light_the_map
+from pyreheart.render.local_season import season_of_region
+from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
 from pyreheart.render.local_view import draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
@@ -290,27 +292,46 @@ class MapScreen:
         self._draw_messages(console)
 
     def _draw_local_map(self, console: tcod.console.Console) -> None:
-        """Draw the region the player walks in, up close, with the daylight of the moment."""
+        """Draw the region the player walks in, up close: its season, weather, light and sight."""
         game, area = self.game, MAP_AREA
         local = game.local
         draw_local(
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
         )  # fmt: skip
+        # First the weather, then the light: at night the rain is dark too.
+        frame = self._weather_frame()
+        weather = paint_local_weather(
+            console, self.world, local, game.weather_here, self.local_camera_x,
+            self.local_camera_y, area.x, area.y, area.width, area.height, frame,
+        )  # fmt: skip
         light_local(
             console, self.world, local, game.local_visible, (game.local_x, game.local_y),
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
             game.clock,
+        )  # fmt: skip
+        paint_local_sky_lights(
+            console, self.world, weather, self.local_camera_x, self.local_camera_y,
+            area.x, area.y, frame, flashes=self.animate,
         )  # fmt: skip
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
 
     def _local_cells(self) -> tuple:
-        """The look of the whole local map, worked out once for every map."""
-        if self._local_cells_of is not self.game.local:
-            self._local_cells_drawn = local_cells(self.game.local)
-            self._local_cells_of = self.game.local
+        """The look of the whole local map in this season, worked out once and kept.
+
+        It is worked out again for another map, or when the season has
+        changed enough to see (see ``season_of_region``).
+        """
+        local = self.game.local
+        season = season_of_region(
+            self.world, local.region_x, local.region_y, self.game.clock.year_phase_today
+        )
+        kept = self._local_cells_of
+        if kept is None or kept[0] is not local or kept[1] != season:
+            self._local_cells_drawn = local_cells(local, season)
+            self._local_cells_of = (local, season)
         return self._local_cells_drawn
 
     def _on_local_screen(self, cell_x: int, cell_y: int) -> tuple[int, int] | None:
