@@ -31,6 +31,7 @@ import tcod.console
 
 from pyreheart.game.clock import Clock
 from pyreheart.local.local_map import Ground, LocalMap
+from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.world_view import calm_colours
@@ -331,25 +332,72 @@ def draw_local(
     target["bg"][..., :3] = np.round(ground).astype(np.uint8)
 
 
-def light_the_region(
+# The player carries a lantern. At night it lights this many cells around
+# them, brightest close by. By day it adds nothing.
+LANTERN_REACH = 6.5
+LANTERN_STRENGTH = 0.85  # the light right next to the player: 1.0 would be full day
+LANTERN_WARMTH = 0.55  # how warm (orange) the lantern light is
+# What the player remembers but does not see now: its colour fades towards
+# grey and it is this bright.
+MEMORY_GREY = 0.65
+MEMORY_BRIGHTNESS = 0.42
+# Over how many cells the edge of sight fades into memory.
+SIGHT_EDGE = 2.5
+UNSEEN = (6, 6, 10)  # what the player has never seen: almost black
+
+
+def light_local(
     console: tcod.console.Console,
     world: World,
     local: LocalMap,
+    visible: np.ndarray,
+    player: tuple[int, int],
+    camera_x: int,
+    camera_y: int,
     x: int,
     y: int,
     width: int,
     height: int,
     clock: Clock,
 ) -> None:
-    """Give a drawn piece of local map the daylight of its region at this moment.
+    """Give a drawn piece of local map its light and its darkness.
 
-    The whole region shares one light: it is small next to the world, and
-    the morning does not visibly travel across it.
+    - What the player sees now has the daylight of its region, plus the
+      warm light of the lantern around the player when it is dark.
+    - What the player saw before, but not now, is remembered: dim and grey.
+    - What the player has never seen stays black.
+
+    The arguments are those of ``draw_local``, plus what the player sees
+    (``visible``, see local/sight.py) and where the player stands.
     """
-    daylight, glow = light_of_cells(world, local.region_x, local.region_y, 1, 1, clock)
-    cells = console.rgb[x : x + width, y : y + height]
-    shape = cells.shape
-    daylight = np.full(shape, float(daylight[0, 0]))
-    glow = np.full(shape, float(glow[0, 0]))
-    cells["fg"][..., :3] = lit(cells["fg"][..., :3], daylight, glow)
-    cells["bg"][..., :3] = lit(cells["bg"][..., :3], daylight, glow)
+    shown_width = min(width, local.width - camera_x)
+    shown_height = min(height, local.height - camera_y)
+    source = (slice(camera_x, camera_x + shown_width), slice(camera_y, camera_y + shown_height))
+    cells = console.rgb[x : x + shown_width, y : y + shown_height]
+    seen_now = visible[source]
+    remembered = local.explored[source] & ~seen_now
+
+    region_daylight, region_glow = light_of_cells(world, local.region_x, local.region_y, 1, 1, clock)
+    daylight = float(region_daylight[0, 0])
+    glow = float(region_glow[0, 0])
+    xs = np.arange(camera_x, camera_x + shown_width)[:, np.newaxis]
+    ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
+    lantern = np.clip(1.0 - np.hypot(xs - player[0], ys - player[1]) / LANTERN_REACH, 0.0, 1.0)
+    lantern = lantern * lantern * (3.0 - 2.0 * lantern)  # a soft edge
+    # Sight fades out over its last cells, so its edge is soft and not a hard ring.
+    distance = np.hypot(xs - player[0], ys - player[1])
+    sharp = np.clip((sight_radius(daylight) + 0.5 - distance) / SIGHT_EDGE, 0.0, 1.0)[..., np.newaxis]
+    light = np.maximum(daylight, LANTERN_STRENGTH * lantern)
+    warm = np.maximum(glow, LANTERN_WARMTH * lantern * (1.0 - daylight))
+
+    for layer in ("fg", "bg"):
+        colours = cells[layer][..., :3]
+        lit_now = lit(colours, light, warm)
+        dim = lit(colours, np.full(light.shape, daylight), np.full(light.shape, glow)).astype(np.float64)
+        grey = (dim * np.array((0.30, 0.59, 0.11))).sum(axis=-1, keepdims=True)
+        memory = (dim + (grey - dim) * MEMORY_GREY) * MEMORY_BRIGHTNESS
+        fading = memory + (lit_now - memory) * sharp
+        result = np.where(seen_now[..., np.newaxis], np.round(fading), np.round(memory)).astype(np.uint8)
+        result[~(seen_now | remembered)] = UNSEEN
+        cells[layer][..., :3] = result
+    cells["ch"][~(seen_now | remembered)] = ord(" ")

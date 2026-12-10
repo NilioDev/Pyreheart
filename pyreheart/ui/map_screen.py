@@ -34,7 +34,7 @@ from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.render.light import light_the_map
-from pyreheart.render.local_view import draw_local, light_the_region, local_cells
+from pyreheart.render.local_view import draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
@@ -297,9 +297,11 @@ class MapScreen:
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
         )  # fmt: skip
-        light_the_region(
-            console, self.world, local, area.x, area.y, area.width, area.height, game.clock
-        )
+        light_local(
+            console, self.world, local, game.local_visible, (game.local_x, game.local_y),
+            self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
+            game.clock,
+        )  # fmt: skip
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))

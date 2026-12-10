@@ -2,10 +2,12 @@
 
 from dataclasses import dataclass, field
 
+import numpy as np
+
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.events import DayBroke, EventBus, LandscapeChanged, NightFell, WeatherChanged
 from pyreheart.game.seasons import world_in_season
-from pyreheart.game.sun import Daylight, daylight_now
+from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
 from pyreheart.game.travel import (
     can_enter,
     minutes_to_cross,
@@ -22,6 +24,7 @@ from pyreheart.game.weather import (
 )
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import Ground
+from pyreheart.local.sight import field_of_view, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 
@@ -79,6 +82,8 @@ class Game:
     local: LocalMap | None = field(default=None, repr=False, compare=False)
     local_x: int = 0  # where the player stands on the local map
     local_y: int = 0
+    # The cells of the local map the player sees right now (see local/sight.py).
+    local_visible: np.ndarray | None = field(default=None, repr=False, compare=False)
     # Seconds that passed on a local map but do not make a whole minute yet.
     _seconds: int = field(default=0, repr=False, compare=False)
 
@@ -134,6 +139,7 @@ class Game:
         if self.local is not None:
             sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
             self._pass_local_turn(LOCAL_STEP_SECONDS)
+            self._look_around()
             self._notice_the_sun(sun_was_up)
             self._notice_the_weather(weather_was)
             return Step(moved=False, minutes=0, message=None)
@@ -165,6 +171,7 @@ class Game:
         else:
             self.local = generate_forest(self.world, self.player_x, self.player_y)
             self.local_x, self.local_y = self.local.arrival
+            self._look_around()
             message = f"You walk into the {_biome_name(self.world, self.player_x, self.player_y)}."
         self._tell(message)
         return message
@@ -172,6 +179,7 @@ class Game:
     def leave_region(self) -> str:
         """Go back from the local map to the world map, in the same region."""
         self.local = None
+        self.local_visible = None
         message = "You leave the forest."
         self._tell(message)
         return message
@@ -199,9 +207,26 @@ class Game:
         sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
         self.local_x, self.local_y = x, y
         minutes = self._pass_local_turn(LOCAL_STEP_SECONDS)
+        self._look_around()
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return Step(moved=True, minutes=minutes, message=None)
+
+    @property
+    def daylight_here(self) -> float:
+        """How light it is where the player is: 1.0 in full day, 0.0 in full night."""
+        world = self.world
+        latitude = world.latitude[self.player_x, self.player_y]
+        eastness = (self.player_x + 0.5) / world.width
+        warmth = warmth_of_year(self.clock.year_phase)
+        daylight, _ = sunlight(self.clock.hours, latitude, eastness, warmth)
+        return float(daylight)
+
+    def _look_around(self) -> None:
+        """Work out what the player sees on the local map, and remember it."""
+        radius = sight_radius(self.daylight_here)
+        self.local_visible = field_of_view(self.local, self.local_x, self.local_y, radius)
+        self.local.explored |= self.local_visible
 
     def _pass_local_turn(self, seconds: int) -> int:
         """One turn on a local map: a few seconds pass. Returns the whole minutes that passed.
