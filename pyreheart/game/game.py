@@ -6,7 +6,7 @@ import numpy as np
 import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.creatures import PLAYER, Creature, Mood
+from pyreheart.game.creatures import PLAYER, Corpse, Creature, Mood
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
     CombatEnded,
@@ -17,7 +17,7 @@ from pyreheart.game.events import (
     NightFell,
     WeatherChanged,
 )
-from pyreheart.game.minds import take_turn
+from pyreheart.game.minds import NOTICE_TICKS, take_turn
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
 from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline
@@ -57,6 +57,8 @@ FORECAST_AHEAD = 60
 NO_WAY = np.iinfo(np.int32).max  # in ``steps_to_hero``: from here there is no way to the player
 WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
 ENTER_KEY_HINT = "Enter: go into the forest."
+YOU_FALL = "You fall."
+BACK_WHERE_YOU_CAME_IN = "You are back where you walked into the forest."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
     Ground.WALL: "A wall blocks the way.",
@@ -104,8 +106,14 @@ class Game:
     local: LocalMap | None = field(default=None, repr=False, compare=False)
     # The player on the local map, as one of its creatures (see creatures.py).
     hero: Creature | None = field(default=None, repr=False, compare=False)
-    # The monsters on the local map.
+    # The monsters on the local map that are alive.
     monsters: list[Creature] = field(default_factory=list, repr=False, compare=False)
+    # What is left of the monsters that died there.
+    corpses: list[Corpse] = field(default_factory=list, repr=False, compare=False)
+    # The monster the player struck last, while it lives: the bar shows how it is doing.
+    target: Creature | None = field(default=None, repr=False, compare=False)
+    # True when the player has lost all life. The game then waits for ``try_again``.
+    fallen: bool = False
     # Who is next on the local map (see timeline.py). While the game waits
     # for the player, the player is not on it: it is the player's turn.
     timeline: Timeline | None = field(default=None, repr=False, compare=False)
@@ -169,6 +177,8 @@ class Game:
 
         On the world map that is an hour; on a local map it is as long as a step.
         """
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
         if self.local is not None:
             self._hero_acted(TICKS_PER_BEAT)
             return Step(moved=False, minutes=0, message=None)
@@ -211,6 +221,9 @@ class Game:
         self.local_visible = None
         self.hero = None
         self.monsters = []
+        self.corpses = []
+        self.target = None
+        self.fallen = False
         self.timeline = None
         self.dice = None
         self._steps_to_hero = {}
@@ -221,10 +234,13 @@ class Game:
     def _step_on_local_map(self, step_x: int, step_y: int) -> Step:
         """Walk one cell on the local map. Walking off its edge leaves the region.
 
-        Tree trunks, fallen trees, walls, pillars and monsters stop the
-        player, and that costs no time. Under the crown of a tree the player
-        walks on. A step takes one beat; then the monsters act.
+        Tree trunks, fallen trees, walls and pillars stop the player, and
+        that costs no time. Under the crown of a tree the player walks on.
+        Walking into a monster strikes it. A step takes one beat; then the
+        monsters act.
         """
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
         local = self.local
         x, y = self.local_x + step_x, self.local_y + step_y
         if not local.inside(x, y):
@@ -241,9 +257,7 @@ class Game:
             return Step(moved=False, minutes=0, message=message)
         monster = self.creature_at(x, y)
         if monster is not None:
-            message = f"A {monster.kind.name.lower()} is in the way."
-            self._tell(message)
-            return Step(moved=False, minutes=0, message=message)
+            return self._strike(monster)
         self.local_x, self.local_y = x, y
         self._steps_to_hero = {}  # the player moved: the ways to them are others now
         minutes = self._hero_acted(self.hero.step_ticks)
@@ -279,6 +293,9 @@ class Game:
         self.timeline = Timeline()
         self.dice = np.random.default_rng(derive_seed(local.seed, "creatures"))
         self.monsters = []
+        self.corpses = []
+        self.target = None
+        self.fallen = False
         self._steps_to_hero = {}
         for monster in monsters_of(local, self.dice) if monsters is None else monsters:
             self.add_monster(monster)
@@ -315,12 +332,97 @@ class Game:
                 timeline.put(next_up, take_turn(self, next_up), Rank.MONSTER)
             else:
                 next_up(self)  # a happening: something that takes place at this moment
+            if self.fallen:
+                break  # the player fell: nothing more happens until they try again
         self._ticks += ticks
         minutes, self._ticks = divmod(self._ticks, TICKS_PER_MINUTE)
         self._pass_turn(minutes)
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return minutes
+
+    # ----- Fighting from close by -----
+
+    def _strike(self, monster: Creature) -> Step:
+        """The player strikes the monster they walked into. That takes as long as a blow of the sword."""
+        self.target = monster
+        self.blow(self.hero, monster)
+        minutes = self._hero_acted(self.hero.blow_ticks)
+        return Step(moved=False, minutes=minutes, message=None)
+
+    def blow(self, attacker: Creature, target: Creature) -> int:
+        """A blow from close by lands: the target loses life. Returns how much.
+
+        Every blow lands; how hard is up to the dice, within what the kind
+        of the attacker can do. Whoever has no life left dies of it.
+        """
+        least, most = attacker.kind.damage
+        damage = int(self.dice.integers(least, most + 1))
+        target.life -= damage
+        if target.is_player:
+            self._tell_again(f"The {attacker.kind.name.lower()} {attacker.kind.blow} you.")
+            if not target.is_alive:
+                self.fallen = True
+                self._tell(YOU_FALL)
+        elif target.is_alive:
+            self._tell_again(f"You {attacker.kind.blow} the {target.kind.name.lower()}.")
+            self._turns_on_the_player(target)
+        else:
+            self._tell_again(f"You kill the {target.kind.name.lower()}.")
+            self._dies(target)
+        return damage
+
+    def _turns_on_the_player(self, monster: Creature) -> None:
+        """A monster that was struck while it was not hunting turns on the player.
+
+        It needs half a beat for that, as when it sees the player: whoever
+        strikes first has a head start.
+        """
+        if monster.mood is Mood.HUNTING:
+            return
+        fight_was_on = self.in_a_fight
+        monster.mood = Mood.HUNTING
+        monster.last_seen = self.hero.place
+        monster.path = []
+        self.timeline.remove(monster)
+        self.timeline.put(monster, NOTICE_TICKS, Rank.MONSTER)
+        if not fight_was_on:
+            self.events.publish(CombatStarted())
+
+    def _dies(self, monster: Creature) -> None:
+        """A monster dies: it is gone from the map and the timeline, and its corpse stays."""
+        fight_was_on = self.in_a_fight
+        self.monsters.remove(monster)
+        self.timeline.remove(monster)
+        self.corpses.append(Corpse(monster.kind, monster.x, monster.y))
+        if self.target is monster:
+            self.target = None
+        if fight_was_on and not self.in_a_fight:
+            self.events.publish(CombatEnded())
+
+    def try_again(self) -> None:
+        """After the player fell: start again on the same map, unhurt, with every monster back in its place."""
+        if not self.fallen:
+            return
+        if self.in_a_fight:
+            self.events.publish(CombatEnded())
+        self.arrive_on(self.local)
+        self._tell(BACK_WHERE_YOU_CAME_IN)
+
+    def corpse_at(self, x: int, y: int) -> Corpse | None:
+        """The corpse that lies in the cell (x, y), the newest if there are more."""
+        for corpse in reversed(self.corpses):
+            if corpse.place == (x, y):
+                return corpse
+        return None
+
+    @property
+    def target_in_sight(self) -> Creature | None:
+        """The monster the player struck last, if the player sees it right now."""
+        target = self.target
+        if target is None or not self.local_visible[target.x, target.y]:
+            return None
+        return target
 
     def creature_at(self, x: int, y: int) -> Creature | None:
         """The creature that stands in the cell (x, y) of the local map: a monster or the player."""
@@ -344,14 +446,18 @@ class Game:
     def who_is_next(self, count: int) -> list[Creature]:
         """Forecast who acts next, the player first: the player and the monsters that hunt them.
 
-        It assumes that everyone keeps doing ordinary steps at their own
-        speed (see ``Timeline.order_ahead``). A monster the player does not
-        see is left out: the forecast gives nothing away. So is a monster
-        that only wanders: nobody can tell when it will take its next stroll.
+        It assumes that everyone keeps doing what they do now at their own
+        speed: a monster next to the player keeps striking, the others keep
+        taking ordinary steps (see ``Timeline.order_ahead``). A monster the
+        player does not see is left out: the forecast gives nothing away.
+        So is a monster that only wanders: nobody can tell when it will take
+        its next stroll.
         """
+        if self.fallen:
+            return []
         hero, timeline = self.hero, self.timeline
         timeline.put(hero, 0, Rank.PLAYER)  # only for the forecast: it is the player's turn now
-        ahead = timeline.order_ahead(FORECAST_AHEAD, lambda who: getattr(who, "step_ticks", None))
+        ahead = timeline.order_ahead(FORECAST_AHEAD, self._pace_of)
         timeline.remove(hero)
         in_sight = self.monsters_in_sight
         shown = [
@@ -359,6 +465,14 @@ class Game:
             if who is hero or (who in in_sight and who.mood is Mood.HUNTING)
         ]  # fmt: skip
         return shown[:count]
+
+    def _pace_of(self, who: object) -> int | None:
+        """How many ticks lie between two turns of this creature, as far as anyone can tell."""
+        if not isinstance(who, Creature):
+            return None  # a happening takes place only once
+        if not who.is_player and who.mood is Mood.HUNTING and who.next_to(*self.hero.place):
+            return who.blow_ticks
+        return who.step_ticks
 
     def beats_until(self, monster: Creature) -> float:
         """In how many beats from now this monster acts."""
@@ -573,6 +687,10 @@ class Game:
     def _tell(self, message: str) -> None:
         if self.messages and self.messages[-1] == message:
             return  # do not say the same thing twice in a row
+        self._tell_again(message)
+
+    def _tell_again(self, message: str) -> None:
+        """Tell something that may well happen twice in a row, such as a blow that lands."""
         self.messages.append(message)
         del self.messages[:-MESSAGES_KEPT]
 

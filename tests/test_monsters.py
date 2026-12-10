@@ -34,11 +34,16 @@ def field(width=100, height=21, arrival=(50, 10)) -> LocalMap:
 
 
 def game_on(world, local, minutes=NOON) -> Game:
-    """A game in which the player stands on this local map, with no monsters yet."""
+    """A game in which the player stands on this local map, with no monsters yet.
+
+    These tests are about who walks where. The player gets life to spare,
+    so that no bite ends a test early (fighting has tests of its own).
+    """
     game = Game(world, local.region_x, local.region_y)
     game.weather_number = 1
     game.clock.advance(minutes - game.clock.minutes)
     game.arrive_on(local, monsters=[])
+    game.hero.life = 10_000
     return game
 
 
@@ -75,7 +80,7 @@ def test_a_monster_sees_the_player_is_startled_and_then_hunts(world):
     assert distance(game, wolf) == 10 - steps
     for _ in range(12):
         game.wait()
-    # It comes up to the player and stops next to them; it cannot attack yet.
+    # It comes up to the player and stays next to them.
     assert distance(game, wolf) == 1
 
 
@@ -129,11 +134,8 @@ def test_nobody_walks_through_anybody(world):
         game.wait()
     # ... so the wolves stand in a row: the first next to the player, the second behind it.
     assert (first.place, second.place) == ((51, 10), (52, 10))
-    turn, minutes = game.turn, game.clock.minutes
-    step = game.step(1, 0)
-    assert not step.moved and step.message == "A wolf is in the way."
-    assert game.hero.place == (50, 10)
-    assert (game.turn, game.clock.minutes) == (turn, minutes)  # it took no time
+    # The player cannot walk through the first wolf either: that step is a blow (see test_close_combat.py).
+    assert not game.step(1, 0).moved and game.hero.place == (50, 10)
 
 
 def test_a_pack_flows_around_whoever_is_in_front(world):
@@ -267,3 +269,4 @@ def test_the_screen_shows_a_monster_in_sight_and_who_is_next():
     screen.look = wolf.place
     lines = screen._location_lines()
     assert lines[0] == "Wolf" and lines[1] == "Hunts you" and lines[2].startswith("Acts in ")
+    assert screen._monster_shown() is wolf

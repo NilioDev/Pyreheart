@@ -470,3 +470,40 @@ def draw_creatures(
             shown = np.maximum(lit_as_ground, colour * CREATURE_SHOWS)
         console.rgb["ch"][cell_x, cell_y] = ord(creature.kind.letter)
         console.rgb["fg"][cell_x, cell_y, :3] = np.round(shown).astype(np.uint8)
+
+
+# What is left of a dead monster. Out of sight it is remembered, like the ground it lies on.
+CORPSE = (150, 110, 100)
+CORPSE_REMEMBERED = (58, 52, 54)
+CORPSE_SHOWS = 0.5  # in the dark a corpse in sight keeps at least this much of its colour
+
+
+def draw_corpses(
+    console: tcod.console.Console,
+    corpses: list,
+    explored: np.ndarray,
+    visible: np.ndarray,
+    camera_x: int,
+    camera_y: int,
+    x: int,
+    y: int,
+    width: int,
+    height: int,
+) -> None:
+    """Put a "%" for every corpse the player knows of on a drawn and lit piece of local map.
+
+    The arguments are those of ``draw_local``; call this after ``light_local``
+    and before ``draw_creatures``, so that whoever stands on a corpse shows.
+    """
+    for corpse in corpses:
+        cell_x, cell_y = x + corpse.x - camera_x, y + corpse.y - camera_y
+        if not (x <= cell_x < x + width and y <= cell_y < y + height) or not explored[corpse.x, corpse.y]:
+            continue
+        if visible[corpse.x, corpse.y]:
+            ground = float(console.rgb["bg"][cell_x, cell_y, :3].max())
+            lit = min(1.0, max(CORPSE_SHOWS, ground / FULLY_LIT_GROUND))
+            colour = tuple(round(part * lit) for part in CORPSE)
+        else:
+            colour = CORPSE_REMEMBERED
+        console.rgb["ch"][cell_x, cell_y] = ord("%")
+        console.rgb["fg"][cell_x, cell_y, :3] = colour
