@@ -66,7 +66,6 @@ def test_the_arrows_and_tab_move_the_crosshair_and_the_player_stays(tmp_path):
 
 def test_a_bolt_hits_the_first_monster_on_its_way(tmp_path):
     screen = screen_in_the_forest()
-    game = screen.game
     far, near = alone_with(screen, (6, 0), (3, 0))
     screen.handle_event(key(KEY.F))
     screen.put_crosshair(*far.place)
