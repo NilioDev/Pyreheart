@@ -1,10 +1,10 @@
 """Which monsters live on a local map, and where they stand when the player arrives.
 
-For now every forest has the same: a pack of three wolves, a troll and two
-archers. The wolves are faster than the player and come from all sides;
-the troll is slower and strikes with a blow that is seen coming; the
-archers keep their distance and shoot. The groups of the combat trial come
-later.
+For now every forest has the same: a pack of three wolves with a shaman, a
+troll and two archers. The wolves are faster than the player and come
+from all sides; their shaman stays behind them and chants spells; the
+troll is slower and strikes with a blow that is seen coming; the archers
+keep their distance and shoot. The groups of the combat trial come later.
 
 Each starts further from the place where the player arrives than it can
 see, so nobody has noticed the player yet: the player sees the monsters
@@ -13,7 +13,7 @@ wander first, and chooses when to come closer.
 
 import numpy as np
 
-from pyreheart.game.creatures import ARCHER, TROLL, WOLF, Creature, Kind, form_pack
+from pyreheart.game.creatures import ARCHER, SHAMAN, TROLL, WOLF, Creature, Kind, form_pack
 from pyreheart.local.local_map import LocalMap
 
 WOLVES_IN_A_PACK = 3
@@ -40,7 +40,12 @@ def monsters_of(local: LocalMap, dice: np.random.Generator) -> list[Creature]:
         taken = {monster.place for monster in (*pack, troll, *archers)}
         archers.append(_placed(ARCHER, local, dice, taken, near=archers[0].place))
     form_pack(archers)
-    return [*pack, troll, *archers]
+    # The shaman of the wolves comes after everyone, for the same reason. It is the last of
+    # its pack: the wolves lead, the shaman follows.
+    others = [*pack, troll, *archers]
+    shaman = _placed(SHAMAN, local, dice, {monster.place for monster in others}, near=leader.place)
+    form_pack([*pack, shaman])
+    return [*others, shaman]
 
 
 def _placed(

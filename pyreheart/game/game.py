@@ -11,7 +11,9 @@ from pyreheart.game.creatures import (
     BLEED_TAKES,
     BURN_TAKES,
     BURNS_FOR,
+    CHANT_BROKEN_TICKS,
     PLAYER,
+    Chant,
     Corpse,
     Creature,
     Fire,
@@ -21,7 +23,9 @@ from pyreheart.game.creatures import (
     RaisedBlow,
     Shot,
     Speed,
+    Spell,
     Sweep,
+    WearsOff,
     cells_of_blast,
     cells_of_blow,
 )
@@ -31,6 +35,8 @@ from pyreheart.game.events import (
     Bled,
     BlowLanded,
     Burned,
+    ChantBegan,
+    ChantBroken,
     CombatEnded,
     CombatStarted,
     DayBroke,
@@ -39,10 +45,12 @@ from pyreheart.game.events import (
     HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
+    SpellWoreOff,
+    SpellWorked,
     SweepMade,
     WeatherChanged,
 )
-from pyreheart.game.minds import NOTICE_TICKS, take_turn
+from pyreheart.game.minds import NOTICE_TICKS, sees, take_turn
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
 from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline, actions_before
@@ -92,6 +100,10 @@ NOTHING_TO_THROW_AT = "You see nothing to throw at."
 NO_CLEAR_THROW = "You have no clear throw."
 YOU_CATCH_FIRE = "You are on fire!"
 NOBODY_TO_SWEEP = "Nobody is close enough to sweep at."
+YOU_GROW_HEAVY = "Your limbs grow heavy."
+YOU_ARE_LIGHT_AGAIN = "Your limbs are light again."
+YOU_QUICKEN = "You feel quick."
+YOU_SLOW_DOWN_AGAIN = "You slow down again."
 # How many cells around it a fire lights up in the dark, and someone who is alight.
 FIRE_LIGHTS = 5.0
 BURNING_LIGHTS = 2.0
@@ -149,6 +161,8 @@ class Game:
     corpses: list[Corpse] = field(default_factory=list, repr=False, compare=False)
     # The heavy blows that are on their way: raised, and not landed yet.
     raised: list[RaisedBlow] = field(default_factory=list, repr=False, compare=False)
+    # The spells that are being chanted: begun, and not done or broken yet.
+    chants: list[Chant] = field(default_factory=list, repr=False, compare=False)
     # The ground that burns, where balls of fire burst.
     fires: list[Fire] = field(default_factory=list, repr=False, compare=False)
     # True while the fire is on the timeline to take its toll (see ``fire_burns``).
@@ -228,7 +242,7 @@ class Game:
         if self.fallen:
             return Step(moved=False, minutes=0, message=None)
         if self.local is not None:
-            self._hero_acted(TICKS_PER_BEAT)
+            self._hero_acted(self.hero.step_ticks)
             return Step(moved=False, minutes=0, message=None)
         before = _landscape(self.world_now, self.player_x, self.player_y)
         sun_was_up = self.sun_is_up
@@ -271,6 +285,7 @@ class Game:
         self.monsters = []
         self.corpses = []
         self.raised = []
+        self.chants = []
         self.fires = []
         self._fire_ticks = False
         self._blood_ticks = False
@@ -347,6 +362,7 @@ class Game:
         self.monsters = []
         self.corpses = []
         self.raised = []
+        self.chants = []
         self.fires = []
         self._fire_ticks = False
         self._blood_ticks = False
@@ -458,6 +474,7 @@ class Game:
         else:
             target.bleeding = sweep.bleeds_for
             self._keep_the_blood_running()
+        self._loses_its_chant(target)
         if target.is_player:
             if not target.is_alive:
                 self.fallen = True
@@ -520,6 +537,8 @@ class Game:
                 elif creature.is_player and not creature.is_alive and not self.fallen:
                     self.fallen = True
                     self._tell(YOU_FALL)
+                else:
+                    self._loses_its_chant(creature)
         self._blood_ticks = False
         if any(creature.bleeding for creature in (self.hero, *self.monsters)):
             self._keep_the_blood_running()
@@ -724,6 +743,8 @@ class Game:
                 self._tell(YOU_FALL)
         elif blast:
             self._turns_on_the_player(creature)
+        if not killed:
+            self._loses_its_chant(creature)
 
     def _keep_the_fire_burning(self) -> None:
         """See to it that the fire takes its toll a beat from now, if it is not on the timeline already."""
@@ -785,14 +806,14 @@ class Game:
         if not struck and seen:
             self._tell_again(f"The {blow.heavy.weapon} of the {attacker.kind.name.lower()} slams into the ground.")
 
-    def actions_before(self, blow: RaisedBlow) -> int:
-        """How many ordinary actions the player still has before a raised blow lands.
+    def actions_before(self, coming: RaisedBlow | Chant) -> int:
+        """How many ordinary actions the player still has before a raised blow lands, or a chant is done.
 
         This is the number the ground shows. An ordinary action takes the
         player as long as a step. The last of these actions is the last
-        chance to step off the cells.
+        chance to step off the cells, or to break the chant.
         """
-        return actions_before(self.timeline.ticks_until(blow), self.hero.step_ticks)
+        return actions_before(self.timeline.ticks_until(coming), self.hero.step_ticks)
 
     def raised_by(self, monster: Creature) -> RaisedBlow | None:
         """The heavy blow this monster has raised and that has not landed yet."""
@@ -806,6 +827,117 @@ class Game:
             blow for blow in self.raised
             if visible[blow.attacker.x, blow.attacker.y] or any(visible[cell] for cell in blow.cells)
         ]  # fmt: skip
+
+    # ----- Spells: the chant that is seen and can be broken, and what a spell does -----
+
+    def chant(self, monster: Creature, spell: Spell) -> int:
+        """A monster begins to chant a spell. Returns how many ticks the chant takes it.
+
+        The spell works when the chant is done (see ``chant_is_done``), and
+        not at all when the monster loses life before that.
+        """
+        ticks = monster.ticks_for(spell.chant_ticks, Speed.CAST)
+        chant = Chant(monster, spell, self.timeline.now, self.timeline.now + ticks)
+        self.chants.append(chant)
+        self.timeline.put(chant, ticks, Rank.HAPPENING)
+        self.events.publish(ChantBegan(monster, spell, monster.place))
+        if self.local_visible[monster.x, monster.y]:
+            whom = "to its pack" if spell.on_its_pack else "at you"
+            self._tell_again(f"The {monster.kind.name.lower()} chants {whom}.")
+        return ticks
+
+    def chant_is_done(self, chant: Chant) -> None:
+        """The moment of a chant has come: its spell works on everyone it reaches.
+
+        A spell for the pack reaches every pack mate of the caster within
+        its reach. A spell for the player reaches them when they are
+        within its reach and the caster sees them at this moment: whoever
+        steps out of sight in time, is not found.
+        """
+        self.chants.remove(chant)
+        caster, spell = chant.caster, chant.spell
+        if spell.on_its_pack:
+            reached = [mate for mate in caster.pack_mates if self._within(caster, mate, spell.reach)]
+        else:
+            hero = self.hero
+            reached = [hero] if self._within(caster, hero, spell.reach) and sees(self, caster, hero) else []
+        self.events.publish(SpellWorked(caster, spell, caster.place, tuple(reached)))
+        for creature in reached:
+            self._comes_under(creature, spell)
+        if not reached and self.local_visible[caster.x, caster.y]:
+            self._tell_again(f"The {caster.kind.name.lower()}'s chant finds nobody.")
+
+    @staticmethod
+    def _within(first: Creature, second: Creature, reach: int) -> bool:
+        """True when two creatures are no more than ``reach`` cells apart."""
+        return bool(np.hypot(first.x - second.x, first.y - second.y) <= reach)
+
+    def chant_of(self, monster: Creature) -> Chant | None:
+        """The chant this monster is in the middle of."""
+        return next((chant for chant in self.chants if chant.caster is monster), None)
+
+    @property
+    def chants_in_sight(self) -> list[Chant]:
+        """The chants of the monsters the player sees."""
+        return [chant for chant in self.chants if self.local_visible[chant.caster.x, chant.caster.y]]
+
+    def _loses_its_chant(self, creature: Creature) -> None:
+        """A creature lost life. When it was chanting, the chant is broken and the spell is lost.
+
+        It needs a moment to collect itself before it can do anything else.
+        """
+        chant = self.chant_of(creature)
+        if chant is None or not creature.is_alive:
+            return
+        self.chants.remove(chant)
+        self.timeline.remove(chant)
+        self.timeline.remove(creature)
+        self.timeline.put(creature, CHANT_BROKEN_TICKS, Rank.MONSTER)
+        part_done = chant.part_done(self.timeline.now)
+        self.events.publish(ChantBroken(creature, chant.spell, creature.place, part_done))
+        if self.local_visible[creature.x, creature.y]:
+            self._tell_again(f"The {creature.kind.name.lower()}'s chant breaks.")
+
+    def _comes_under(self, creature: Creature, spell: Spell) -> None:
+        """A spell starts to work on a creature. One that worked on it already starts again."""
+        creature.under[spell] = self.timeline.now + spell.lasts_ticks
+        self._set_speeds(creature)
+        self.timeline.put(WearsOff(creature, spell), spell.lasts_ticks, Rank.HAPPENING)
+        quick = spell.speed > 100
+        if creature.is_player:
+            self._tell(YOU_QUICKEN if quick else YOU_GROW_HEAVY)
+        elif self.local_visible[creature.x, creature.y]:
+            # Told once for a whole pack: the same words are not said twice in a row.
+            self._tell(f"The {creature.kind.name.lower()} {'quickens' if quick else 'slows down'}.")
+
+    def spell_wears_off(self, worn: WearsOff) -> None:
+        """The time of a spell on a creature is up: it is as fast as it was again."""
+        creature, spell = worn.creature, worn.spell
+        if creature.under.get(spell) != self.timeline.now:
+            return  # the spell was cast on it again since: this is not its end
+        del creature.under[spell]
+        self._set_speeds(creature)
+        if creature is not self.hero and creature not in self.monsters:
+            return  # it died under the spell
+        self.events.publish(SpellWoreOff(creature, spell, creature.place))
+        quick = spell.speed > 100
+        if creature.is_player:
+            self._tell(YOU_SLOW_DOWN_AGAIN if quick else YOU_ARE_LIGHT_AGAIN)
+        elif self.local_visible[creature.x, creature.y]:
+            name = creature.kind.name.lower()
+            self._tell(f"The {name} slows down again." if quick else f"The {name} moves freely again.")
+
+    @staticmethod
+    def _set_speeds(creature: Creature) -> None:
+        """Work out how fast a creature is from the spells it is under."""
+        percent = 100.0
+        for spell in creature.under:
+            percent *= spell.speed / 100
+        creature.speed = {speed: round(percent) for speed in Speed}
+
+    def spell_left(self, creature: Creature, spell: Spell) -> int:
+        """For how many more ticks a spell works on a creature. 0 when it is not under it."""
+        return max(0, creature.under.get(spell, 0) - self.timeline.now)
 
     def _turns_on_the_player(self, monster: Creature) -> None:
         """A monster that was struck while it was not hunting turns on the player.
@@ -834,6 +966,10 @@ class Game:
             # Whoever dies with its weapon up never brings it down.
             self.raised.remove(blow)
             self.timeline.remove(blow)
+        for chant in [chant for chant in self.chants if chant.caster is monster]:
+            # Whoever dies in the middle of a chant never finishes it.
+            self.chants.remove(chant)
+            self.timeline.remove(chant)
         self.corpses.append(Corpse(monster.kind, monster.x, monster.y, burnt))
         if self.target is monster:
             self.target = None
@@ -887,10 +1023,11 @@ class Game:
         """The monsters the player sees right now."""
         return [monster for monster in self.monsters if self.local_visible[monster.x, monster.y]]
 
-    def who_is_next(self, count: int) -> list[Creature | RaisedBlow]:
+    def who_is_next(self, count: int) -> list[Creature | RaisedBlow | Chant]:
         """Forecast who acts next, the player first: the player and the monsters that hunt them.
 
-        A heavy blow that is on its way is in it too, at the moment it lands.
+        A heavy blow that is on its way is in it too, at the moment it
+        lands, and so is a chant, at the moment it is done.
 
         It assumes that everyone keeps doing what they do now at their own
         speed: a monster next to the player keeps striking, the others keep
@@ -905,10 +1042,10 @@ class Game:
         timeline.put(hero, 0, Rank.PLAYER)  # only for the forecast: it is the player's turn now
         ahead = timeline.order_ahead(FORECAST_AHEAD, self._pace_of)
         timeline.remove(hero)
-        in_sight, raised = self.monsters_in_sight, self.raised_in_sight
+        in_sight, coming = self.monsters_in_sight, [*self.raised_in_sight, *self.chants_in_sight]
         shown = [
             who for who in ahead
-            if who is hero or who in raised or (who in in_sight and who.mood is Mood.HUNTING)
+            if who is hero or who in coming or (who in in_sight and who.mood is Mood.HUNTING)
         ]  # fmt: skip
         return shown[:count]
 

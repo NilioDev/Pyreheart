@@ -28,14 +28,14 @@ from pyreheart.game.clock import (
     describe_duration,
     describe_hour,
 )
-from pyreheart.game.creatures import Creature, RaisedBlow
+from pyreheart.game.creatures import Chant, Creature, RaisedBlow, Spell
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
-from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire
+from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
@@ -62,6 +62,7 @@ MESSAGES_SHOWN = 3
 LOCAL_MESSAGES_SHOWN = 4  # in a fight a lot is told in a short time
 WHO_IS_NEXT_SHOWN = 8  # how many letters the row of who is next holds
 BLOW_LANDS = "!"  # in that row: the moment a heavy blow lands
+CHANT_IS_DONE = "*"  # ... and the moment a chant is done
 # The bar that shows how much life someone has left.
 LIFE = (204, 52, 52)
 LIFE_LOST = (62, 28, 36)
@@ -483,6 +484,24 @@ class MapScreen:
         self.combat_look.paint_warnings(
             canvas, [(blow.cells, game.actions_before(blow), blow.attacker.place) for blow in game.raised]
         )
+        # A ring around whoever chants shows how far the chant is.
+        now = game.timeline.now
+        self.combat_look.paint_chants(
+            canvas,
+            [
+                (chant.caster.place, chant.spell.name, chant.part_done(now), game.actions_before(chant))
+                for chant in game.chants_in_sight
+                if chant.caster not in held
+            ],
+        )
+        self.combat_look.paint_spelled(
+            canvas,
+            [
+                (creature, spell.name, beats(game.spell_left(creature, spell)))
+                for creature in (game.hero, *monsters)
+                for spell in creature.under
+            ],
+        )
         self.combat_look.paint(canvas)
         self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
 
@@ -686,8 +705,17 @@ class MapScreen:
         ready_in = game.fireball_ready_in
         fireball = "Fireball: ready" if ready_in == 0 else f"Fireball: in {beats(ready_in):.1f}"
         lines = [crossbow, fireball, f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
-        for row, line in enumerate(lines):
-            console.print(x, y + 2 + row, line[:width], fg=TEXT)
+        colours = [TEXT] * len(lines)
+        if hero.under:
+            # A spell on the player matters more than the weather: for as long as it works, it is told there.
+            spell = next(iter(hero.under))
+            lines[-1], colours[-1] = self._under(hero, spell), _spell_colour(spell)
+        for row, (line, colour) in enumerate(zip(lines, colours)):
+            console.print(x, y + 2 + row, line[:width], fg=colour)
+
+    def _under(self, creature: Creature, spell: Spell) -> str:
+        """What a panel says of a creature under a spell, and for how many more beats: "Slowed 4.5"."""
+        return f"{spell.state} {beats(self.game.spell_left(creature, spell)):.1f}"
 
     def _draw_who_is_next(self, console: tcod.console.Console) -> None:
         """Show who acts next while a monster the player sees is after them.
@@ -696,7 +724,7 @@ class MapScreen:
         wolf twice, you, the wolf, the troll. It is a forecast that assumes
         everyone keeps taking ordinary steps (see ``Game.who_is_next``).
         A "!" is the moment a heavy blow lands: in "@ @ ! @ T" the player
-        has two actions before it does.
+        has two actions before it does. A "*" is the moment a chant is done.
         """
         order = self.game.who_is_next(WHO_IS_NEXT_SHOWN)
         inner = JOURNEY_PANEL.inner
@@ -709,6 +737,8 @@ class MapScreen:
         for place, who in enumerate(order):
             if isinstance(who, RaisedBlow):
                 letter, colour = BLOW_LANDS, tuple(int(part) for part in DANGER_RIM)
+            elif isinstance(who, Chant):
+                letter, colour = CHANT_IS_DONE, _spell_colour(who.spell)
             else:
                 letter, colour = who.kind.letter, who.kind.colour
             console.print(inner.x + 1 + 2 * place, row + 1, letter, fg=colour)
@@ -784,9 +814,22 @@ class MapScreen:
         shot = monster.kind.shot
         if shot is not None:
             blow = f"{shot.weapon.capitalize()}: {'ready' if monster.loaded else 'not ready'}"
-        # What it suffers from, on one line: "Burning", "Bleeding" or "Burning and bleeding".
+        # What it suffers from, on one line: "Burning", "Bleeding" or "Burning, bleeding".
         suffers = [name for name, on in (("burning", monster.burning), ("bleeding", monster.bleeding)) if on]
-        burning = [" and ".join(suffers).capitalize()] if suffers else []
+        burning = [", ".join(suffers).capitalize()] if suffers else []
+        # The spells it is under come first, each on a line of its own: "Hasted 4.5".
+        burning = [*(self._under(monster, spell) for spell in monster.under), *burning]
+        chant = game.chant_of(monster)
+        if chant is not None:
+            actions = game.actions_before(chant)
+            return [
+                monster.kind.name,
+                f"Chants {chant.spell.name}",
+                f"Done in {actions} action{'' if actions == 1 else 's'}",
+                f"A step: {beats(monster.step_ticks):.1f} beats",
+                blow,
+                *burning,
+            ]
         raised = game.raised_by(monster)
         if raised is not None:
             actions = game.actions_before(raised)
@@ -811,12 +854,19 @@ class MapScreen:
         """Fill the last panel with a monster: its name, a bar of its life, and what it is up to."""
         draw_panel(console, LOCATION_PANEL, title)
         inner = LOCATION_PANEL.inner
-        x, y, width = inner.x + 1, inner.y + 1, inner.width - 2
+        # There can be a lot to tell about a monster: this panel starts on its very first row, like the first.
+        x, y, width = inner.x + 1, inner.y, inner.width - 2
         name, *lines = self._monster_lines(monster)
         console.print(x, y, name, fg=TITLE)
         _draw_bar(console, x, y + 1, width, monster.life / monster.kind.life)
+        spells = {spell.state: spell for spell in monster.under}
+        chant = self.game.chant_of(monster)
         for row, line in enumerate(lines):
             colour = ON_FIRE if line.startswith("Burning") else BLEEDS if line == "Bleeding" else TEXT
+            if line.split(" ")[0] in spells:
+                colour = _spell_colour(spells[line.split(" ")[0]])
+            elif chant is not None and line.startswith("Chants"):
+                colour = _spell_colour(chant.spell)
             console.print(x, y + 2 + row, line[:width], fg=colour)
 
     @staticmethod
@@ -858,6 +908,11 @@ class MapScreen:
         for row, line in enumerate(lines[: inner.height - 1]):
             colour = TITLE if row == 0 else TEXT
             console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=colour)
+
+
+def _spell_colour(spell: Spell) -> tuple[int, int, int]:
+    """The colour a panel names a spell in: that of its look on the map."""
+    return tuple(int(part) for part in spell_colours(spell.name)(0.4))
 
 
 def _draw_bar(

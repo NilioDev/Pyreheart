@@ -208,5 +208,5 @@ def test_the_2_key_sweeps_and_the_screen_says_who_bleeds():
     assert tuple(int(part) for part in console.rgb["fg"][60, row][:3]) == BLEEDS
     # Alight and bleeding at once fit on one line, in the colour of fire.
     troll.burning = 2
-    assert screen._monster_lines(troll)[-1] == "Burning and bleeding"
+    assert screen._monster_lines(troll)[-1] == "Burning, bleeding"  # it has to fit a panel 18 wide
     assert BLEEDS != ON_FIRE

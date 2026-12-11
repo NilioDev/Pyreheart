@@ -199,22 +199,24 @@ def test_the_same_game_played_the_same_way_goes_the_same_way(world):
     assert play() == play()
 
 
-def test_every_forest_has_wolves_a_troll_and_archers_that_have_not_seen_the_player(world):
+def test_every_forest_has_wolves_with_a_shaman_a_troll_and_archers_that_have_not_seen_the_player(world):
     game = Game(world, 33, 73)
     game.enter_region()
     names = sorted(monster.kind.name for monster in game.monsters)
-    assert names == ["Archer", "Archer", "Troll", "Wolf", "Wolf", "Wolf"]
-    assert len({monster.place for monster in game.monsters}) == 6  # each on a cell of its own
+    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf"]
+    assert len({monster.place for monster in game.monsters}) == 7  # each on a cell of its own
     for monster in game.monsters:
         assert game.local.can_stand(*monster.place)
         assert np.hypot(monster.x - game.hero.x, monster.y - game.hero.y) > monster.kind.sight
         assert monster.mood is Mood.WANDERING
-    # The wolves are one pack and start close together; the troll is on its own.
+    # The wolves and their shaman are one pack and start close together; the troll is on its own.
     wolves = [monster for monster in game.monsters if monster.kind is WOLF]
+    shaman = next(monster for monster in game.monsters if monster.kind.name == "Shaman")
     troll = next(monster for monster in game.monsters if monster.kind is TROLL)
     leader = wolves[0]
-    assert all(wolf.pack == wolves and wolf.leader is leader for wolf in wolves) and troll.pack is None
-    assert all(max(abs(wolf.x - leader.x), abs(wolf.y - leader.y)) <= 3 for wolf in wolves)
+    pack = [*wolves, shaman]  # the wolves lead, the shaman follows
+    assert all(member.pack == pack and member.leader is leader for member in pack) and troll.pack is None
+    assert all(max(abs(member.x - leader.x), abs(member.y - leader.y)) <= 3 for member in pack)
     # So are the two archers: they keep together too.
     first, second = [monster for monster in game.monsters if monster.kind is ARCHER]
     assert first.pack == [first, second] and max(abs(first.x - second.x), abs(first.y - second.y)) <= 3

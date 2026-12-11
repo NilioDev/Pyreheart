@@ -23,6 +23,13 @@ to the player it shoots; without one it goes where it has one. After every
 shot it has to make its weapon ready again, and before it does, it steps
 back once when the player has come close.
 
+A monster that knows spells stays out of the fight and chants. It chants a
+spell whenever one is of use: for its pack when a pack mate that is after
+the player is not under it, at the player when they are within reach and
+not under it. While it chants it does nothing else. With nothing to chant
+it keeps out of the player's way: it steps back once when they come close,
+and strikes only when they stand next to it.
+
 No monster walks into a fire. A hunter goes around it, or waits at its
 edge when there is no way around. Whoever stands in a fire gets out: a
 hunter by the shortest way to the player, an archer away from them.
@@ -35,7 +42,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pyreheart.game.creatures import Creature, Mood, Speed
+from pyreheart.game.creatures import Creature, Mood, Speed, Spell
 from pyreheart.game.timeline import TICKS_PER_BEAT
 from pyreheart.local.sight import line_of_sight
 
@@ -95,6 +102,8 @@ def sees(game: "Game", monster: Creature, other: Creature) -> bool:
 def _hunt(game: "Game", monster: Creature) -> int:
     """Strike the player from close by, or take one step towards them, around the other monsters if need be."""
     hero = game.hero
+    if monster.kind.spells:
+        return _hunt_with_spells(game, monster)
     if monster.kind.shot is not None:
         return _hunt_from_afar(game, monster)
     if monster.next_to(hero.x, hero.y):
@@ -149,6 +158,53 @@ def _hunt_from_afar(game: "Game", monster: Creature) -> int:
     if step is not None:
         monster.x, monster.y = step
     return monster.step_ticks
+
+
+def _hunt_with_spells(game: "Game", monster: Creature) -> int:
+    """Chant a spell when one is of use. Else keep out of the player's way, or strike them when they are close."""
+    hero = game.hero
+    if game.burns_at(monster.place):
+        # Out of the fire first, as an archer does.
+        step = _away_from(game, monster, hero.place) or _away_from(game, monster, hero.place, through_fire=True)
+        if step is not None:
+            monster.x, monster.y = step
+            return monster.step_ticks
+    spell = _spell_of_use(game, monster)
+    if spell is not None:
+        monster.stepped_back = False
+        return game.chant(monster, spell)
+    close = max(abs(hero.x - monster.x), abs(hero.y - monster.y)) < KEEPS_AWAY
+    step = _away_from(game, monster, hero.place) if close and not monster.stepped_back else None
+    if step is not None:
+        monster.x, monster.y = step
+        monster.stepped_back = True
+        return monster.step_ticks
+    if monster.next_to(hero.x, hero.y):
+        game.blow(monster, hero)
+        return monster.blow_ticks
+    if np.hypot(hero.x - monster.x, hero.y - monster.y) > min(spell.reach for spell in monster.kind.spells):
+        # Too far off for its spells: closer.
+        step = _towards_the_player(game, monster)
+        if step is not None:
+            monster.x, monster.y = step
+    return monster.step_ticks  # it stands and watches
+
+
+def _spell_of_use(game: "Game", monster: Creature) -> Spell | None:
+    """The spell this monster does well to chant now: the first of its spells that would change something."""
+    hero = game.hero
+
+    def within(other: Creature, spell: Spell) -> bool:
+        return bool(np.hypot(other.x - monster.x, other.y - monster.y) <= spell.reach)
+
+    for spell in monster.kind.spells:
+        if spell.on_its_pack:
+            mates = [mate for mate in monster.pack_mates if mate.mood is not Mood.WANDERING and within(mate, spell)]
+            if any(spell not in mate.under for mate in mates):
+                return spell
+        elif spell not in hero.under and within(hero, spell):
+            return spell
+    return None
 
 
 def _free_cells_around(game: "Game", monster: Creature, through_fire: bool = False) -> list[tuple[int, int]]:

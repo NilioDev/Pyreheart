@@ -153,6 +153,44 @@ class Bled:
 
 
 @dataclass(frozen=True)
+class ChantBegan:
+    """A creature began to chant a spell, standing on ``at_place``. Until it is done, the spell does nothing."""
+
+    caster: object
+    spell: object
+    at_place: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class ChantBroken:
+    """A chant was broken before it was done: the spell is lost. ``part_done`` is how far it was, 0.0 to 1.0."""
+
+    caster: object
+    spell: object
+    at_place: tuple[int, int]
+    part_done: float
+
+
+@dataclass(frozen=True)
+class SpellWorked:
+    """A chant was done and its spell works, on these creatures. ``targets`` is empty when it found nobody."""
+
+    caster: object
+    spell: object
+    at_place: tuple[int, int]
+    targets: tuple
+
+
+@dataclass(frozen=True)
+class SpellWoreOff:
+    """A spell on a creature wore off. The creature stands on ``at_place``."""
+
+    target: object
+    spell: object
+    at_place: tuple[int, int]
+
+
+@dataclass(frozen=True)
 class BossPhaseChanged:
     """A main boss entered a phase of its fight. Phases count from 1."""
 

@@ -133,7 +133,7 @@ def test_the_player_falls_and_tries_again(world):
     assert game.messages[-1] == BACK_WHERE_YOU_CAME_IN
     # The map is as it was when the player first came: its own monsters, no corpses.
     names = sorted(monster.kind.name for monster in game.monsters)
-    assert names == ["Archer", "Archer", "Troll", "Wolf", "Wolf", "Wolf"]
+    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf"]
     assert all(monster.mood is Mood.WANDERING for monster in game.monsters) and game.corpses == []
 
 

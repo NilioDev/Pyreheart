@@ -35,6 +35,18 @@ The style is light first, plus a few orderly characters. Three things show:
   and leaves drops of blood where they go. A monster that bleeds to death
   sinks down in a pool of its own blood.
 
+- **A chant.** The eight cells around whoever chants fill one after the
+  other, with the clock, like a clock: when the ring is round the spell
+  works. Points of light are drawn in from all sides, and one cell of the
+  ring shows how many actions the player has left to break it. A chant
+  that is broken flies apart and leaves its caster grey for a moment.
+- **A spell that works.** Eight points close in on whoever comes under
+  it. After that it is quiet. Whoever is hasted stands on ground that
+  breathes, and leaves their shape behind where they were. Whoever is
+  slowed loses the colour of their letter in a slow pulse, and leaves cold
+  footprints. In its last two beats a spell stutters, and it leaves with
+  a small puff.
+
 Blood and pieces stay where they land for as long as the player is on the
 local map. They are *stains*: marks on the ground, lit like the ground.
 
@@ -56,9 +68,12 @@ from pyreheart.game.events import (
     Bled,
     BlowLanded,
     Burned,
+    ChantBroken,
     EventBus,
     FireballBurst,
     HeavyBlowLanded,
+    SpellWoreOff,
+    SpellWorked,
     SweepMade,
 )
 from pyreheart.local.local_map import LocalMap
@@ -79,6 +94,12 @@ _BLOOD = ((0.0, (255, 150, 130)), (0.25, (226, 40, 40)), (0.5, (160, 16, 26)), (
 
 # The colours of fire, from its white core (0.0) to what is left when it dies out (1.0).
 _FIRE = ((0.0, (255, 250, 224)), (0.25, (255, 212, 104)), (0.5, (250, 138, 44)), (0.75, (196, 58, 30)), (1.0, (58, 26, 24)))
+# The colours of the two spells, each from its bright core (0.0) to the dark it dies out in (1.0):
+# a spell that hastens has the colours of a storm, one that slows those of frost.
+_STORM = ((0.0, (255, 255, 255)), (0.25, (226, 232, 255)), (0.5, (168, 160, 255)), (0.75, (96, 84, 210)), (1.0, (34, 28, 84)))
+_FROST = ((0.0, (246, 253, 255)), (0.25, (176, 232, 255)), (0.5, (104, 172, 238)), (0.75, (52, 96, 170)), (1.0, (20, 34, 66)))
+NUMB: Colour = (96.0, 128.0, 170.0)  # the dull blue the letter of whoever is slowed fades to
+SPENT: Colour = (150.0, 150.0, 150.0)  # a chant that is broken, or finds nobody
 SOOT: Colour = (16.0, 13.0, 12.0)  # ground that was burnt
 ASH: Colour = (124.0, 116.0, 110.0)
 
@@ -154,6 +175,20 @@ SWEEP_SECONDS = SWEEP_STEP * len(AROUND) + SWEEP_TRAIL
 HEARTBEAT = 1.1  # whoever bleeds pulses twice in this many seconds, like a heart
 SINKS_AFTER = 0.45  # a monster that bleeds to death is red until here; then it lies there
 BLED_OUT_SECONDS = 2.0
+# A chant.
+MOTES_REACH = 4  # the points of light that are drawn in start this many cells from the caster
+CHANT_BREAKS = 0.8  # a broken chant: its pieces fly off, and its caster is grey for this long
+PIECE_OF_CHANT_STEP = 0.07  # a piece of a broken ring flies a cell in this time
+CHANT_GOES_OFF = 0.35  # the ring flashes this long when the chant is done
+# A spell that works.
+CLOSES_IN = 0.8  # eight points close in on whoever comes under it, then their ground flashes
+HASTE_BREATHES = (0.9, 0.4)  # the ground under whoever is hasted: seconds a breath, and how strong
+SLOW_PULSES = (1.6, 0.8)  # the letter of whoever is slowed: seconds a pulse, and how strong
+SPELL_STUTTERS = 2.0  # with this many beats left or fewer, a spell stutters
+STUTTER = 0.15  # ... on and off, this many seconds each
+ECHO_SECONDS = 0.36  # the shape whoever is hasted leaves behind fades in this long
+FOOTPRINT_SECONDS = 1.6  # ... and the cold footprint of whoever is slowed in this long
+PUFF_SECONDS = 0.3  # a spell that wears off leaves with a small puff
 GLOW_STRENGTH = 0.5
 GLOW_REACH = 4.0  # how many cells it creeps in from the edge
 GLOW_SECONDS = 0.7
@@ -171,6 +206,21 @@ def blood(depth: float) -> Colour:
 def fire(depth: float) -> Colour:
     """A colour of fire: 0.0 is its white core, 1.0 the dark red it dies out in."""
     return _ramp(_FIRE, depth)
+
+
+def storm(depth: float) -> Colour:
+    """A colour of a storm, the colours of haste: 0.0 is its white core, 1.0 its darkest blue."""
+    return _ramp(_STORM, depth)
+
+
+def frost(depth: float) -> Colour:
+    """A colour of frost, the colours of slowness: 0.0 is its white core, 1.0 its darkest blue."""
+    return _ramp(_FROST, depth)
+
+
+def spell_colours(spell_name: str) -> Callable[[float], Colour]:
+    """The run of colours a spell is drawn in."""
+    return storm if spell_name == "haste" else frost
 
 
 def _ramp(stops: tuple, depth: float) -> Colour:
@@ -288,6 +338,8 @@ class Canvas:
         self.console, self.visible, self.figures = console, visible, figures
         # The cells that warn of a heavy blow. One of them shows a count, so no other number is written there.
         self.warned: set[tuple[int, int]] = set()
+        # The cells that show a count: of a heavy blow, or of a chant. No other number rises right beside one.
+        self.counts: set[tuple[int, int]] = set()
         self.camera_x, self.camera_y = camera_x, camera_y
         self.x, self.y, self.width, self.height = x, y, width, height
 
@@ -381,6 +433,13 @@ class CombatLook:
         # The lights of the effects that play: when each began, how long it lasts, and
         # what tells where it is, how far it shines and how strong it is after so many seconds.
         self._lights: list[tuple[float, float, Callable[[float], tuple[float, float, float, float]]]] = []
+        # Where everyone who is under a spell stood when they were last drawn.
+        self._was_at: dict[object, tuple[int, int]] = {}
+        # For whoever was hit last: the moment of real time at which the hit is seen to land.
+        # An arrow has to fly first, and the blade of a sweep has to come round.
+        self._hit_shows_at: dict[object, float] = {}
+        # The chants as they were last drawn, by the place of the caster.
+        self._chants_shown: dict[tuple[int, int], tuple] = {}
 
     def listen_to(self, events: EventBus) -> None:
         """Subscribe to what happens in a fight."""
@@ -390,6 +449,9 @@ class CombatLook:
         events.subscribe(Burned, self.burned)
         events.subscribe(SweepMade, self.sweep_made)
         events.subscribe(Bled, self.bled)
+        events.subscribe(ChantBroken, self.chant_broken)
+        events.subscribe(SpellWorked, self.spell_worked)
+        events.subscribe(SpellWoreOff, self.spell_wore_off)
         events.subscribe(ArrivedOnLocalMap, lambda event: self.clear())
 
     @property
@@ -422,6 +484,7 @@ class CombatLook:
             if event.killed:
                 self._stands(event.target.kind, event.at_place, now, now + passes)
             now += passes
+        self._hit_shows_at[event.target] = now
         self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event)))
         if self.numbers:
             colour = NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT
@@ -484,6 +547,94 @@ class CombatLook:
         for place in bleeding:
             _bleeding(canvas, now, place)
 
+    def paint_chants(self, canvas: Canvas, chants: list[tuple[tuple[int, int], str, float, int]]) -> None:
+        """Draw the chants that are going on. Call this after the figures are drawn.
+
+        Each chant is where its caster stands, the name of the spell, how
+        far the chant is (0.0 to 1.0), and how many actions the player
+        has left before it is done.
+        """
+        now = self._real_time()
+        self._chants_shown = {chant[0]: chant for chant in chants}
+        for place, spell_name, part_done, actions in chants:
+            _chant(canvas, now, place, spell_colours(spell_name), part_done, actions)
+
+    def chant_broken(self, event: ChantBroken) -> None:
+        """A chant was broken: what there was of its ring flies apart, and its caster turns grey for a moment.
+
+        By the rules the chant is broken at once. It is seen to break when
+        what broke it is seen to hit: an arrow has to arrive first. Until
+        then the ring stands as it stood.
+        """
+        real_now = self._real_time()
+        self._forget_what_is_over(real_now)
+        caster, place, colours = event.caster, event.at_place, spell_colours(event.spell.name)
+        now = max(real_now, self._hit_shows_at.get(caster, real_now))
+        shown = self._chants_shown.get(place)
+        if now > real_now and shown is not None:
+            _, _, part_done, actions = shown
+            self._playing.append(
+                (real_now, now - real_now, lambda canvas, seconds: _chant(canvas, real_now + seconds, place, colours, part_done, actions))
+            )
+        lit = event.part_done * len(AROUND)
+        self._playing.append(
+            (now, CHANT_BREAKS, lambda canvas, seconds: _chant_breaks(canvas, seconds, caster, place, colours, lit))
+        )
+
+    def spell_worked(self, event: SpellWorked) -> None:
+        """A chant was done: its ring flashes, and points of light close in on everyone the spell works on."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        place, colours = event.at_place, spell_colours(event.spell.name)
+        found = bool(event.targets)
+        self._playing.append(
+            (now, CHANT_GOES_OFF, lambda canvas, seconds: _chant_goes_off(canvas, seconds, place, colours, found))
+        )
+        for target in event.targets:
+            self._playing.append(
+                (now, CLOSES_IN, lambda canvas, seconds, target=target: _closes_in(canvas, seconds, target, colours))
+            )
+
+    def spell_wore_off(self, event: SpellWoreOff) -> None:
+        """A spell wore off: it leaves whoever was under it with a small puff."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        place, colour = event.at_place, spell_colours(event.spell.name)(0.35)
+        self._playing.append((now, PUFF_SECONDS, lambda canvas, seconds: _puff(canvas, seconds, place, colour)))
+
+    def paint_spelled(self, canvas: Canvas, spelled: list[tuple[object, str, float]]) -> None:
+        """Draw everyone who is under a spell. Call this after the figures are drawn.
+
+        Each is the creature, the name of the spell, and how many beats
+        the spell still works. Whoever moved since they were last drawn
+        leaves something behind where they were: whoever is hasted their
+        shape, whoever is slowed a cold footprint.
+        """
+        now = self._real_time()
+        stands_at = {}
+        for creature, spell_name, beats_left in spelled:
+            place, kind = creature.place, creature.kind
+            was = self._was_at.get(creature)
+            if was is not None and was != place:
+                if spell_name == "haste":
+                    left = lambda canvas, seconds, was=was, kind=kind: _echo(canvas, seconds, was, kind)  # noqa: E731
+                    self._playing.append((now, ECHO_SECONDS, left))
+                else:
+                    left = lambda canvas, seconds, was=was: _footprint(canvas, seconds, was)  # noqa: E731
+                    self._playing.append((now, FOOTPRINT_SECONDS, left))
+            stands_at[creature] = place
+            # In its last beats a spell stutters: it is about to go.
+            steady = 1.0 if beats_left > SPELL_STUTTERS or int(now / STUTTER) % 2 else 0.12
+            if spell_name == "haste":
+                seconds, strength = HASTE_BREATHES
+                breath = 0.5 - 0.5 * math.cos(now * math.tau / seconds)
+                canvas.wash(*place, storm(0.35), strength * (0.25 + 0.75 * breath) * steady)
+            else:
+                seconds, strength = SLOW_PULSES
+                pulse = 0.5 - 0.5 * math.cos(now * math.tau / seconds)
+                canvas.tint(*place, NUMB, strength * (0.4 + 0.6 * pulse) * steady)
+        self._was_at = stands_at
+
     def heavy_blow_landed(self, event: HeavyBlowLanded) -> None:
         """A heavy blow came down: its cells burst into dust."""
         cells = event.cells
@@ -532,6 +683,7 @@ class CombatLook:
             self._stands(kind, place, real_now, self._ball_lands)
         elif in_flight and target in self._held:
             stands_since = self._ball_lands
+        self._hit_shows_at[target] = now
         if event.blast and not event.killed:
             self._playing.append(
                 (now, BLOW_SECONDS, lambda canvas, seconds: _struck(canvas, target.place, seconds, fire))
@@ -671,6 +823,7 @@ class CombatLook:
         self._number_free_at = {place: moment for place, moment in self._number_free_at.items() if moment > now}
         self._falling = [(place, lies) for place, lies in self._falling if now < lies]
         self._hurt_at = [moment for moment in self._hurt_at if now - moment < GLOW_SECONDS]
+        self._hit_shows_at = {who: moment for who, moment in self._hit_shows_at.items() if moment > now}
         self._lights = [light for light in self._lights if now - light[0] < light[1]]
 
     def still_falling(self) -> set[tuple[int, int]]:
@@ -964,7 +1117,105 @@ def _warning(canvas: Canvas, now: float, cells: tuple, actions: int, attacker_pl
         while place in canvas.figures:
             place = (place[0], place[1] - 1)
     ground = _mix(DANGER, DANGER_HOT, breath) if hot else _mix(DANGER, (0.0, 0.0, 0.0), 0.35)
+    canvas.counts.add(place)
     canvas.mark(*place, str(actions), WHITE if hot else COUNT, ground)
+
+
+def _chant(
+    canvas: Canvas,
+    now: float,
+    place: tuple[int, int],
+    colours: Callable[[float], Colour],
+    part_done: float,
+    actions: int,
+) -> None:
+    """Draw a chant at this moment of real time: the ring around its caster, as full as the chant is far."""
+    x, y = place
+    lit = part_done * len(AROUND)
+    pulse = 0.5 + 0.5 * math.sin(now * (5 + 6 * part_done))  # it beats faster as it fills
+    for number, (step_x, step_y) in enumerate(AROUND):
+        amount = min(max(lit - number, 0.0), 1.0)
+        glow = _mix(colours(0.85), colours(0.4 + 0.12 * pulse), amount)
+        canvas.wash(x + step_x, y + step_y, glow, 0.12 + 0.4 * amount)
+        if amount >= 1:
+            canvas.put(x + step_x, y + step_y, "∙", colours(0.0))
+    for number, (step_x, step_y) in enumerate(AROUND):
+        # Points of light are drawn in from eight sides, each in its own time.
+        way = (now * 3.5 + number * 0.375) % 3.0
+        far = MOTES_REACH - int(way)
+        canvas.put(x + step_x * far, y + step_y * far, "·" if way < 2 else "∙", colours(0.55 - 0.15 * way))
+    canvas.tint(x, y, colours(0.1), 0.25 + 0.45 * part_done * pulse)
+    # The number: under the caster, so that it is never in the way of a number that rises above them.
+    # Where someone stands there, it takes the next cell of the ring where nobody stands.
+    ring = [(x + step_x, y + step_y) for step_x, step_y in AROUND[4:] + AROUND[:4]]
+    spot = next((cell for cell in ring if cell not in canvas.figures), None)
+    if spot is not None:
+        hot = actions <= 1
+        canvas.warned.add(spot)
+        canvas.counts.add(spot)
+        canvas.mark(*spot, str(actions), WHITE if hot else COUNT, colours(0.6 if hot else 0.8))
+
+
+def _chant_breaks(
+    canvas: Canvas,
+    seconds: float,
+    caster: object,
+    place: tuple[int, int],
+    colours: Callable[[float], Colour],
+    lit: float,
+) -> None:
+    """Draw a chant that was broken ``seconds`` ago: the lit part of its ring flies off and goes out."""
+    x, y = place
+    step = 1 + int(seconds / PIECE_OF_CHANT_STEP)
+    for number, (step_x, step_y) in enumerate(AROUND):
+        if number < lit and step <= MOTES_REACH:
+            colour = _mix(colours(0.3), SPENT, step / MOTES_REACH)
+            canvas.put(x + step_x * step, y + step_y * step, "∙" if step < 3 else "·", colour)
+    # Its caster stands there grey: for a moment it can do nothing.
+    canvas.tint(*caster.place, SPENT, 0.7 * max(0.0, 1.0 - seconds / CHANT_BREAKS))
+
+
+def _chant_goes_off(
+    canvas: Canvas, seconds: float, place: tuple[int, int], colours: Callable[[float], Colour], found: bool
+) -> None:
+    """Draw the moment a chant is done: the whole ring flashes, and fades. Grey when the spell found nobody."""
+    x, y = place
+    fading = max(0.0, 1.0 - seconds / CHANT_GOES_OFF)
+    for step_x, step_y in AROUND:
+        canvas.wash(x + step_x, y + step_y, colours(0.2) if found else SPENT, 0.85 * fading**1.5)
+        if seconds < CHANT_GOES_OFF / 2:
+            canvas.put(x + step_x, y + step_y, "∙", colours(0.0) if found else SPENT)
+
+
+def _closes_in(canvas: Canvas, seconds: float, target: object, colours: Callable[[float], Colour]) -> None:
+    """Draw a spell coming over a creature: eight points close in on it, and its ground takes their colour."""
+    x, y = target.place
+    if seconds < 0.36:
+        far = 3 - int(seconds / 0.12)
+        for step_x, step_y in AROUND:
+            canvas.put(x + step_x * far, y + step_y * far, "·" if far > 1 else "∙", colours(0.2))
+    if 0.3 < seconds < CLOSES_IN:
+        canvas.wash(x, y, colours(0.2), 0.85 * (1.0 - (seconds - 0.3) / (CLOSES_IN - 0.3)))
+
+
+def _puff(canvas: Canvas, seconds: float, place: tuple[int, int], colour: Colour) -> None:
+    """Draw a spell leaving: four points drift off and go out."""
+    x, y = place
+    far = 1 + int(seconds / (PUFF_SECONDS / 3))
+    for step_x, step_y in AROUND[1::2]:
+        canvas.put(x + step_x * far, y + step_y * far, "·", _mix(colour, (90.0, 90.0, 90.0), seconds / PUFF_SECONDS))
+
+
+def _echo(canvas: Canvas, seconds: float, place: tuple[int, int], kind: object) -> None:
+    """Draw the shape whoever is hasted left behind where they stood: it fades."""
+    part = seconds / ECHO_SECONDS
+    canvas.put(*place, kind.letter, _mix((200.0, 214.0, 255.0), (44.0, 50.0, 84.0), part))
+    canvas.wash(*place, (150.0, 170.0, 220.0), 0.3 * (1.0 - part))
+
+
+def _footprint(canvas: Canvas, seconds: float, place: tuple[int, int]) -> None:
+    """Draw the cold footprint whoever is slowed left where they stood: it fades."""
+    canvas.wash(*place, frost(0.3), 0.35 * max(0.0, 1.0 - seconds / FOOTPRINT_SECONDS))
 
 
 def _slam(canvas: Canvas, seconds: float, cells: tuple) -> None:
@@ -985,8 +1236,10 @@ class _RisingNumber:
 
     It climbs straight up, a cell at a time. Where a figure stands in its
     way when it starts, or the ground warns of a heavy blow, it climbs one
-    column to the east or the west of that. It keeps to that column, and
-    it hides nobody: whoever steps into its way afterwards, it passes behind.
+    column to the east or the west of that. It never climbs right beside
+    a count either: a 6 beside the 2 of a count would read as 26. It keeps
+    to its column, and it hides nobody: whoever steps into its way
+    afterwards, it passes behind.
     """
 
     def __init__(self, text: str, colour: Colour, place: tuple[int, int]) -> None:
@@ -1010,10 +1263,11 @@ class _RisingNumber:
         """How many columns aside the number rises: 0 where nobody stands above the place."""
         x, y = self.place
         first = x - (len(self.text) - 1) // 2
+        beside_a_count = {(count_x + side, count_y) for count_x, count_y in canvas.counts for side in (-1, 1)}
         for shift in (0, 1, -1):
             columns = range(first + shift, first + shift + len(self.text))
             way = {(column, y - 1 - up) for column in columns for up in range(NUMBER_RISES)}
-            if not way & (canvas.figures | canvas.warned):
+            if not way & (canvas.figures | canvas.warned | beside_a_count):
                 return shift
         return 0
 

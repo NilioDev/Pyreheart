@@ -34,6 +34,11 @@ doing so for a few beats after they are out of it.
 With a *sweep* the player swings the sword all the way round: it hits
 everyone who stands next to them. Whoever it hits *bleeds* for a while: a
 little life is lost every beat, wherever they go.
+
+A shaman knows *spells*. A spell makes creatures faster or slower for a
+while. It does not work at once: the shaman has to *chant* it first, and
+that takes a few beats. Everyone can see a chant, and it can be broken:
+when the shaman loses life while it chants, the chant is lost.
 """
 
 from dataclasses import dataclass, field
@@ -101,6 +106,19 @@ class Sweep:
     bleeds_for: int  # how many beats whoever is hit goes on bleeding
 
 
+@dataclass(frozen=True)
+class Spell:
+    """A spell that makes creatures faster or slower for a while. It has to be chanted first."""
+
+    name: str  # what it is called: "haste", "slow"
+    state: str  # what whoever is under it is called: "Hasted", "Slowed"
+    chant_ticks: int  # how long the chant takes before the spell works
+    lasts_ticks: int  # how long it works
+    speed: int  # how fast whoever is under it does everything, in percent of normal
+    reach: int  # how many cells from the caster it carries
+    on_its_pack: bool  # True: it works on the pack of the caster. False: on the player.
+
+
 # Whoever bleeds loses this much life every beat.
 BLEED_TAKES = 1
 # The eight cells around a creature in the order a sweep passes them: from the north, with the clock.
@@ -140,10 +158,12 @@ class Kind:
     fireball: Fireball | None = None
     # The blow all the way round it can make, for a kind that can.
     sweep: Sweep | None = None
+    # The spells it can chant, for a kind that can: the one it likes best first.
+    spells: tuple[Spell, ...] = ()
 
 
-# These numbers are a first guess. They are tuned at the end of the combat
-# trial, when a test bot has fought the whole fight a few hundred times.
+# These numbers are a first guess. They are tuned later, with test bots,
+# when all monsters are there and the game can be played.
 # The player strikes with a sword: two blows fell a wolf, five or six a troll.
 # The crossbow hits harder than the sword and from afar, but a shot and a
 # reload together take two beats: from close by the sword does more.
@@ -183,6 +203,20 @@ ARCHER = Kind(
 )  # fmt: skip
 
 
+# A shaman does not fight: it stands behind its wolves and chants. Its
+# first spell makes its pack half as fast again; its second makes the
+# player take half as long again over everything. A chant takes three
+# beats, and any life the shaman loses in that time breaks it.
+HASTE = Spell("haste", "Hasted", chant_ticks=300, lasts_ticks=600, speed=150, reach=10, on_its_pack=True)
+SLOW = Spell("slow", "Slowed", chant_ticks=300, lasts_ticks=500, speed=67, reach=10, on_its_pack=False)
+SHAMAN = Kind(
+    "Shaman", "s", (226, 150, 240), step_ticks=110, sight=16, night_sight=10,
+    life=16, blow="strikes", damage=(1, 2), call="calls its wolves.", spells=(HASTE, SLOW),
+)  # fmt: skip
+# When its chant is broken, a shaman needs this long to collect itself.
+CHANT_BROKEN_TICKS = TICKS_PER_BEAT
+
+
 def _normal_speeds() -> dict[Speed, int]:
     return {speed: 100 for speed in Speed}
 
@@ -215,6 +249,8 @@ class Creature:
     fireball_ready_at: int = 0
     # How many more beats it bleeds. 0 when it does not bleed.
     bleeding: int = 0
+    # The spells it is under, each with the tick of the timeline at which it wears off.
+    under: dict[Spell, int] = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         if self.life is None:
@@ -315,6 +351,38 @@ class RaisedBlow:
 
     def __call__(self, game: object) -> None:
         game.heavy_blow_lands(self)
+
+
+@dataclass(eq=False)
+class Chant:
+    """A spell that is being chanted: at a fixed moment the chant is done, and the spell works.
+
+    Like a raised blow it is a happening on the timeline. Unlike a raised
+    blow it can be broken before its moment comes.
+    """
+
+    caster: Creature
+    spell: Spell
+    began_at: int  # the tick of the timeline at which the chant began
+    done_at: int  # ... and the tick at which it is done
+
+    def __call__(self, game: object) -> None:
+        game.chant_is_done(self)
+
+    def part_done(self, now: int) -> float:
+        """How far the chant is at this tick: from 0.0 when it began to 1.0 when it is done."""
+        return min(max((now - self.began_at) / max(1, self.done_at - self.began_at), 0.0), 1.0)
+
+
+@dataclass(eq=False)
+class WearsOff:
+    """The moment a spell on a creature wears off: a happening on the timeline."""
+
+    creature: Creature
+    spell: Spell
+
+    def __call__(self, game: object) -> None:
+        game.spell_wears_off(self)
 
 
 def cells_of_blast(centre: tuple[int, int]) -> tuple[tuple[int, int], ...]:

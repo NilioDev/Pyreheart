@@ -4,16 +4,19 @@ import numpy as np
 import tcod.console
 import tcod.event
 
-from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood
+from pyreheart.game.creatures import HASTE, PLAYER, SHAMAN, SLOW, TROLL, WOLF, Creature, Mood
 from pyreheart.game.creatures import cells_of_blast
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
     Bled,
     BlowLanded,
     Burned,
+    ChantBroken,
     EventBus,
     FireballBurst,
     HeavyBlowLanded,
+    SpellWoreOff,
+    SpellWorked,
     SweepMade,
 )
 from pyreheart.local import Ground, LocalMap
@@ -21,6 +24,11 @@ from pyreheart.render.combat_look import (
     ARROW_SPEED,
     ASH_FALLS,
     BURNS_UP,
+    ECHO_SECONDS,
+    FOOTPRINT_SECONDS,
+    HASTE_BREATHES,
+    SLOW_PULSES,
+    STUTTER,
     FIRE_DIES,
     FIREBALL_SPEED,
     GLOW_SECONDS,
@@ -67,6 +75,10 @@ class Stage:
         self.fires: list[tuple] = []
         self.alight: list[tuple[int, int]] = []
         self.bleeding: list[tuple[int, int]] = []  # where whoever bleeds stands
+        # The chants that go on: where the caster stands, the spell, how far the chant is, the actions left.
+        self.chants: list[tuple] = []
+        # Whoever is under a spell: the creature, the spell, the beats it still works.
+        self.spelled: list[tuple] = []
 
     def blow(self, attacker: Creature, target: Creature, damage=5, killed=False, shot=False, sweep=False) -> None:
         self.figures = {attacker.place} | (set() if killed else {target.place})
@@ -85,6 +97,8 @@ class Stage:
         self.look.paint_fires(canvas, self.fires, self.alight)
         self.look.paint_bleeding(canvas, self.bleeding)
         self.look.paint_warnings(canvas, self.warnings)
+        self.look.paint_chants(canvas, self.chants)
+        self.look.paint_spelled(canvas, self.spelled)
         self.look.paint(canvas)
         self.look.paint_glow(console, 0, 0, 40, 20)
         return console
@@ -625,3 +639,187 @@ def test_the_screen_plays_the_look_of_a_fight_and_has_its_two_switches():
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     assert screen.combat_look.stains == []
     assert blood(0.0)[0] > blood(1.0)[0]  # from the bright core to nearly black
+
+
+# ----- A chant, and the spells that hasten and slow -----
+
+RING = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))  # from the north, with the clock
+
+
+def bluer(colour, than=GROUND) -> bool:
+    return colour[2] - colour[1] > than[2] - than[1] + 20
+
+
+def test_the_ring_around_a_chant_fills_with_the_clock_and_counts_the_actions():
+    stage = Stage()
+    shaman = Creature(SHAMAN, 12, 10)
+    stage.figures = {shaman.place}
+
+    def ring(console) -> list:
+        return [(character(console, 12 + x, 10 + y), ground(console, 12 + x, 10 + y)) for x, y in RING]
+
+    stage.chants = [(shaman.place, "haste", 0.0, 3)]
+    begun = ring(stage.at(0.0))
+    # Nothing of the ring is lit yet, but its cells glow faintly already. The cell under the caster shows the count.
+    assert [character for character, _ in begun] == [".", ".", ".", ".", "3", ".", ".", "."]
+    assert all(colour != GROUND for _, colour in begun)
+    stage.chants = [(shaman.place, "haste", 0.5, 2)]
+    half = ring(stage.at(0.0))
+    # The ring fills from the north, with the clock: half way, its first four cells are lit.
+    assert [character for character, _ in half] == ["∙", "∙", "∙", "∙", "2", ".", ".", "."]
+    assert all(sum(lit) > sum(dark) + 120 for (_, lit), (_, dark) in zip(half[:4], half[5:]))
+    stage.chants = [(shaman.place, "haste", 0.99, 1)]
+    full = ring(stage.at(0.0))
+    assert [character for character, _ in full] == ["∙", "∙", "∙", "∙", "1", "∙", "∙", "."]
+    # Points of light are drawn in from all eight sides.
+    console = stage.at(0.3)
+    drawn_in = [character(console, 12 + x * far, 10 + y * far) for x, y in RING for far in (2, 3, 4)]
+    assert sum(point in "·∙" for point in drawn_in) == 8
+    # Whoever stands on the ring is not hidden: the count takes the next cell.
+    stage.figures = {shaman.place, (12, 11)}
+    crowded = stage.at(0.0)
+    assert character(crowded, 12, 11) == "." and character(crowded, 11, 11) == "1"
+
+
+def test_the_number_of_a_blow_never_rises_beside_the_count_of_a_chant():
+    stage = Stage()
+    stage.look.numbers = True
+    hero, shaman = Creature(PLAYER, 11, 12), Creature(SHAMAN, 12, 10)
+    stage.chants = [(shaman.place, "haste", 0.3, 2)]
+    stage.blow(shaman, hero, damage=6)
+    stage.figures = {hero.place, shaman.place}
+    console = stage.at(0.2)
+    assert character(console, 12, 11) == "2"  # the count, under the shaman
+    # Straight above the player the 6 would stand right beside it and read as 62.
+    # So it rises a column further west.
+    assert character(console, 11, 11) != "6" and character(console, 10, 11) == "6"
+
+
+def test_a_chant_for_haste_and_a_chant_to_slow_have_colours_of_their_own():
+    stage = Stage()
+    stage.chants = [((12, 10), "haste", 0.99, 1), ((25, 10), "slow", 0.99, 1)]
+    console = stage.at(0.0)
+    storm, frost = ground(console, 13, 10), ground(console, 26, 10)
+    assert bluer(storm) and bluer(frost)
+    assert storm[0] >= storm[1] - 12 and frost[1] > frost[0] + 30  # violet beside ice blue
+
+
+def test_a_broken_chant_flies_apart_and_its_caster_turns_grey():
+    stage = Stage()
+    shaman = Creature(SHAMAN, 12, 10)
+    stage.figures = {shaman.place}
+    stage.events.publish(ChantBroken(shaman, HASTE, shaman.place, 0.5))
+    # Half the ring was lit: those four pieces fly off, straight away from the caster.
+    start = stage.at(0.01)
+    assert [character(start, 12 + x, 10 + y) for x, y in RING] == ["∙"] * 4 + ["."] * 4
+    later = stage.at(0.15)
+    assert [character(later, 12 + 3 * x, 10 + 3 * y) for x, y in RING] == ["·"] * 4 + ["."] * 4
+    assert character(later, 12, 9) == "."
+    # The caster is grey for a moment: it can do nothing.
+    red, green, blue = text(start, 12, 10)
+    assert max(red, green, blue) - min(red, green, blue) < 25 and text(start, 12, 10) != GRASS
+    after = stage.at(1.0)
+    assert text(after, 12, 10) == GRASS and character(after, 12, 6) == "."
+
+
+def test_a_chant_broken_by_a_bolt_stands_until_the_bolt_arrives():
+    stage = Stage()
+    hero, shaman = Creature(PLAYER, 2, 10), Creature(SHAMAN, 12, 10)
+    stage.figures = {hero.place, shaman.place}
+    stage.chants = [(shaman.place, "slow", 0.5, 2)]
+    stage.at(0.0)
+    # By the rules the bolt has hit already, and the chant is broken.
+    stage.blow(hero, shaman, shot=True)
+    stage.events.publish(ChantBroken(shaman, SLOW, shaman.place, 0.5))
+    stage.figures, stage.chants = {hero.place, shaman.place}, []
+    flight = 10 / ARROW_SPEED
+    # While the bolt flies the ring stands as it stood, count and all.
+    flying = stage.at(flight / 2)
+    assert character(flying, 12, 11) == "2" and character(flying, 12, 9) == "∙" and character(flying, 12, 7) != "·"
+    # When it arrives, the ring flies apart.
+    broken = stage.at(flight + 0.15)
+    assert character(broken, 12, 11) == "." and character(broken, 12, 7) == "·"
+
+
+def test_a_chant_that_is_done_flashes_and_closes_in_on_whoever_its_spell_works_on():
+    stage = Stage()
+    shaman, wolf = Creature(SHAMAN, 12, 10), Creature(WOLF, 25, 10)
+    stage.figures = {shaman.place, wolf.place}
+    stage.events.publish(SpellWorked(shaman, HASTE, shaman.place, (wolf,)))
+    flash = stage.at(0.01)
+    assert all(bluer(ground(flash, 12 + x, 10 + y)) and character(flash, 12 + x, 10 + y) == "∙" for x, y in RING)
+    # Eight points close in on the wolf: three cells off, then two, then one.
+    for seconds, far in ((0.01, 3), (0.13, 2), (0.25, 1)):
+        console = stage.at(seconds)
+        assert all(character(console, 25 + x * far, 10 + y * far) in "·∙" for x, y in RING), far
+    # Then its ground takes their colour for a moment.
+    assert bluer(ground(stage.at(0.4), 25, 10))
+    after = stage.at(1.0)
+    assert ground(after, 25, 10) == GROUND and ground(after, 12, 9) == GROUND
+    # A spell that finds nobody goes off grey.
+    stage.events.publish(SpellWorked(shaman, SLOW, shaman.place, ()))
+    red, green, blue = ground(stage.at(1.01), 12, 9)
+    assert max(red, green, blue) - min(red, green, blue) < 12 and (red, green, blue) != GROUND
+
+
+def test_whoever_is_hasted_stands_on_ground_that_breathes_and_leaves_their_shape_behind():
+    stage = Stage()
+    wolf = Creature(WOLF, 12, 10)
+    stage.figures, stage.spelled = {wolf.place}, [(wolf, "haste", 5.0)]
+    seconds, _ = HASTE_BREATHES
+    out, full = stage.at(0.0), stage.at(seconds / 2)
+    assert bluer(ground(full, 12, 10), than=ground(out, 12, 10)) and ground(out, 12, 10) != GROUND
+    assert text(full, 12, 10) == GRASS  # the letter is left alone
+    # It runs on: where it stood, its shape hangs for a moment.
+    wolf.x = 14
+    stage.figures = {wolf.place}
+    echo = stage.at(seconds / 2 + 0.05)
+    assert character(echo, 12, 10) == "w" and bluer(text(echo, 12, 10), than=GRASS)
+    assert ground(echo, 14, 10) != GROUND  # the ground breathes where it stands now
+    gone = stage.at(seconds / 2 + 0.1 + ECHO_SECONDS)
+    assert character(gone, 12, 10) == "." and ground(gone, 12, 10) == GROUND
+
+
+def test_in_its_last_beats_a_spell_stutters():
+    stage = Stage()
+    wolf = Creature(WOLF, 12, 10)
+    stage.figures = {wolf.place}
+    seconds, _ = HASTE_BREATHES
+    # The same moment of a breath, a few breaths apart: once in the "on" part of the stutter, once in the "off" part.
+    on = next(n * seconds + seconds / 2 for n in range(40) if int((n * seconds + seconds / 2) / STUTTER) % 2 == 1)
+    off = next(n * seconds + seconds / 2 for n in range(40) if int((n * seconds + seconds / 2) / STUTTER) % 2 == 0)
+    stage.spelled = [(wolf, "haste", 5.0)]
+    steady = [ground(stage.at(on), 12, 10), ground(stage.at(off), 12, 10)]
+    assert steady[0] == steady[1]
+    stage.spelled = [(wolf, "haste", 1.5)]
+    assert ground(stage.at(on), 12, 10) == steady[0]
+    faint = ground(stage.at(off), 12, 10)
+    assert faint != steady[0] and abs(faint[2] - GROUND[2]) < abs(steady[0][2] - GROUND[2])
+
+
+def test_whoever_is_slowed_loses_the_colour_of_their_letter_and_leaves_cold_footprints():
+    stage = Stage()
+    hero = Creature(PLAYER, 12, 10)
+    stage.figures, stage.spelled = {hero.place}, [(hero, "slow", 4.0)]
+    seconds, _ = SLOW_PULSES
+    low, high = stage.at(0.0), stage.at(seconds / 2)
+    # The letter fades to a dull blue, in a slow pulse. The ground under it is left alone.
+    assert bluer(text(high, 12, 10), than=text(low, 12, 10)) and bluer(text(low, 12, 10), than=GRASS)
+    assert ground(high, 12, 10) == GROUND
+    hero.x = 13
+    stage.figures = {hero.place}
+    cold = stage.at(seconds / 2 + 0.2)
+    assert ground(cold, 12, 10)[2] > GROUND[2] + 50 and character(cold, 12, 10) == "."  # an icy blue
+    assert ground(stage.at(seconds / 2 + 0.3 + FOOTPRINT_SECONDS), 12, 10) == GROUND
+
+
+def test_a_spell_that_wears_off_leaves_with_a_puff():
+    stage = Stage()
+    wolf = Creature(WOLF, 12, 10)
+    stage.figures = {wolf.place}
+    stage.events.publish(SpellWoreOff(wolf, HASTE, wolf.place))
+    start, late, after = stage.at(0.01), stage.at(0.25), stage.at(0.4)
+    diagonals = [(1, -1), (1, 1), (-1, 1), (-1, -1)]
+    assert all(character(start, 12 + x, 10 + y) == "·" for x, y in diagonals)
+    assert all(character(late, 12 + 3 * x, 10 + 3 * y) == "·" for x, y in diagonals)
+    assert all(character(after, 12 + far * x, 10 + far * y) == "." for x, y in diagonals for far in (1, 2, 3))
