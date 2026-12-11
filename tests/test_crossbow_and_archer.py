@@ -284,7 +284,9 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
     assert "TARGET" in text_of(drawn(), 58, 35, 22, 10)
     screen.handle_event(key(tcod.event.KeySym.TAB))
     assert game.target is far and ground_under(far) == TARGET_BACK
-    # F shoots at it, and F again reloads.
+    # F raises the aim on it, F again shoots, and a third F reloads.
+    screen.handle_event(key(tcod.event.KeySym.F))
+    assert screen.crosshair == far.place and far.life == TROLL.life
     screen.handle_event(key(tcod.event.KeySym.F))
     assert far.life < TROLL.life and near.life == TROLL.life
     assert "Crossbow: empty" in text_of(drawn(), 0, 35, 20, 10)

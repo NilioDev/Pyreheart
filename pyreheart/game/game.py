@@ -101,6 +101,7 @@ YOU_FALL = "You fall."
 YOU_RELOAD = "You reload your crossbow."
 NOTHING_TO_SHOOT = "You see nothing to shoot at."
 NO_CLEAR_SHOT = "You have no clear shot."
+BOLT_HITS_NOTHING = "Your bolt hits nothing."
 NOTHING_TO_AIM_AT = "You see nothing to aim at."
 FIREBALL_NOT_READY = "Your fireball is not ready yet."
 NOTHING_TO_THROW_AT = "You see nothing to throw at."
@@ -592,11 +593,12 @@ class Game:
             return None
         return line_of_fire(self.local, from_place, at_place)
 
-    def shoot(self, shooter: Creature, at_place: tuple[int, int]) -> None:
+    def shoot(self, shooter: Creature, at_place: tuple[int, int]) -> Creature | None:
         """A creature shoots at a place it has a line of fire to. Its weapon is empty afterwards.
 
         The shot hits the first creature on its way. That is whoever stands
-        on the place, unless someone else stood in between.
+        on the place, unless someone else stood in between. Returns who was
+        hit, or None when the shot flew into the ground.
         """
         shot = shooter.kind.shot
         shooter.loaded = False
@@ -604,7 +606,8 @@ class Game:
             creature = self.creature_at(*cell)
             if creature is not None:
                 self.blow(shooter, creature, shot=shot)
-                return
+                return creature
+        return None
 
     def reloaded(self, monster: Creature) -> None:
         """A monster made its weapon ready again. The player is told when they see it: the next shot is coming."""
@@ -625,12 +628,14 @@ class Game:
         ]  # fmt: skip
         return sorted(within, key=lambda monster: np.hypot(monster.x - hero.x, monster.y - hero.y))
 
-    def fire(self) -> Step:
+    def fire(self, at: tuple[int, int] | None = None) -> Step:
         """The player pulls the trigger of the crossbow: a shot, or a reload when it is empty.
 
-        The shot goes to the monster the player aims at, if there is a line
-        of fire to it, and else to the nearest monster there is one to. A
-        shot is quick; the reload after it is what takes the time.
+        With ``at`` the shot goes to that cell, where the player aimed
+        themselves; it hits the first creature on its way, or nothing.
+        Without it the shot goes to the monster the player aims at, if there
+        is a line of fire to it, and else to the nearest monster there is
+        one to. A shot is quick; the reload after it is what takes the time.
         """
         hero, shot = self.hero, self.hero.kind.shot
         if self.fallen:
@@ -640,6 +645,15 @@ class Game:
             self._tell_again(YOU_RELOAD)
             minutes = self._hero_acted(hero.ticks_for(shot.reload_ticks, Speed.ATTACK))
             return Step(moved=False, minutes=minutes, message=YOU_RELOAD)
+        if at is not None:
+            if self.line_of_fire(shot, hero.place, at) is None:
+                self._tell(NO_CLEAR_SHOT)
+                return Step(moved=False, minutes=0, message=NO_CLEAR_SHOT)
+            hit = self.shoot(hero, at)
+            if hit is None:
+                self._tell_again(BOLT_HITS_NOTHING)
+            minutes = self._hero_acted(hero.ticks_for(shot.shoot_ticks, Speed.ATTACK))
+            return Step(moved=False, minutes=minutes, message=None)
         within = self.can_be_shot
         if not within:
             message = NO_CLEAR_SHOT if self.monsters_in_sight else NOTHING_TO_SHOOT
@@ -673,8 +687,8 @@ class Game:
         """In how many ticks the player can throw the next ball of fire. 0 when it is ready."""
         return max(0, self.hero.fireball_ready_at - self.timeline.now)
 
-    def throw_fireball(self) -> Step:
-        """The player throws a ball of fire at the monster they aim at.
+    def throw_fireball(self, at: tuple[int, int] | None = None) -> Step:
+        """The player throws a ball of fire at the monster they aim at, or at the cell ``at``.
 
         Like a shot it goes to the monster the player aims at, if there is
         a line of fire to it, and else to the nearest monster there is one
@@ -687,19 +701,35 @@ class Game:
         if self.fireball_ready_in > 0:
             self._tell(FIREBALL_NOT_READY)
             return Step(moved=False, minutes=0, message=FIREBALL_NOT_READY)
-        within = self._within_reach_of(fireball)
-        if not within:
-            message = NO_CLEAR_THROW if self.monsters_in_sight else NOTHING_TO_THROW_AT
-            self._tell(message)
-            return Step(moved=False, minutes=0, message=message)
-        if self.target not in within:
-            self.target = within[0]
+        if at is not None:
+            if self.line_of_fire(fireball, hero.place, at) is None:
+                self._tell(NO_CLEAR_THROW)
+                return Step(moved=False, minutes=0, message=NO_CLEAR_THROW)
+        else:
+            within = self._within_reach_of(fireball)
+            if not within:
+                message = NO_CLEAR_THROW if self.monsters_in_sight else NOTHING_TO_THROW_AT
+                self._tell(message)
+                return Step(moved=False, minutes=0, message=message)
+            if self.target not in within:
+                self.target = within[0]
+            at = self.target.place
         hero.fireball_ready_at = self.timeline.now + fireball.recover_ticks
-        self.burst(hero, self.target.place)
+        self.burst(hero, at)
         if self.fallen:
             return Step(moved=False, minutes=0, message=None)  # the player stood in their own blast
         minutes = self._hero_acted(hero.ticks_for(fireball.cast_ticks, Speed.CAST))
         return Step(moved=False, minutes=minutes, message=None)
+
+    def lands_at(self, weapon: Shot | Fireball, at_place: tuple[int, int]) -> tuple[int, int] | None:
+        """Where a shot or ball of the player aimed at a cell ends: on the first creature on its way, else on the cell.
+
+        None when there is no line of fire to the cell.
+        """
+        cells = self.line_of_fire(weapon, self.hero.place, at_place)
+        if cells is None:
+            return None
+        return next((cell for cell in cells if self.creature_at(*cell) is not None), at_place)
 
     def burst(self, thrower: Creature, at_place: tuple[int, int]) -> None:
         """A ball of fire flies from its thrower to a place and bursts.

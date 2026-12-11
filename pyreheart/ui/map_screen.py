@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import numpy as np
 import tcod.console
 import tcod.event
 
@@ -30,13 +31,14 @@ from pyreheart.game.clock import (
     describe_duration,
     describe_hour,
 )
-from pyreheart.game.creatures import Chant, Creature, RaisedBlow, Spell
+from pyreheart.game.creatures import Chant, Creature, RaisedBlow, Spell, cells_of_blast
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
+from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
@@ -120,6 +122,17 @@ GLOW_OFF = "Red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
 NO_LEAVING_IN_A_FIGHT = "You cannot leave during a fight."
+# Aiming: the player moves a crosshair over the map and then shoots or throws at it.
+CROSSBOW, FIREBALL = "crossbow", "fireball"
+AIM_CROSSBOW = "Aim: arrows or Tab. F shoots."
+AIM_FIREBALL = "Aim: arrows or Tab. 1 throws."
+AIM_NO_MORE = "You lower your aim."
+CROSSHAIR = "+"
+AIM_CLEAR = (255, 226, 110)  # the crosshair and its line when the shot can be made
+AIM_BLOCKED = (214, 60, 52)  # ... and when something is in the way or it is too far
+AIM_BLAST = (255, 140, 40)  # the cells a ball of fire would burst on
+AIM_LINE_STRENGTH, AIM_BLAST_STRENGTH = 0.3, 0.4
+REACH_STRENGTH = 0.3  # how strongly the circle of a chant's reach colours the ground
 PLAYTEST_HINT = "F1 opens the test list."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
@@ -199,6 +212,9 @@ class MapScreen:
         # The region (or, on a local map, the cell) the mouse points at,
         # or None while the player walks.
         self.look: tuple[int, int] | None = None
+        # What the player aims with (CROSSBOW or FIREBALL, None when not aiming) and the cell the crosshair is on.
+        self.aiming: str | None = None
+        self.crosshair: tuple[int, int] = (0, 0)
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
         self._local_cells_of = None
         self._local_cells_drawn: tuple | None = None
@@ -266,6 +282,58 @@ class MapScreen:
         self.game.throw_fireball()
         self._follow_player()
 
+    def trigger(self, weapon: str) -> None:
+        """The key of the crossbow or the ball of fire: first it raises the aim, then it shoots at the crosshair.
+
+        The crosshair starts on the monster the player aimed at last, or on
+        the nearest one that can be hit, so pressing the key twice shoots
+        at once. An empty crossbow is reloaded and a ball that is not ready
+        is told, without aiming.
+        """
+        game = self.game
+        if not game.on_local_map or game.fallen:
+            return
+        self.look = None
+        if (weapon == CROSSBOW and not game.hero.loaded) or (weapon == FIREBALL and game.fireball_ready_in > 0):
+            self.aiming = None
+            self.fire() if weapon == CROSSBOW else self.throw_fireball()
+            return
+        if self.aiming == weapon:
+            self.aiming = None
+            game.fire(self.crosshair) if weapon == CROSSBOW else game.throw_fireball(self.crosshair)
+            self._follow_player()
+            return
+        if self.aiming is None:
+            kind = game.hero.kind.shot if weapon == CROSSBOW else game.hero.kind.fireball
+            within = game._within_reach_of(kind)
+            seen = game.monsters_in_sight
+            first = game.target if game.target in within else (within[0] if within else (seen[0] if seen else None))
+            self.crosshair = first.place if first is not None else (game.local_x, game.local_y)
+            if first is not None:
+                game.target = first
+        self.aiming = weapon
+        game.tell(AIM_CROSSBOW if weapon == CROSSBOW else AIM_FIREBALL)
+
+    def move_crosshair(self, step_x: int, step_y: int) -> None:
+        """Move the crosshair one cell; it stays on the part of the map that is on the screen."""
+        local = self.game.local
+        x = _keep_between(self.crosshair[0] + step_x, self.local_camera_x, self.local_camera_x + MAP_AREA.width - 1)
+        y = _keep_between(self.crosshair[1] + step_y, self.local_camera_y, self.local_camera_y + MAP_AREA.height - 1)
+        self.put_crosshair(_keep_between(x, 0, local.width - 1), _keep_between(y, 0, local.height - 1))
+
+    def put_crosshair(self, x: int, y: int) -> None:
+        """Put the crosshair on a cell. A monster in sight there is the one the player aims at."""
+        self.crosshair = (x, y)
+        there = [monster for monster in self.game.monsters_in_sight if monster.place == (x, y)]
+        if there:
+            self.game.target = there[0]
+
+    def lower_aim(self) -> None:
+        """Stop aiming without a shot."""
+        if self.aiming is not None:
+            self.aiming = None
+            self.game.tell(AIM_NO_MORE)
+
     def sweep(self) -> None:
         """Swing the sword all the way round: it hits every monster next to the player."""
         if not self.game.on_local_map:
@@ -287,7 +355,9 @@ class MapScreen:
         if not self.game.on_local_map:
             return
         self.look = None
-        self.game.aim_next()
+        target = self.game.aim_next()
+        if self.aiming is not None and target is not None:
+            self.crosshair = target.place
 
     def try_again(self) -> None:
         """After the player fell: start again on the same local map."""
@@ -360,8 +430,11 @@ class MapScreen:
         self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
 
     def is_written_in(self) -> bool:
-        """True while the test list is open: what is typed then is text, and Esc closes the list."""
-        return self.playtest_open
+        """True while the test list is open: what is typed then is text, and Esc closes the list.
+
+        True while the player aims too, so that Esc lowers the aim and does not close the game.
+        """
+        return self.playtest_open or self.aiming is not None
 
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
@@ -371,6 +444,8 @@ class MapScreen:
             return
         if isinstance(event, tcod.event.KeyDown) and event.sym == _KEY.F1:
             self.playtest_open = not event.repeat
+            return
+        if self.aiming is not None and self._aims(event):
             return
         if isinstance(event, tcod.event.KeyDown):
             if self.game.fallen:
@@ -390,11 +465,11 @@ class MapScreen:
                 if event.sym in LEAVE_KEYS:
                     self.leave()
                 elif event.sym == _KEY.F:
-                    self.fire()
+                    self.trigger(CROSSBOW)
                 elif event.sym == _KEY.TAB:
                     self.aim_next()
                 elif event.sym == _KEY.N1:
-                    self.throw_fireball()
+                    self.trigger(FIREBALL)
                 elif event.sym == _KEY.N2:
                     self.sweep()
                 elif event.sym == _KEY.Q:
@@ -412,6 +487,38 @@ class MapScreen:
             self.point_at(int(event.position[0]), int(event.position[1]))
         elif isinstance(event, tcod.event.MouseWheel):
             self.scroll(-event.y * WHEEL_STEP)
+
+    def _aims(self, event: tcod.event.Event) -> bool:
+        """While the player aims: the keys and the mouse move the crosshair. Returns True when the event was used."""
+        if not self.game.on_local_map or self.game.fallen:
+            self.aiming = None
+            return False
+        if isinstance(event, tcod.event.KeyDown):
+            if event.sym in MOVE_KEYS:
+                self.move_crosshair(*MOVE_KEYS[event.sym])
+            elif event.sym in ENTER_KEYS and not event.repeat:
+                self.trigger(self.aiming)
+            elif event.sym in (_KEY.ESCAPE, *LEAVE_KEYS) and not event.repeat:
+                self.lower_aim()
+            elif event.sym in (_KEY.F, _KEY.N1, _KEY.TAB, _KEY.G, _KEY.H, _KEY.F1):
+                return False  # these keep their own work while aiming
+            else:
+                self.lower_aim()  # any other act ends the aim, and is then done
+                return False
+            return True
+        if isinstance(event, tcod.event.MouseMotion):
+            cell_x = int(event.position[0]) - MAP_AREA.x + self.local_camera_x
+            cell_y = int(event.position[1]) - MAP_AREA.y + self.local_camera_y
+            if MAP_AREA.contains(int(event.position[0]), int(event.position[1])) and self.game.local.inside(cell_x, cell_y):
+                self.put_crosshair(cell_x, cell_y)
+            return True
+        if isinstance(event, tcod.event.MouseButtonDown):
+            if event.button == tcod.event.MouseButton.LEFT:
+                self.trigger(self.aiming)
+            else:
+                self.lower_aim()
+            return True
+        return False
 
     def _follow_player(self) -> None:
         game = self.game
@@ -512,6 +619,8 @@ class MapScreen:
                 console.rgb["bg"][cell][:3] = TARGET_BACK
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
+        if self.aiming is not None:
+            self._draw_aim(console)
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
         figures = {game.hero.place} | {monster.place for monster in monsters} | set(held.values())
         canvas = Canvas(
@@ -528,6 +637,9 @@ class MapScreen:
         )
         # A ring around whoever chants shows how far the chant is.
         now = game.timeline.now
+        for chant in game.chants_in_sight:
+            if chant.caster not in held:
+                self._draw_reach(console, chant.caster.place, chant.spell.reach, spell_colours(chant.spell.name)(0.6))
         self.combat_look.paint_chants(
             canvas,
             [
@@ -562,6 +674,54 @@ class MapScreen:
             self._local_cells_drawn = local_cells(local, season)
             self._local_cells_of = (local, season)
         return self._local_cells_drawn
+
+    def _draw_reach(self, console: tcod.console.Console, centre: tuple[int, int], reach: int, colour: tuple) -> None:
+        """Show how far a chant carries: a thin circle on the ground, on the cells the player sees."""
+        game, area = self.game, MAP_AREA
+        xs = (np.arange(area.width) + self.local_camera_x)[:, np.newaxis]
+        ys = (np.arange(area.height) + self.local_camera_y)[np.newaxis, :]
+        distance = np.hypot(xs - centre[0], ys - centre[1])
+        edge = (distance > reach - 0.5) & (distance <= reach + 0.5)
+        inside = (xs < game.local.width) & (ys < game.local.height)
+        seen = np.zeros(edge.shape, dtype=bool)
+        width = min(area.width, game.local.width - self.local_camera_x)
+        height = min(area.height, game.local.height - self.local_camera_y)
+        seen[:width, :height] = game.local_visible[
+            self.local_camera_x : self.local_camera_x + width, self.local_camera_y : self.local_camera_y + height
+        ]
+        ring = edge & inside & seen
+        back = console.rgb["bg"][area.x : area.x + area.width, area.y : area.y + area.height]
+        tinted = back[..., :3].astype(float)
+        tinted[ring] += (np.array(colour[:3], dtype=float) - tinted[ring]) * REACH_STRENGTH
+        back[..., :3] = np.round(tinted)
+
+    def _draw_aim(self, console: tcod.console.Console) -> None:
+        """Show where the player aims: the line of the shot, where it lands, and the crosshair."""
+        game = self.game
+        weapon = game.hero.kind.shot if self.aiming == CROSSBOW else game.hero.kind.fireball
+        lands = game.lands_at(weapon, self.crosshair)
+        colour = np.array(AIM_CLEAR if lands is not None else AIM_BLOCKED, dtype=float)
+
+        def tint(place: tuple[int, int], towards: np.ndarray, strength: float) -> None:
+            cell = self._on_local_screen(*place)
+            if cell is not None:
+                back = console.rgb["bg"][cell][:3].astype(float)
+                console.rgb["bg"][cell][:3] = np.round(back + (towards - back) * strength)
+
+        if lands is not None and self.aiming == FIREBALL:
+            for place in cells_of_blast(lands):
+                if game.local.inside(*place) and game.local.can_stand(*place):
+                    tint(place, np.array(AIM_BLAST, dtype=float), AIM_BLAST_STRENGTH)
+        for place in cells_between(game.hero.place, self.crosshair)[:-1]:
+            tint(place, colour, AIM_LINE_STRENGTH)
+            if lands == place:
+                break  # someone stands in the way: the shot ends there
+        cell = self._on_local_screen(*self.crosshair)
+        if cell is not None:
+            console.rgb["bg"][cell][:3] = colour
+            if game.creature_at(*self.crosshair) is None or not game.local_visible[self.crosshair]:
+                console.rgb["ch"][cell] = ord(CROSSHAIR)
+            console.rgb["fg"][cell][:3] = LOOK_TEXT
 
     def _on_local_screen(self, cell_x: int, cell_y: int) -> tuple[int, int] | None:
         """Return the cell of the screen that shows a cell of the local map, if it is in view."""

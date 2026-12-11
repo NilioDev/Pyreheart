@@ -261,6 +261,7 @@ def test_the_1_key_throws_and_the_screen_shows_the_fireball_and_who_burns():
     you = text_of(drawn(), 0, 35, 20, 10)
     assert "Life" in you and "Fireball: ready" in you and "Crossbow: loaded" in you
     assert "1 fireball" in text_of(drawn(), 20, 35, 38, 10)
+    screen.handle_event(key(tcod.event.KeySym.N1))  # the aim goes up, on the troll
     screen.handle_event(key(tcod.event.KeySym.N1))
     assert troll.life < TROLL.life and troll.burning
     assert "Fireball: in 6.5" in text_of(drawn(), 0, 35, 20, 10)
