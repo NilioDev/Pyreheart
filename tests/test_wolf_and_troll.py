@@ -98,7 +98,7 @@ def test_whoever_steps_off_the_cells_is_missed(world):
         game.wait()
         game.step(*step)  # the last action before it lands
         assert game.hero.life == PLAYER.life and game.raised == []
-        assert game.messages[-1] == "The club of the troll slams into the ground."
+        assert game.messages[-1] == "The troll's club hits the ground."
         assert [event.cells for event in landed] == [CELLS] and landed[0].attacker is troll
     assert troll.next_to(*game.hero.place)
 
@@ -230,7 +230,7 @@ def test_a_wolf_that_sees_the_player_calls_its_pack(world):
     scout, second, third = pack_on(game, (60, 10), (85, 8), (86, 12), awake=0)
     game.wait()
     assert scout.mood is Mood.HUNTING and len(started) == 1
-    assert game.messages[-2:] == ["A wolf has seen you.", "The wolf howls. Its pack comes for you."]
+    assert game.messages[-2:] == ["A wolf has seen you.", "The wolf howls. Its pack comes."]
     # The others have not seen the player, but half a beat later they were on their way to where the player is.
     for wolf, started_at in ((second, 85), (third, 86)):
         assert wolf.mood is Mood.SEARCHING and wolf.last_seen == (50, 10)
@@ -248,7 +248,7 @@ def test_a_wolf_that_is_struck_calls_its_pack_too(world):
     near, far = pack_on(game, (51, 10), (85, 10))
     game.step(*EAST)
     assert near.mood is Mood.HUNTING and far.mood is Mood.SEARCHING
-    assert game.messages[-3:-1] == ["You hit the wolf.", "The wolf howls. Its pack comes for you."]
+    assert game.messages[-3:-1] == ["You hit the wolf.", "The wolf howls. Its pack comes."]
 
 
 def test_a_lone_wolf_calls_nobody(world):

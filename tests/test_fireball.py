@@ -125,7 +125,7 @@ def test_the_blast_does_not_spare_whoever_threw_it(world):
     hero = game.hero
     assert PLAYER.life - MOST - BURN_TAKES <= hero.life <= PLAYER.life - LEAST - BURN_TAKES
     assert hero.burning and troll.burning
-    assert "Your fireball burns the troll, and you." in game.messages
+    assert "You and the troll burn." in game.messages
 
 
 def test_a_monster_that_dies_by_fire_leaves_a_burnt_corpse(world):

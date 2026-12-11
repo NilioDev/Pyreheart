@@ -80,6 +80,12 @@ MESSAGES_KEPT = 50  # older messages are forgotten
 SUN_RISES = "The sun rises."
 NIGHT_FALLS = "Night falls."
 ICE_BREAKS = "The ice breaks! You swim ashore."
+# Every message is one row of the messages panel: 34 characters at most, also
+# with the longest name of a landscape, a tree or a monster in it.
+YOUR_JOURNEY_BEGINS = "Your journey begins."
+YOU_ENTER = "You enter the {biome}."
+YOU_WALK_INTO = "You walk into the {biome}."
+NO_WAY_IN_YET = "No way in here yet. Find a forest."
 # A step on a local map is a few metres and takes a few seconds: one beat
 # of the timeline (see timeline.py). How many seconds of the clock a beat
 # is, is still open; this is a first guess, to be felt in play.
@@ -99,7 +105,7 @@ FIREBALL_NOT_READY = "Your fireball is not ready yet."
 NOTHING_TO_THROW_AT = "You see nothing to throw at."
 NO_CLEAR_THROW = "You have no clear throw."
 YOU_CATCH_FIRE = "You are on fire!"
-NOBODY_TO_SWEEP = "Nobody is close enough to sweep at."
+NOBODY_TO_SWEEP = "Nobody is close enough to sweep."
 YOU_GROW_HEAVY = "Your limbs grow heavy."
 YOU_ARE_LIGHT_AGAIN = "Your limbs are light again."
 YOU_QUICKEN = "You feel quick."
@@ -107,7 +113,7 @@ YOU_SLOW_DOWN_AGAIN = "You slow down again."
 # How many cells around it a fire lights up in the dark, and someone who is alight.
 FIRE_LIGHTS = 5.0
 BURNING_LIGHTS = 2.0
-BACK_WHERE_YOU_CAME_IN = "You are back where you walked into the forest."
+BACK_WHERE_YOU_CAME_IN = "You are back where you came in."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
     Ground.WALL: "A wall blocks the way.",
@@ -202,7 +208,7 @@ class Game:
         game = cls(world, x, y)
         if weather_number is not None:
             game.weather_number = weather_number
-        game._tell(f"Your journey begins in the {_biome_name(world, x, y)}.")
+        game._tell(YOUR_JOURNEY_BEGINS)
         return game
 
     def step(self, step_x: int, step_y: int) -> Step:
@@ -267,11 +273,10 @@ class Game:
         if self.local is not None:
             message = "You are already in the forest."
         elif not can_be_entered(self.world, self.player_x, self.player_y):
-            name = _biome_name(self.world_now, self.player_x, self.player_y)
-            message = f"No way into the {name} yet. Find a forest."
+            message = NO_WAY_IN_YET
         else:
             self.arrive_on(generate_forest(self.world, self.player_x, self.player_y))
-            message = f"You walk into the {_biome_name(self.world, self.player_x, self.player_y)}."
+            message = YOU_WALK_INTO.format(biome=_biome_name(self.world, self.player_x, self.player_y))
         self._tell(message)
         return message
 
@@ -689,9 +694,9 @@ class Game:
         struck = [creature for creature in map(self.creature_at_place, cells) if creature is not None]
         monsters = [creature for creature in struck if not creature.is_player]
         told = f"{len(monsters)} monsters" if len(monsters) != 1 else f"the {monsters[0].kind.name.lower()}"
-        who = "Your fireball" if thrower.is_player else f"The fireball of the {thrower.kind.name.lower()}"
+        who = "Your fireball" if thrower.is_player else f"The {thrower.kind.name.lower()}'s fireball"
         if monsters and self.hero in struck:
-            self._tell_again(f"{who} burns {told}, and you.")
+            self._tell_again(f"You and {told} burn.")
         elif monsters:
             self._tell_again(f"{who} burns {told}.")
         elif self.hero in struck:
@@ -804,7 +809,7 @@ class Game:
             self.blow(attacker, creature, blow.heavy)
         seen = self.local_visible[attacker.x, attacker.y] or any(self.local_visible[cell] for cell in blow.cells)
         if not struck and seen:
-            self._tell_again(f"The {blow.heavy.weapon} of the {attacker.kind.name.lower()} slams into the ground.")
+            self._tell_again(f"The {attacker.kind.name.lower()}'s {blow.heavy.weapon} hits the ground.")
 
     def actions_before(self, coming: RaisedBlow | Chant) -> int:
         """How many ordinary actions the player still has before a raised blow lands, or a chant is done.
@@ -1346,4 +1351,4 @@ def _entering(world: World, x: int, y: int) -> str:
         return "You climb into a mountain pass."
     if world.biome[x, y] == Biome.FROZEN_LAKE:
         return "You step onto the frozen lake."
-    return f"You enter the {_biome_name(world, x, y)}."
+    return YOU_ENTER.format(biome=_biome_name(world, x, y))

@@ -14,6 +14,7 @@ The layout of the bar is a first version; the real interface is designed later.
 """
 
 import math
+import textwrap
 import time
 from collections.abc import Callable
 
@@ -109,11 +110,11 @@ LOCAL_KEY_HELP = [
 ]
 TARGET_TEXT = (255, 255, 255)
 TARGET_BACK = (140, 30, 36)  # the ground under the monster the player aims at
-GLOW_ON = "The red glow when you are hurt: on."
-GLOW_OFF = "The red glow when you are hurt: off."
+GLOW_ON = "Red glow when you are hurt: on."
+GLOW_OFF = "Red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
-NO_LEAVING_IN_A_FIGHT = "You cannot leave in the middle of a fight."
+NO_LEAVING_IN_A_FIGHT = "You cannot leave during a fight."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -886,13 +887,11 @@ class MapScreen:
         inner = MESSAGES_PANEL.inner
         width = inner.width - 2
         shown = LOCAL_MESSAGES_SHOWN if self.game.on_local_map else MESSAGES_SHOWN
-        newest = self.game.messages[-shown:]
         # On a local map there are more keys to tell about: the messages start a row higher to make room.
         first_row = inner.y if self.game.on_local_map else inner.y + 1
-        for row, message in enumerate(newest):
+        for row, (text, is_newest) in enumerate(rows_of_messages(self.game.messages, width, shown)):
             # The newest message is the brightest.
-            colour = TEXT if row == len(newest) - 1 else DIM
-            console.print(inner.x + 1, first_row + row, message[:width], fg=colour)
+            console.print(inner.x + 1, first_row + row, text, fg=TEXT if is_newest else DIM)
         key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
         first_help_row = inner.y + inner.height - len(key_help)
         for row, line in enumerate(key_help):
@@ -908,6 +907,26 @@ class MapScreen:
         for row, line in enumerate(lines[: inner.height - 1]):
             colour = TITLE if row == 0 else TEXT
             console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=colour)
+
+
+def rows_of_messages(messages: list[str], width: int, rows: int) -> list[tuple[str, bool]]:
+    """The newest messages as rows of text for a panel, the oldest on top.
+
+    Every message of the game fits on one row. Should one be too long all
+    the same, it goes on over the next row, one cell to the right, so that
+    nothing is ever cut off. A message is shown whole or not at all; only
+    the newest is cut short when it does not fit the panel on its own.
+    Returns for every row its text and whether it is of the newest message.
+    """
+    shown: list[tuple[str, bool]] = []
+    for age, message in enumerate(reversed(messages)):
+        lines = textwrap.wrap(message, width, subsequent_indent=" ") or [""]
+        if age == 0:
+            lines = lines[:rows]
+        if len(shown) + len(lines) > rows:
+            break
+        shown[:0] = [(line, age == 0) for line in lines]
+    return shown
 
 
 def _spell_colour(spell: Spell) -> tuple[int, int, int]:

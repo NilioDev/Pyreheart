@@ -152,7 +152,7 @@ class Kind:
     heavy_blow: HeavyBlow | None = None
     # The weapon it shoots with, for a kind that has one. A monster with one keeps its distance.
     shot: Shot | None = None
-    # What is told when it calls its pack: "The wolf howls. Its pack comes for you."
+    # What is told when it calls its pack: "The wolf howls. Its pack comes."
     call: str = "calls for help."
     # The ball of fire it can throw, for a kind that can.
     fireball: Fireball | None = None
@@ -183,7 +183,7 @@ PLAYER = Kind(
 # One wolf is no danger. A pack of three around the player is.
 WOLF = Kind(
     "Wolf", "w", (214, 222, 238), step_ticks=60, sight=18, night_sight=14,
-    life=12, blow="bites", blow_ticks=80, damage=(1, 3), call="howls. Its pack comes for you.",
+    life=12, blow="bites", blow_ticks=80, damage=(1, 3), call="howls. Its pack comes.",
 )  # fmt: skip
 # A troll is slow and half blind at night; it takes a lot. Its club comes
 # down two beats after it went up, and takes a third of the player's life.
