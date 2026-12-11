@@ -76,6 +76,7 @@ class BlowLanded:
     ``at_place`` are the cells where they stood when it landed. ``killed``
     is True when the target died of it. ``shot`` is True when it was a
     shot from afar: an arrow or a bolt flew from the one to the other.
+    ``sweep`` is True when it was part of a sweep (see ``SweepMade``).
     """
 
     attacker: object
@@ -85,6 +86,7 @@ class BlowLanded:
     damage: int
     killed: bool = False
     shot: bool = False
+    sweep: bool = False
 
 
 @dataclass(frozen=True)
@@ -127,6 +129,27 @@ class Burned:
     damage: int
     killed: bool = False
     blast: bool = False
+
+
+@dataclass(frozen=True)
+class SweepMade:
+    """Someone swung a weapon all the way round, standing on ``from_place``.
+
+    For everyone it hit, a ``BlowLanded`` with ``sweep`` True follows.
+    """
+
+    attacker: object
+    from_place: tuple[int, int]
+
+
+@dataclass(frozen=True)
+class Bled:
+    """A creature that bleeds lost life, standing on ``at_place``. ``killed`` is True when it died of it."""
+
+    target: object
+    at_place: tuple[int, int]
+    damage: int
+    killed: bool = False
 
 
 @dataclass(frozen=True)

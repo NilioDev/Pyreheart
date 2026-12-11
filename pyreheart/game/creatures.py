@@ -30,6 +30,10 @@ everyone around that place, and leaves the ground there burning for a
 while: a *fire*. Whoever is in the blast, or stands on burning ground, is
 *alight*: the fire takes a little life from them every beat, and goes on
 doing so for a few beats after they are out of it.
+
+With a *sweep* the player swings the sword all the way round: it hits
+everyone who stands next to them. Whoever it hits *bleeds* for a while: a
+little life is lost every beat, wherever they go.
 """
 
 from dataclasses import dataclass, field
@@ -88,6 +92,21 @@ class Fireball:
     burns_ticks: int  # how long the ground goes on burning
 
 
+@dataclass(frozen=True)
+class Sweep:
+    """A blow that goes all the way round: it hits everyone next to whoever makes it, and they bleed."""
+
+    ticks: int  # how long it takes
+    damage: tuple[int, int]  # how much life it takes from each one it hits: at least, at most
+    bleeds_for: int  # how many beats whoever is hit goes on bleeding
+
+
+# Whoever bleeds loses this much life every beat.
+BLEED_TAKES = 1
+# The eight cells around a creature in the order a sweep passes them: from the north, with the clock.
+AROUND = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
+
+
 # Whoever is alight loses this much life every beat: for as long as they
 # stand on burning ground ...
 BURN_TAKES = 2
@@ -119,6 +138,8 @@ class Kind:
     call: str = "calls for help."
     # The ball of fire it can throw, for a kind that can.
     fireball: Fireball | None = None
+    # The blow all the way round it can make, for a kind that can.
+    sweep: Sweep | None = None
 
 
 # These numbers are a first guess. They are tuned at the end of the combat
@@ -129,10 +150,14 @@ class Kind:
 # The ball of fire takes less from each, but from everyone around the place
 # where it bursts, and they burn on: it is for a pack that stands together.
 # Its blast and its fire do not tell friend from foe.
+# The sweep takes half as long again as a blow and hits less hard, but it
+# hits everyone around the player and leaves them bleeding: against one
+# monster a plain blow does more, against two or more the sweep does.
 PLAYER = Kind(
     "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
     shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
     fireball=Fireball(cast_ticks=150, recover_ticks=800, damage=(3, 5), reach=8, burns_ticks=400),
+    sweep=Sweep(ticks=150, damage=(4, 6), bleeds_for=4),
 )  # fmt: skip
 # A wolf is fast and sees well in the dark; its bite is quick and light.
 # One wolf is no danger. A pack of three around the player is.
@@ -188,6 +213,8 @@ class Creature:
     burning: int = 0
     # The tick of the timeline from which it can throw its next ball of fire.
     fireball_ready_at: int = 0
+    # How many more beats it bleeds. 0 when it does not bleed.
+    bleeding: int = 0
 
     def __post_init__(self) -> None:
         if self.life is None:

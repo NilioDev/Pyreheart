@@ -6,7 +6,16 @@ import tcod.event
 
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood
 from pyreheart.game.creatures import cells_of_blast
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, Burned, EventBus, FireballBurst, HeavyBlowLanded
+from pyreheart.game.events import (
+    ArrivedOnLocalMap,
+    Bled,
+    BlowLanded,
+    Burned,
+    EventBus,
+    FireballBurst,
+    HeavyBlowLanded,
+    SweepMade,
+)
 from pyreheart.local import Ground, LocalMap
 from pyreheart.render.combat_look import (
     ARROW_SPEED,
@@ -15,8 +24,11 @@ from pyreheart.render.combat_look import (
     FIRE_DIES,
     FIREBALL_SPEED,
     GLOW_SECONDS,
+    HEARTBEAT,
+    SINKS_AFTER,
     SOOT,
     STEEL,
+    SWEEP_STEP,
     WOOD,
     Canvas,
     CombatLook,
@@ -54,10 +66,11 @@ class Stage:
         # The fires that burn (the cell in the middle, the cells), and where whoever is alight stands.
         self.fires: list[tuple] = []
         self.alight: list[tuple[int, int]] = []
+        self.bleeding: list[tuple[int, int]] = []  # where whoever bleeds stands
 
-    def blow(self, attacker: Creature, target: Creature, damage=5, killed=False, shot=False) -> None:
+    def blow(self, attacker: Creature, target: Creature, damage=5, killed=False, shot=False, sweep=False) -> None:
         self.figures = {attacker.place} | (set() if killed else {target.place})
-        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed, shot))
+        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed, shot, sweep))
 
     def at(self, seconds: float) -> tcod.console.Console:
         """The piece of map as it looks this many seconds after the clock started."""
@@ -70,6 +83,7 @@ class Stage:
         visible = np.ones((40, 20), dtype=bool)
         canvas = Canvas(console, visible, self.figures, 0, 0, 0, 0, 40, 20)
         self.look.paint_fires(canvas, self.fires, self.alight)
+        self.look.paint_bleeding(canvas, self.bleeding)
         self.look.paint_warnings(canvas, self.warnings)
         self.look.paint(canvas)
         self.look.paint_glow(console, 0, 0, 40, 20)
@@ -411,6 +425,90 @@ def test_soot_covers_blood_and_blood_covers_soot():
 
 
 BLOW_CELLS = ((10, 10), (10, 11), (10, 9))  # a troll at (11, 10) aims at the player at (10, 10)
+
+
+def test_a_sweep_goes_once_round_the_player_and_leaves_a_streak_that_fades():
+    stage = Stage()
+    hero = Creature(PLAYER, 10, 10)
+    stage.figures = {hero.place}
+    stage.events.publish(SweepMade(hero, hero.place))
+    # The blade starts in the north and goes round with the clock; it lies across the way it looks.
+    start = stage.at(0.01)
+    assert character(start, 10, 9) == stroke(1, 0) and text(start, 10, 9) == (255, 255, 255)
+    assert character(start, 11, 10) == "."  # it has not come by the east yet
+    east = stage.at(2 * SWEEP_STEP + 0.01)
+    assert character(east, 11, 10) == stroke(0, 1)
+    # Where it has been, a streak of steel lights the ground for a moment.
+    assert character(east, 10, 9) == "." and ground(east, 10, 9)[2] > GROUND[2] + 60
+    west = stage.at(6 * SWEEP_STEP + 0.01)
+    assert character(west, 9, 10) == stroke(0, 1) and ground(west, 10, 9)[2] > GROUND[2]
+    # A second later nothing is left of it.
+    after = stage.at(1.0)
+    assert all(
+        (character(after, 10 + x, 10 + y), ground(after, 10 + x, 10 + y)) == (".", GROUND)
+        for x in (-1, 0, 1) for y in (-1, 0, 1)
+    )  # fmt: skip
+
+
+def test_whoever_a_sweep_hits_flashes_when_the_blade_passes_them_and_no_arc_is_drawn():
+    stage = Stage()
+    hero, north, south = Creature(PLAYER, 10, 10), Creature(TROLL, 10, 9), Creature(TROLL, 10, 11)
+    stage.events.publish(SweepMade(hero, hero.place))
+    stage.blow(hero, north, sweep=True)
+    stage.blow(hero, south, sweep=True)
+    stage.figures = {hero.place, north.place, south.place}
+    # The one in the north is hit at once; the one in the south when the blade is half way round.
+    early = stage.at(0.06)
+    assert text(early, 10, 9) == (255, 255, 255) and text(early, 10, 11) == GRASS
+    late = stage.at(4 * SWEEP_STEP + 0.06)
+    assert text(late, 10, 11) == (255, 255, 255)
+    # The blade never hides a figure, and the three cells of a plain blow's arc are not drawn apart from it.
+    assert character(stage.at(0.01), 10, 9) == "."
+    assert character(stage.at(4 * SWEEP_STEP + 0.02), 9, 12) == "."
+
+
+def test_a_monster_a_sweep_kills_stands_until_the_blade_reaches_it():
+    stage = Stage()
+    hero, wolf = Creature(PLAYER, 10, 10), Creature(WOLF, 10, 11)
+    stage.events.publish(SweepMade(hero, hero.place))
+    stage.blow(hero, wolf, killed=True, sweep=True)
+    before = stage.at(2 * SWEEP_STEP)
+    assert character(before, 10, 11) == "w" and text(before, 10, 11) == WOLF.colour
+    assert text(stage.at(4 * SWEEP_STEP + 0.02), 10, 11) == (255, 255, 255)  # the flash of its death
+
+
+def test_whoever_bleeds_pulses_red_like_a_heartbeat_and_leaves_drops():
+    stage = Stage()
+    troll = Creature(TROLL, 12, 10)
+    stage.figures, stage.bleeding = {troll.place}, [troll.place]
+    # Two pulses close together, then a rest.
+    pulse, second, rest = stage.at(0.04), stage.at(0.33), stage.at(0.8)
+    for beat in (pulse, second):
+        assert redder(ground(beat, 12, 10)) and redder(text(beat, 12, 10), than=text(rest, 12, 10))
+    # Between the beats the figure stays a little red, and its ground is as it was.
+    assert redder(text(rest, 12, 10), than=GRASS) and ground(rest, 12, 10) == GROUND
+    assert ground(stage.at(HEARTBEAT + 0.04), 12, 10) == ground(pulse, 12, 10)
+    # Every beat that the bleeding takes life, a drop falls where the troll stands.
+    stage.events.publish(Bled(troll, troll.place, 1))
+    stage.figures, stage.bleeding = set(), []  # it walked on, and the bleeding stopped
+    left = stage.at(3.0)
+    assert character(left, 12, 10) in ",'" and redder(text(left, 12, 10), than=GRASS)
+    assert ground(left, 12, 10) == GROUND
+
+
+def test_a_monster_that_bleeds_to_death_sinks_down_in_a_pool():
+    stage = Stage()
+    wolf = Creature(WOLF, 12, 10)
+    stage.events.publish(Bled(wolf, wolf.place, 1, killed=True))
+    # It turns red where it stood, and does not lie there yet.
+    sinking = stage.at(SINKS_AFTER * 0.8)
+    assert character(sinking, 12, 10) == "w" and redder(text(sinking, 12, 10), than=WOLF.colour)
+    assert stage.look.still_falling() == {(12, 10)}
+    # Then it lies there, in a pool that has spread to the cells beside it. Nothing flew off it.
+    after = stage.at(3.0)
+    assert stage.look.still_falling() == set()
+    assert all(redder(ground(after, x, y)) for x, y in ((12, 10), (13, 10), (12, 11), (11, 10)))
+    assert not any(stain.character in (".", ",") and (stain.x, stain.y) != (12, 10) for stain in stage.look.stains)
 
 
 def test_the_ground_warns_of_a_heavy_blow_and_shows_the_actions_left():

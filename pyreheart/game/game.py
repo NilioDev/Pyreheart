@@ -7,6 +7,8 @@ import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.creatures import (
+    AROUND,
+    BLEED_TAKES,
     BURN_TAKES,
     BURNS_FOR,
     PLAYER,
@@ -19,12 +21,14 @@ from pyreheart.game.creatures import (
     RaisedBlow,
     Shot,
     Speed,
+    Sweep,
     cells_of_blast,
     cells_of_blow,
 )
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
+    Bled,
     BlowLanded,
     Burned,
     CombatEnded,
@@ -35,6 +39,7 @@ from pyreheart.game.events import (
     HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
+    SweepMade,
     WeatherChanged,
 )
 from pyreheart.game.minds import NOTICE_TICKS, take_turn
@@ -86,6 +91,7 @@ FIREBALL_NOT_READY = "Your fireball is not ready yet."
 NOTHING_TO_THROW_AT = "You see nothing to throw at."
 NO_CLEAR_THROW = "You have no clear throw."
 YOU_CATCH_FIRE = "You are on fire!"
+NOBODY_TO_SWEEP = "Nobody is close enough to sweep at."
 # How many cells around it a fire lights up in the dark, and someone who is alight.
 FIRE_LIGHTS = 5.0
 BURNING_LIGHTS = 2.0
@@ -149,6 +155,8 @@ class Game:
     _fire_ticks: bool = field(default=False, repr=False, compare=False)
     # True when the last look around had the light of a fire in it.
     _fire_lit: bool = field(default=False, repr=False, compare=False)
+    # True while the bleeding is on the timeline to take its toll (see ``blood_runs``).
+    _blood_ticks: bool = field(default=False, repr=False, compare=False)
     # The monster the player aims at, while it lives: the one they picked, or else the one
     # they struck or shot last. The bar shows how it is doing, and the crossbow shoots at it.
     target: Creature | None = field(default=None, repr=False, compare=False)
@@ -265,6 +273,7 @@ class Game:
         self.raised = []
         self.fires = []
         self._fire_ticks = False
+        self._blood_ticks = False
         self.target = None
         self.fallen = False
         self.timeline = None
@@ -340,6 +349,7 @@ class Game:
         self.raised = []
         self.fires = []
         self._fire_ticks = False
+        self._blood_ticks = False
         self.target = None
         self.fallen = False
         self._steps_to_hero = {}
@@ -404,13 +414,19 @@ class Game:
         return Step(moved=False, minutes=minutes, message=None)
 
     def blow(
-        self, attacker: Creature, target: Creature, heavy: HeavyBlow | None = None, shot: Shot | None = None
+        self,
+        attacker: Creature,
+        target: Creature,
+        heavy: HeavyBlow | None = None,
+        shot: Shot | None = None,
+        sweep: Sweep | None = None,
     ) -> int:
         """A blow lands: the target loses life. Returns how much.
 
         Every blow lands; how hard is up to the dice, within what the kind
-        of the attacker can do from close by, or within what its heavy blow
-        or its shot does when it is one. Whoever has no life left dies of it.
+        of the attacker can do from close by, or within what its heavy blow,
+        its shot or its sweep does when it is one. Whoever has no life left
+        dies of it. Whoever lives through a sweep bleeds (see ``blood_runs``).
         """
         least, most = attacker.kind.damage
         word = attacker.kind.blow
@@ -418,13 +434,18 @@ class Game:
             (least, most), word = heavy.damage, heavy.blow
         elif shot is not None:
             (least, most), word = shot.damage, "shoot" if attacker.is_player else "shoots"
+        elif sweep is not None:
+            least, most = sweep.damage
         damage = int(self.dice.integers(least, most + 1))
         target.life -= damage
         killed = not target.is_alive and not target.is_player
         # Told before anything else changes: whoever shows the blow sees both where they stood.
         self.events.publish(
-            BlowLanded(attacker, target, attacker.place, target.place, damage, killed, shot=shot is not None)
-        )
+            BlowLanded(
+                attacker, target, attacker.place, target.place, damage, killed,
+                shot=shot is not None, sweep=sweep is not None,
+            )
+        )  # fmt: skip
         who = "You" if attacker.is_player else f"The {attacker.kind.name.lower()}"
         whom = "you" if target.is_player else f"the {target.kind.name.lower()}"
         if killed:
@@ -432,7 +453,11 @@ class Game:
             self._tell_again(f"{who} kill{'' if attacker.is_player else 's'} {whom}.")
             self._dies(target)
             return damage
-        self._tell_again(f"{who} {word} {whom}.")
+        if sweep is None:
+            self._tell_again(f"{who} {word} {whom}.")  # a sweep is told once, for everyone it hits
+        else:
+            target.bleeding = sweep.bleeds_for
+            self._keep_the_blood_running()
         if target.is_player:
             if not target.is_alive:
                 self.fallen = True
@@ -440,6 +465,64 @@ class Game:
         elif attacker.is_player:
             self._turns_on_the_player(target)
         return damage
+
+    # ----- The sweep, and bleeding -----
+
+    def next_to_hero(self) -> list[Creature]:
+        """The monsters on the eight cells around the player, in the order a sweep passes them."""
+        hero = self.hero
+        around = [self.creature_at(hero.x + step_x, hero.y + step_y) for step_x, step_y in AROUND]
+        return [monster for monster in around if monster is not None]
+
+    def sweep(self) -> Step:
+        """The player swings the sword all the way round: it hits every monster next to them.
+
+        Everyone it hits and does not kill bleeds for a while. With nobody
+        next to the player there is no sweep, and no time passes.
+        """
+        hero, sweep = self.hero, self.hero.kind.sweep
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
+        struck = self.next_to_hero()
+        if not struck:
+            self._tell(NOBODY_TO_SWEEP)
+            return Step(moved=False, minutes=0, message=NOBODY_TO_SWEEP)
+        if self.target not in struck:
+            self.target = struck[0]
+        self.events.publish(SweepMade(hero, hero.place))
+        told = f"{len(struck)} monsters" if len(struck) != 1 else f"the {struck[0].kind.name.lower()}"
+        self._tell_again(f"Your sweep hits {told}.")
+        for monster in struck:
+            self.blow(hero, monster, sweep=sweep)
+        minutes = self._hero_acted(hero.ticks_for(sweep.ticks, Speed.ATTACK))
+        return Step(moved=False, minutes=minutes, message=None)
+
+    def _keep_the_blood_running(self) -> None:
+        """See to it that the bleeding takes its toll a beat from now, if it is not on the timeline already."""
+        if not self._blood_ticks:
+            self._blood_ticks = True
+            self.timeline.put(_the_blood_runs, TICKS_PER_BEAT, Rank.HAPPENING)
+
+    def blood_runs(self) -> None:
+        """A beat has passed: whoever bleeds loses a little life, and bleeds one beat less long.
+
+        This comes back every beat for as long as anyone bleeds.
+        """
+        for creature in [self.hero, *self.monsters]:
+            if creature.bleeding and creature.is_alive:
+                creature.bleeding -= 1
+                creature.life -= BLEED_TAKES
+                killed = not creature.is_alive and not creature.is_player
+                self.events.publish(Bled(creature, creature.place, BLEED_TAKES, killed))
+                if killed:
+                    self._tell_again(f"The {creature.kind.name.lower()} bleeds to death.")
+                    self._dies(creature)
+                elif creature.is_player and not creature.is_alive and not self.fallen:
+                    self.fallen = True
+                    self._tell(YOU_FALL)
+        self._blood_ticks = False
+        if any(creature.bleeding for creature in (self.hero, *self.monsters)):
+            self._keep_the_blood_running()
 
     # ----- Shooting: the crossbow of the player and the bows of the archers -----
 
@@ -1098,6 +1181,11 @@ class Game:
         """Tell something that may well happen twice in a row, such as a blow that lands."""
         self.messages.append(message)
         del self.messages[:-MESSAGES_KEPT]
+
+
+def _the_blood_runs(game: Game) -> None:
+    """The happening on the timeline that lets the bleeding take its toll (see ``Game.blood_runs``)."""
+    game.blood_runs()
 
 
 def _the_fire_burns(game: Game) -> None:

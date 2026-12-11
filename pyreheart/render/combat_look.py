@@ -29,6 +29,11 @@ The style is light first, plus a few orderly characters. Three things show:
   flickers in the colours of fire, with a flame over their head. A
   monster that dies by fire burns bright and falls to ash. Where the fire
   was, the ground stays black.
+- **A sweep.** The blade goes once round the player, cell after cell,
+  and leaves a streak of steel that fades. Everyone it passes is hit at
+  the moment it passes them. Whoever bleeds pulses red like a heartbeat
+  and leaves drops of blood where they go. A monster that bleeds to death
+  sinks down in a pool of its own blood.
 
 Blood and pieces stay where they land for as long as the player is on the
 local map. They are *stains*: marks on the ground, lit like the ground.
@@ -45,7 +50,17 @@ from dataclasses import dataclass
 import numpy as np
 import tcod.console
 
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, Burned, EventBus, FireballBurst, HeavyBlowLanded
+from pyreheart.game.creatures import AROUND
+from pyreheart.game.events import (
+    ArrivedOnLocalMap,
+    Bled,
+    BlowLanded,
+    Burned,
+    EventBus,
+    FireballBurst,
+    HeavyBlowLanded,
+    SweepMade,
+)
 from pyreheart.local.local_map import LocalMap
 from pyreheart.local.sight import cells_between
 from pyreheart.render.local_view import SEE_THROUGH_OUTER
@@ -133,6 +148,12 @@ BURNS_UP = 0.9  # for this long the monster burns bright
 ASH_FALLS = 1.3  # until here it is a cloud of ash; then the heap lies there
 EMBER_UNTIL = 3.5  # an ember keeps rising from the heap
 BURNT_SECONDS = 3.5
+SWEEP_STEP = 0.035  # the blade of a sweep passes a cell in this many seconds
+SWEEP_TRAIL = 0.3  # the streak of steel it leaves on a cell fades in this long
+SWEEP_SECONDS = SWEEP_STEP * len(AROUND) + SWEEP_TRAIL
+HEARTBEAT = 1.1  # whoever bleeds pulses twice in this many seconds, like a heart
+SINKS_AFTER = 0.45  # a monster that bleeds to death is red until here; then it lies there
+BLED_OUT_SECONDS = 2.0
 GLOW_STRENGTH = 0.5
 GLOW_REACH = 4.0  # how many cells it creeps in from the edge
 GLOW_SECONDS = 0.7
@@ -367,6 +388,8 @@ class CombatLook:
         events.subscribe(HeavyBlowLanded, self.heavy_blow_landed)
         events.subscribe(FireballBurst, self.fireball_burst)
         events.subscribe(Burned, self.burned)
+        events.subscribe(SweepMade, self.sweep_made)
+        events.subscribe(Bled, self.bled)
         events.subscribe(ArrivedOnLocalMap, lambda event: self.clear())
 
     @property
@@ -393,6 +416,12 @@ class CombatLook:
                     (now, flight, lambda canvas, seconds: canvas.put(at_x, at_y, kind.letter, kind.colour, over=True))
                 )
             now += flight
+        elif event.sweep:
+            # The blade is on its way round: this blow lands when it passes whoever is hit.
+            passes = SWEEP_STEP * AROUND.index(_towards(event.from_place, event.at_place))
+            if event.killed:
+                self._stands(event.target.kind, event.at_place, now, now + passes)
+            now += passes
         self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event)))
         if self.numbers:
             colour = NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT
@@ -420,6 +449,40 @@ class CombatLook:
             x, y = _piece_at(event.at_place, (step_x, step_y), side, reach)
             lands = now + DEATH_FLASH + PIECE_STEP_SECONDS * (reach - 1)
             self._stain(Stain(x, y, character, PIECE, lands))
+
+    def sweep_made(self, event: SweepMade) -> None:
+        """Someone swung all the way round: the blade passes the eight cells around them."""
+        now, centre = self._real_time(), event.from_place
+        self._forget_what_is_over(now)
+        self._playing.append((now, SWEEP_SECONDS, lambda canvas, seconds: _sweep(canvas, seconds, centre)))
+
+    def bled(self, event: Bled) -> None:
+        """Someone who bleeds lost life: a drop falls where they stand, and a monster may sink down dead."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        target, place, kind = event.target, event.at_place, event.target.kind
+        x, y = place
+        self._stain(Stain(x, y, "," if _chance(x, y, 7) < 0.5 else "'", blood(0.4), now))
+        if self.numbers:
+            colour = NUMBER_TAKEN if target.is_player else NUMBER_DEALT
+            number = _RisingNumber(str(event.damage), colour, place)
+            self._playing.append((self._number_starts(place, now), NUMBER_SECONDS, number))
+        if target.is_player:
+            self._hurt_at.append(now)
+        if not event.killed:
+            return
+        self._playing.append((now, BLED_OUT_SECONDS, lambda canvas, seconds: _bled_out(canvas, seconds, kind, place)))
+        self._falling.append((place, now + SINKS_AFTER))
+        # The pool spreads from under the corpse to the cells beside it.
+        for number, (off_x, off_y) in enumerate(((0, 0), (1, 0), (0, 1), (-1, 0))):
+            since = now + POOL_SECONDS * number / 4
+            self._stain(Stain(x + off_x, y + off_y, None, blood(0.68), since, POOL_STRENGTH, POOL_SECONDS / 3))
+
+    def paint_bleeding(self, canvas: Canvas, bleeding: list[tuple[int, int]]) -> None:
+        """Draw whoever bleeds, on these places, as bleeding. Call this after the figures are drawn."""
+        now = self._real_time()
+        for place in bleeding:
+            _bleeding(canvas, now, place)
 
     def heavy_blow_landed(self, event: HeavyBlowLanded) -> None:
         """A heavy blow came down: its cells burst into dust."""
@@ -708,7 +771,7 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
     step_x, step_y = _towards(event.from_place, event.at_place)
     side_x, side_y = -step_y, step_x
     from_x, from_y = event.from_place
-    if event.attacker.is_player and not event.shot and seconds < SWING_SECONDS:
+    if event.attacker.is_player and not event.shot and not event.sweep and seconds < SWING_SECONDS:
         # The arc of the sword: the cell left of the blow, the blow itself, the cell right of it.
         arc = ((step_x - side_x, step_y - side_y), (step_x, step_y), (step_x + side_x, step_y + side_y))
         part = int(seconds / (SWING_SECONDS / 3))
@@ -718,6 +781,41 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
     if not event.killed:
         # The flash follows whoever was hit, also when they have walked on since.
         _struck(canvas, event.target.place, seconds - STRUCK_AFTER)
+
+
+def _sweep(canvas: Canvas, seconds: float, centre: tuple[int, int]) -> None:
+    """Draw a sweep, ``seconds`` after it began: the blade goes once round ``centre`` and leaves a streak."""
+    for number, (off_x, off_y) in enumerate(AROUND):
+        age = seconds - number * SWEEP_STEP
+        if age < 0:
+            continue
+        x, y = centre[0] + off_x, centre[1] + off_y
+        if age < SWEEP_STEP * 1.6:
+            canvas.put(x, y, stroke(-off_y, off_x), WHITE)  # the blade itself, across the way it looks
+        if age < SWEEP_TRAIL:
+            canvas.wash(x, y, STEEL, 0.72 * (1.0 - age / SWEEP_TRAIL) ** 1.4)
+
+
+def _bleeding(canvas: Canvas, now: float, place: tuple[int, int]) -> None:
+    """Draw whoever stands on the place as bleeding: they pulse red, twice in a row, like a heart beats.
+
+    Between the beats only the figure stays a little red: its ground is left
+    alone, so that bleeding is never taken for the mark of the monster aimed at.
+    """
+    phase = now % HEARTBEAT
+    beat = max(envelope(phase, 0.03, 0.03, 0.2), envelope(phase - 0.28, 0.03, 0.03, 0.2))
+    canvas.tint(*place, blood(0.25), 0.35 + 0.5 * beat)
+    canvas.wash(*place, blood(0.6), 0.45 * beat)
+
+
+def _bled_out(canvas: Canvas, seconds: float, kind: object, place: tuple[int, int]) -> None:
+    """Draw the death of a monster that bled to death: it turns red and sinks down, and its last breath rises."""
+    x, y = place
+    if seconds < SINKS_AFTER:
+        canvas.put(x, y, kind.letter, _mix(kind.colour, blood(0.3), min(1.0, seconds / (SINKS_AFTER * 0.6))), over=True)
+    rise = (seconds - BREATH_AFTER) / BREATH_STEP_SECONDS
+    if 0 <= rise < 3:
+        canvas.put(x, y - 1 - int(rise), "°˚˙"[int(rise)], BREATH)
 
 
 def _arrow(canvas: Canvas, seconds: float, start: tuple[int, int], way: list[tuple[int, int]]) -> None:
