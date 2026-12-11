@@ -55,7 +55,15 @@ from pyreheart.worldgen.world import World
 
 MAP_AREA = Rect(0, 0, 80, 35)
 JOURNEY_PANEL = Rect(0, 35, 20, 10)
-MESSAGES_PANEL = Rect(20, 35, 38, 10)
+KEYS_PANEL = Rect(20, 35, 38, 10)
+# The messages stand loose over the top left of the map, the newest at the bottom.
+MESSAGES_AREA = Rect(0, 0, 40, 4)
+MESSAGE_WIDTH = 34  # every message of the game fits on one row of this many characters
+NEWEST_MARK = "►"
+NEWEST_MARK_COLOUR = (255, 200, 90)
+# The colour of a message by its age in rows: the newest is light, the older ones fade step by step.
+MESSAGE_FADE = ((236, 232, 206), (170, 170, 185), (128, 128, 146), (98, 98, 118))
+MESSAGE_SHADE = 0.5  # the map behind a message keeps this much of its colour, so the text can be read
 LOCATION_PANEL = Rect(58, 35, 22, 10)
 
 # The player keeps at least this many regions between themselves and the edge
@@ -1109,20 +1117,46 @@ class MapScreen:
             console.print(x + (width - len(line)) // 2, y + 2 + row, line, fg=colour)
 
     def _draw_messages(self, console: tcod.console.Console) -> None:
-        """Show the newest messages, and below them which keys do what."""
-        draw_panel(console, MESSAGES_PANEL, "MESSAGES")
-        inner = MESSAGES_PANEL.inner
-        width = inner.width - 2
+        """Show the newest messages over the top left of the map, and in a panel of their own which keys do what.
+
+        The newest message stands at the bottom, light and with a mark; the
+        older ones fade with their age. The map behind them is darkened, so
+        the text can be read on any ground. When the player stands under
+        them, at the top left of the map, they move to the top right.
+        """
+        area = MESSAGES_AREA
+        if self._player_is_under(area):
+            area = Rect(MAP_AREA.x + MAP_AREA.width - area.width, area.y, area.width, area.height)
         shown = LOCAL_MESSAGES_SHOWN if self.game.on_local_map else MESSAGES_SHOWN
-        # On a local map there are more keys to tell about: the messages start a row higher to make room.
-        first_row = inner.y if self.game.on_local_map else inner.y + 1
-        for row, (text, is_newest) in enumerate(rows_of_messages(self.game.messages, width, shown)):
-            # The newest message is the brightest.
-            console.print(inner.x + 1, first_row + row, text, fg=TEXT if is_newest else DIM)
+        rows = rows_of_messages(self.game.messages, MESSAGE_WIDTH, min(shown, area.height))
+        for row, (text, is_newest) in enumerate(rows):
+            age = len(rows) - 1 - row
+            y = area.y + row
+            behind = console.rgb[area.x : area.x + area.width, y]
+            # The shade ends softly on the right.
+            keep = np.full(area.width, MESSAGE_SHADE)
+            keep[-3:] = MESSAGE_SHADE + (1.0 - MESSAGE_SHADE) * np.array((0.25, 0.5, 0.75))
+            behind["bg"][:, :3] = np.round(behind["bg"][:, :3] * keep[:, np.newaxis])
+            behind["fg"][:, :3] = np.round(behind["fg"][:, :3] * keep[:, np.newaxis])
+            behind["ch"][:-3] = ord(" ")  # a calm band: no grass or trees between the letters
+            if is_newest and (row == 0 or not rows[row - 1][1]):
+                console.print(area.x + 1, y, NEWEST_MARK, fg=NEWEST_MARK_COLOUR)
+            colour = MESSAGE_FADE[min(age, len(MESSAGE_FADE) - 1)] if not is_newest else MESSAGE_FADE[0]
+            console.print(area.x + 3, y, text, fg=colour)
+        draw_panel(console, KEYS_PANEL, "KEYS")
+        inner = KEYS_PANEL.inner
         key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
-        first_help_row = inner.y + inner.height - len(key_help)
         for row, line in enumerate(key_help):
-            console.print(inner.x + 1, first_help_row + row, line[:width], fg=DIM)
+            console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=DIM)
+
+    def _player_is_under(self, area: Rect) -> bool:
+        """True when the player is drawn in this part of the screen, or right next to it."""
+        game = self.game
+        if game.on_local_map:
+            cell = self._on_local_screen(game.local_x, game.local_y)
+        else:
+            cell = (MAP_AREA.x + game.player_x - self.camera_x, MAP_AREA.y + game.player_y - self.camera_y)
+        return cell is not None and cell[0] < area.x + area.width + 2 and cell[1] < area.y + area.height + 2
 
     @staticmethod
     def _draw_lines(

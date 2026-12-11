@@ -193,7 +193,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     assert "TARGET" in target and "Wolf" in target and "Hunts you" in target and "A blow: 0.8 beats" in target
     assert 0 < target.count("█") < 18  # its bar is no longer full
     assert text_of(console, 0, 35, 20, 10).count("█") < full_bar  # and neither is the player's: it bit back
-    assert "The wolf bites you." in text_of(console, 20, 35, 38, 10)
+    assert "The wolf bites you." in text_of(console, 0, 0, 80, 4)
 
     # A dead monster leaves a "%" where it fell.
     wolf.life = 1

@@ -10,7 +10,7 @@ from pyreheart.ui.map_screen import (
     LOCATION_PANEL,
     LOOK_BACK,
     MAP_AREA,
-    MESSAGES_PANEL,
+    MESSAGES_AREA,
     PLAYER_TEXT,
     PLAYER_TEXT_ON_LIGHT,
     SCROLL_MARGIN,
@@ -128,7 +128,7 @@ def test_screen_shows_the_player_the_time_and_the_messages(screen):
     assert tuple(console.rgb["fg"][cell]) == PLAYER_TEXT
     assert "Spring, day 1" in text_in(console, JOURNEY_PANEL)
     assert "08:00  day" in text_in(console, JOURNEY_PANEL)
-    assert "Your journey begins" in text_in(console, MESSAGES_PANEL)
+    assert "Your journey begins" in text_in(console, MESSAGES_AREA)
     location = text_in(console, LOCATION_PANEL)
     game = screen.game
     assert "LOCATION" in location

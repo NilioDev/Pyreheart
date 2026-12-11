@@ -12,7 +12,7 @@ from pyreheart.game.minds import HOME_WANDERS_WITHIN
 from pyreheart.game.timeline import Rank
 from pyreheart.local import Ground, LocalMap, generate_forest
 from pyreheart.local.forest import CAMP_FROM_ARRIVAL, CAMP_SEATS, ENTERABLE_BIOMES, reachable_from
-from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, MESSAGES_PANEL, POTION, POTION_FULL, MapScreen
+from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, KEYS_PANEL, POTION, POTION_FULL, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -317,7 +317,7 @@ def test_the_bar_of_life_and_the_potions_share_a_row_and_the_help_names_the_key(
     inner = JOURNEY_PANEL.inner
     row = "".join(chr(code) for code in console.rgb["ch"][inner.x + 1 : inner.x + inner.width - 1, inner.y + 1])
     assert row.endswith(" " + POTION * 3) and len(row) == 16
-    panel = MESSAGES_PANEL
+    panel = KEYS_PANEL
     text = "\\n".join(
         "".join(chr(code) for code in console.rgb["ch"][panel.x : panel.x + panel.width, y])
         for y in range(panel.y, panel.y + panel.height)

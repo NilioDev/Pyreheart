@@ -10,7 +10,7 @@ from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID
-from pyreheart.ui.map_screen import MAP_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
+from pyreheart.ui.map_screen import MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -348,8 +348,9 @@ def test_cells_never_seen_stay_black():
     console = new_console()
     screen.draw(console)
     never = ~game.local.explored
+    # The messages stand over the top rows of the map: look below them.
     for x in range(MAP_AREA.width):
-        for y in range(MAP_AREA.height):
+        for y in range(MESSAGES_AREA.height, MAP_AREA.height):
             mx, my = x + screen.local_camera_x, y + screen.local_camera_y
             if game.local.inside(mx, my) and never[mx, my]:
                 assert console.rgb["ch"][x, y] == ord(" ")

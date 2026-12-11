@@ -6,7 +6,7 @@ from conftest import MESSAGE_FITS
 from pyreheart.game import creatures, game, travel
 from pyreheart.local.trees import TREE_NAMES
 from pyreheart.ui import map_screen
-from pyreheart.ui.map_screen import MESSAGES_PANEL, rows_of_messages
+from pyreheart.ui.map_screen import MESSAGE_WIDTH, MESSAGES_AREA, rows_of_messages
 from pyreheart.worldgen.biomes import BIOME_NAMES
 
 
@@ -22,7 +22,7 @@ def sentences_of(module) -> list[str]:
 
 
 def test_the_test_and_the_panel_agree_on_how_wide_a_message_may_be():
-    assert MESSAGES_PANEL.inner.width - 2 == MESSAGE_FITS
+    assert MESSAGE_WIDTH == MESSAGE_FITS and MESSAGES_AREA.width >= MESSAGE_WIDTH + 4
 
 
 @pytest.mark.parametrize("module", [game, travel, map_screen])
@@ -94,10 +94,44 @@ def test_the_screen_shows_a_long_message_whole():
     screen.game.tell("No sound: the engine fell silent and nobody knows why.")
     console = tcod.console.Console(80, 45, order="F")
     screen.draw(console)
-    panel = MESSAGES_PANEL
+    area = MESSAGES_AREA
     rows = [
-        "".join(chr(console.ch[x, y]) for x in range(panel.x + 1, panel.x + panel.width - 1))
-        for y in range(panel.y + 1, panel.y + panel.height - 1)
+        "".join(chr(console.ch[x, y]) for x in range(area.x + 3, area.x + 3 + MESSAGE_WIDTH))
+        for y in range(area.y, area.y + area.height)
     ]
     shown = " ".join(" ".join(rows).split())
     assert "No sound: the engine fell silent and nobody knows why." in shown
+
+
+def test_the_messages_stand_over_the_map_and_the_newest_is_marked_and_lightest():
+    from pyreheart.ui.map_screen import KEYS_PANEL, MESSAGE_FADE, NEWEST_MARK, MapScreen
+    from pyreheart.ui.panels import new_console
+
+    screen = MapScreen(seed=1, weather_number=1)
+    screen.game.messages[:] = ["One.", "Two.", "Three."]
+    console = new_console()
+    screen.draw(console)
+    area = MESSAGES_AREA
+    rows = ["".join(chr(console.rgb["ch"][x, y]) for x in range(area.x, area.x + area.width - 3)) for y in range(3)]
+    assert [row.split() for row in rows] == [["One."], ["Two."], [NEWEST_MARK, "Three."]]
+    colours = [tuple(int(part) for part in console.rgb["fg"][area.x + 3, y][:3]) for y in range(3)]
+    assert colours == [MESSAGE_FADE[2], MESSAGE_FADE[1], MESSAGE_FADE[0]]
+    # The keys have a panel of their own, without messages.
+    keys = "".join(chr(code) for code in console.rgb["ch"][KEYS_PANEL.x : KEYS_PANEL.x + KEYS_PANEL.width, KEYS_PANEL.y])
+    assert "KEYS" in keys
+
+
+def test_the_messages_move_aside_when_the_player_stands_under_them():
+    from pyreheart.ui.map_screen import MAP_AREA, NEWEST_MARK, MapScreen
+    from pyreheart.ui.panels import new_console
+
+    screen = MapScreen(seed=1, weather_number=1)
+    game = screen.game
+    screen.camera_x, screen.camera_y = game.player_x - 2, game.player_y - 1  # the player at the top left of the map
+    game.messages[:] = ["Here."]
+    console = new_console()
+    screen.draw(console)
+    left = "".join(chr(console.rgb["ch"][x, 0]) for x in range(MESSAGES_AREA.width))
+    right = "".join(chr(console.rgb["ch"][x, 0]) for x in range(MAP_AREA.width - MESSAGES_AREA.width, MAP_AREA.width))
+    assert "Here." not in left and f"{NEWEST_MARK} Here." in right
+    assert chr(console.rgb["ch"][2, 1]) == "@"

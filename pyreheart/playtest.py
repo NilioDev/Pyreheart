@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 41"
-FILE_NAME = "playtest-41"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 42"
+FILE_NAME = "playtest-42"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -62,9 +62,9 @@ TESTS = (
         "Reach of a chant",
         (
             "Find the violet s with the three wolves and let it begin a chant.",
-            "A thin circle on the ground shows how far the chant carries.",
-            "Step outside the circle before the chant is done: its slowness should not reach you.",
-            "Is the circle too quiet, too loud or good?",
+            "A soft haze over the ground shows how far the chant carries.",
+            "Step out of the haze before the chant is done: its slowness should not reach you.",
+            "Is the haze too quiet, too loud or good? Can you tell where it ends?",
         ),
     ),
     PlayTest(
@@ -80,6 +80,15 @@ TESTS = (
                 "evening. The light side of a crown turns along."
             ),
             "Are the shadows too dark, too light or good? Does the game stutter when they move?",
+        ),
+    ),
+    PlayTest(
+        "Messages on top",
+        (
+            "The messages now stand at the top left over the map. The keys have a panel of their own below.",
+            "The newest message is the lowest one, light and with an arrow. Older ones fade.",
+            "Walk to the top left corner of a forest: the messages should move to the top right.",
+            "Can you read them on every ground? Do they hide something you wanted to see?",
         ),
     ),
     PlayTest(

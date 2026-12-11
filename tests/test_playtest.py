@@ -50,7 +50,7 @@ def test_f1_opens_the_test_list_over_the_game_and_closes_it_again(tmp_path):
     screen.handle_event(key(KEY.F1))
     assert not screen.playtest_open
     screen.draw(console)
-    assert "MESSAGES" in "".join(text_on(console, row) for row in range(config.GRID_HEIGHT))
+    assert "KEYS" in "".join(text_on(console, row) for row in range(config.GRID_HEIGHT))
 
 
 def test_esc_closes_the_list_and_not_the_game(tmp_path):

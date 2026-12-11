@@ -206,7 +206,7 @@ def test_the_screen_shows_the_blow_that_is_on_its_way():
     screen.look = east
     after = drawn()
     assert chr(after.rgb["ch"][on_screen(hero.x, hero.y + 1)]) in "▓▒░"
-    assert "The troll smashes you." in text_of(after, 20, 35, 38, 10)
+    assert "The troll smashes you." in text_of(after, 0, 0, 80, 4)
     assert "Hunts you" in text_of(after, 58, 35, 22, 10)
 
 
