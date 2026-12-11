@@ -58,7 +58,12 @@ def test_broadleaved_trees_stand_bare_in_winter(forest):
     assert cells
     summer, winter = local_cells(forest, SUMMER), local_cells(forest, WINTER)
     assert all(winter.characters[cell] == ord(TWIGS) for cell in cells)
-    assert not any(summer.characters[cell] == ord(TWIGS) for cell in cells)
+    # Through the twigs you see what lies under them: nearly always the ground, now and then
+    # a small spruce. A crown in leaf covers it all with its own green.
+    # (The character alone does not tell: the dots of a crown in leaf use the same one.)
+    at = tuple(np.array(cells).T)
+    assert (winter.ground[at] == winter.bare_ground[at]).all(axis=1).mean() > 0.9
+    assert (summer.ground[at] != summer.bare_ground[at]).any(axis=1).all()
 
 
 def test_autumn_colours_the_leaves(forest):
