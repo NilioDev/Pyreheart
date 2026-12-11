@@ -42,6 +42,9 @@ and bots check it and how screenshots are made.
 - `sound/host/host.mjs`: the sound host, a Node program that runs the Klankwerk engine unchanged.
 - `tools/import_klankwerk.py`: copies the Klankwerk engine into `sound/klankwerk/`.
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
+- `pyreheart/playtest.py`: the test list of this build: what the tester should try, what they marked and wrote, the list as plain text, and the small file that keeps it.
+- `pyreheart/ui/playtest_screen.py`: the test list in the game (`F1`): mark a test, write what you found, copy the whole list.
+- `pyreheart/ui/clipboard.py`: puts a text on the clipboard of the desktop.
 - `pyreheart/__main__.py`: the starting point of the program.
 - `pyreheart/worldgen/noise.py`: random numbers and smooth noise that are the same on every computer.
 - `pyreheart/worldgen/world.py`: the `World`, which holds everything known about one generated world.
@@ -122,4 +125,4 @@ python -m venv .venv
 .venv/bin/python tools/world_previews.py                 # remake the world pictures
 ```
 
-Keys in the window: `F11` or `Alt+Enter` for fullscreen, `Esc` to quit.
+Keys in the window: `F11` or `Alt+Enter` for fullscreen, `F1` for the test list of the build, `Esc` to quit.

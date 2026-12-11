@@ -17,6 +17,7 @@ import math
 import textwrap
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import tcod.console
 import tcod.event
@@ -46,6 +47,7 @@ from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_w
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.panels import BACKGROUND, DIM, FRAME, TEXT, TITLE, Rect, draw_panel
+from pyreheart.ui.playtest_screen import PlaytestScreen
 from pyreheart.worldgen.world import World
 
 MAP_AREA = Rect(0, 0, 80, 35)
@@ -100,7 +102,7 @@ LOOK_BACK = (255, 128, 40)
 KEY_HELP = [
     "Arrows walk  . wait  Enter forest",
     "Tab map view   N new world",
-    "F11 fullscreen   Esc quit",
+    "F1 tests  F11 fullscreen  Esc quit",
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
@@ -118,6 +120,7 @@ GLOW_OFF = "Red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
 NO_LEAVING_IN_A_FIGHT = "You cannot leave during a fight."
+PLAYTEST_HINT = "F1 opens the test list."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -145,6 +148,8 @@ class MapScreen:
         animate: bool = False,
         real_time: Callable[[], float] = time.monotonic,
         weather_number: int | None = None,
+        copy_text: Callable[[str], bool] | None = None,
+        playtest_folder: Path | None = None,
     ) -> None:
         """``soundscape`` is what makes the sound; left out, the screen is silent.
 
@@ -155,6 +160,10 @@ class MapScreen:
 
         ``weather_number`` gives the first game fixed weather, for tests and
         pictures. Left out, every game has weather of its own (see weather.py).
+
+        ``copy_text`` and ``playtest_folder`` are for the test list of the
+        build (F1, see playtest_screen.py): how to put a text on the
+        clipboard, and where its progress is kept.
         """
         self.view = view
         self.animate = animate
@@ -163,11 +172,15 @@ class MapScreen:
         # The look of a fight on a local map: effects and what stays on the ground.
         self.combat_look = CombatLook(real_time)
         self._sound_problem_told: str | None = None
+        # The test list of this build, and whether it is shown over the game.
+        self.playtest = PlaytestScreen(folder=playtest_folder, copy_text=copy_text)
+        self.playtest_open = False
         self.new_game(seed, weather_number)
 
     def new_game(self, seed: int, weather_number: int | None = None) -> None:
         """Start a new game in the world of a seed."""
         self.game = Game.new(seed, weather_number)
+        self.game.tell(PLAYTEST_HINT)
         # The moment whose light is on the map, in minutes on the game clock.
         # It follows the real clock of the game (see ``_light_clock``).
         self._lit_minutes = float(self.game.clock.minutes)
@@ -346,8 +359,19 @@ class MapScreen:
         """Switch to the next map view; after the last one comes the first."""
         self.view = VIEWS[(VIEWS.index(self.view) + 1) % len(VIEWS)]
 
+    def is_written_in(self) -> bool:
+        """True while the test list is open: what is typed then is text, and Esc closes the list."""
+        return self.playtest_open
+
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
+        if self.playtest_open:
+            # The test list is over the game: everything goes to the list until it closes.
+            self.playtest_open = self.playtest.handle_event(event)
+            return
+        if isinstance(event, tcod.event.KeyDown) and event.sym == _KEY.F1:
+            self.playtest_open = not event.repeat
+            return
         if isinstance(event, tcod.event.KeyDown):
             if self.game.fallen:
                 # The player fell: the game waits until they choose to try again.
@@ -407,6 +431,9 @@ class MapScreen:
 
     def draw(self, console: tcod.console.Console) -> None:
         """Fill the console with the map and the bar below it."""
+        if self.playtest_open:
+            self.playtest.draw(console)
+            return
         console.clear(bg=BACKGROUND)
         self._tell_sound_problem()
         if self.game.on_local_map:
