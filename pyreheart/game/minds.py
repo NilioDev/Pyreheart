@@ -22,9 +22,10 @@ Those of a camp keep to their camp: they stroll around its fire, and walk
 back there when they have lost the player.
 
 A monster with a weapon to shoot with hunts from afar. With a line of fire
-to the player it shoots; without one it goes where it has one. After every
-shot it has to make its weapon ready again, and before it does, it steps
-back once when the player has come close.
+to the player it shoots; without one it goes where it has one. Another
+monster in the way is no free line either: it does not shoot its friends
+in the back. After every shot it has to make its weapon ready again, and
+before it does, it steps back once when the player has come close.
 
 A monster that knows spells stays out of the fight and chants. It chants a
 spell whenever one is of use: for its pack when a pack mate that is after
@@ -155,7 +156,7 @@ def _hunt_from_afar(game: "Game", monster: Creature) -> int:
         monster.loaded, monster.stepped_back = True, False
         game.reloaded(monster)
         return monster.ticks_for(shot.reload_ticks, Speed.ATTACK)
-    if game.line_of_fire(shot, monster.place, hero.place) is not None:
+    if _clear_shot(game, monster, monster.place):
         game.shoot(monster, hero.place)
         return monster.ticks_for(shot.shoot_ticks, Speed.ATTACK)
     step = _to_a_line_of_fire(game, monster) or _towards_the_player(game, monster)
@@ -239,9 +240,21 @@ def _away_from(
 
 def _to_a_line_of_fire(game: "Game", monster: Creature) -> tuple[int, int] | None:
     """A free cell around the monster from which it can shoot the player: the one furthest from the player."""
-    hero, shot = game.hero, monster.kind.shot
-    cells = [cell for cell in _free_cells_around(game, monster) if game.line_of_fire(shot, cell, hero.place) is not None]
+    hero = game.hero
+    cells = [cell for cell in _free_cells_around(game, monster) if _clear_shot(game, monster, cell)]
     return max(cells, key=lambda cell: float(np.hypot(cell[0] - hero.x, cell[1] - hero.y)), default=None)
+
+
+def _clear_shot(game: "Game", monster: Creature, from_place: tuple[int, int]) -> bool:
+    """True when the monster can shoot the player from this place: a line of fire, with no other monster on it.
+
+    A shot hits the first creature on its way. A monster does not shoot
+    its friends in the back: it goes where its line is free.
+    """
+    line = game.line_of_fire(monster.kind.shot, from_place, game.hero.place)
+    if line is None:
+        return False
+    return all(game.creature_at(*cell) in (None, monster) for cell in line[:-1])
 
 
 def _downhill(game: "Game", monster: Creature, steps: np.ndarray) -> tuple[int, int] | None:

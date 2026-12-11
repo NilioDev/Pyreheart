@@ -193,6 +193,21 @@ def test_an_archer_out_of_reach_or_behind_cover_goes_where_it_can_shoot(world):
     assert game.hero.life < PLAYER.life
 
 
+def test_an_archer_does_not_shoot_its_friends_in_the_back(world):
+    game = game_on(world, field())
+    troll = Creature(TROLL, 53, 10)
+    game.add_monster(troll, ticks_from_now=100_000)
+    archer = hunting_archer(game, 56, 10)
+    game.wait()
+    # The troll stands in its line: it does not shoot, it steps to a cell from which its line is free.
+    assert troll.life == TROLL.life and game.hero.life == PLAYER.life and archer.loaded
+    assert archer.place != (56, 10)
+    way = line_of_fire(game.local, archer.place, game.hero.place)
+    assert way is not None and troll.place not in way
+    game.wait()
+    assert game.hero.life < PLAYER.life and troll.life == TROLL.life
+
+
 def test_an_archer_that_has_shot_steps_back_once_when_the_player_is_close(world):
     game = game_on(world, field())
     archer = hunting_archer(game, 51, 10)
