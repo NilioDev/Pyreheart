@@ -141,23 +141,58 @@ def test_a_red_glow_creeps_in_from_the_edge_when_the_player_is_hurt():
     assert ground(off.at(0.15), 0, 0) == GROUND
 
 
-def test_numbers_show_only_when_they_are_switched_on():
-    stage = Stage()
-    hero, troll = Creature(PLAYER, 10, 10), Creature(TROLL, 11, 10)
-    stage.blow(hero, troll, damage=7)
-    assert character(stage.at(0.3), 11, 9) == "."
+def numbered(damage: int, *others: tuple[int, int]) -> Stage:
+    """The player hits a troll for this much, with the numbers switched on."""
     stage = Stage()
     stage.look.numbers = True
-    stage.blow(hero, troll, damage=7)
-    # It appears whole above whoever was hit, stands still and is gone.
-    assert character(stage.at(0.3), 11, 9) == "7" and character(stage.at(0.9), 11, 9) == "."
-    # With someone standing above, it shows below.
+    stage.blow(Creature(PLAYER, 10, 10), Creature(TROLL, 11, 10), damage=damage)
+    stage.figures.update(others)
+    return stage
+
+
+def test_a_number_shows_only_when_numbers_are_switched_on():
     stage = Stage()
-    stage.look.numbers = True
-    stage.blow(hero, troll, damage=12)
-    stage.figures.add((11, 9))
-    shown = stage.at(0.3)
-    assert character(shown, 11, 11) + character(shown, 12, 11) == "12"
+    stage.blow(Creature(PLAYER, 10, 10), Creature(TROLL, 11, 10), damage=7)
+    assert all(character(stage.at(0.2), 11, row) == "." for row in range(5, 10))
+    assert character(numbered(7).at(0.2), 11, 9) == "7"
+
+
+def test_a_number_rises_a_cell_at_a_time_fades_and_is_gone():
+    stage = numbered(7)
+    rows = {round(seconds, 2): [row for row in range(4, 10) if character(stage.at(seconds), 11, row) == "7"]
+            for seconds in (0.04, 0.1, 0.2, 0.32, 0.4, 0.54, 0.6, 0.76, 0.9, 1.0)}  # fmt: skip
+    assert rows == {0.04: [], 0.1: [9], 0.2: [9], 0.32: [8], 0.4: [8], 0.54: [7], 0.6: [7], 0.76: [6], 0.9: [6], 1.0: []}
+    stage = numbered(7)  # what is over is forgotten: look again from the start
+    bright, faded = text(stage.at(0.6), 11, 7), text(stage.at(0.9), 11, 6)
+    assert bright == (255, 255, 255) and faded[0] < 150
+
+
+def test_a_number_of_two_digits_rises_whole():
+    stage = numbered(12)
+    assert character(stage.at(0.1), 11, 9) + character(stage.at(0.1), 12, 9) == "12"
+    assert character(stage.at(0.6), 11, 7) + character(stage.at(0.6), 12, 7) == "12"
+
+
+def test_a_number_rises_beside_whoever_stands_above_and_hides_nobody():
+    # A wolf stands right above the troll: the number climbs one column to the east.
+    stage = numbered(7, (11, 9))
+    assert character(stage.at(0.1), 12, 9) == "7" and character(stage.at(0.1), 11, 9) == "."
+    # It keeps to that column, and passes behind whoever steps into its way.
+    stage.figures.add((12, 8))
+    assert character(stage.at(0.32), 12, 8) == "." and character(stage.at(0.32), 11, 8) == "."
+    assert character(stage.at(0.54), 12, 7) == "7"
+    # With both ways taken it rises on the other side.
+    assert character(numbered(7, (11, 9), (12, 7)).at(0.1), 10, 9) == "7"
+
+
+def test_a_second_number_on_the_same_place_follows_the_first():
+    stage = numbered(7)
+    stage.blow(Creature(PLAYER, 10, 10), Creature(TROLL, 11, 10), damage=9)
+    assert character(stage.at(0.1), 11, 9) == "7"
+    shown = stage.at(0.32)
+    assert character(shown, 11, 8) == "7" and character(shown, 11, 9) == "9"
+    shown = stage.at(0.54)
+    assert character(shown, 11, 7) == "7" and character(shown, 11, 8) == "9"
 
 
 def test_stains_lie_on_open_ground_and_are_gone_on_a_fresh_map():

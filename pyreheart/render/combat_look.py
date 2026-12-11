@@ -13,6 +13,8 @@ The style is light first, plus a few orderly characters. Three things show:
 - **A death.** The monster flashes, turns red and falls apart: three small
   pieces fly off, a pool of blood spreads, and a last breath rises.
 - **The player is hurt.** A red glow creeps in from the edges of the map.
+- **A number**, when they are switched on: how much life the blow took. It
+  rises above whoever was hit, a cell at a time, and fades.
 
 Blood and pieces stay where they land for as long as the player is on the
 local map. They are *stains*: marks on the ground, lit like the ground.
@@ -50,8 +52,13 @@ SWING_SECONDS = 0.15  # the arc of the sword: three cells, one after the other
 STRUCK_AFTER = 0.05  # the one who is hit starts to flash
 FLASH_SECONDS = 0.07  # ... white for this long, then red, fading
 DROPS_AFTER = 0.08  # the drops of blood lie on the ground
-NUMBER_UNTIL = 0.75  # a number stands still until this moment, and is gone
 BLOW_SECONDS = 0.8
+# A number rises above whoever was hit: it starts a cell above them and
+# climbs a cell at a time. On its last cell it fades.
+NUMBER_STEP_SECONDS = 0.22  # how long a number stays on one cell
+NUMBER_RISES = 4  # how many cells it climbs through
+NUMBER_SECONDS = NUMBER_STEP_SECONDS * NUMBER_RISES
+NUMBER_FADES_TO = 0.45  # how much of its colour is left on its last cell
 # The moments of a death.
 DEATH_FLASH = 0.1  # white until here ...
 FALLS_AFTER = 0.3  # ... red until here; then the corpse lies there
@@ -167,9 +174,9 @@ class Canvas:
         self.console.rgb["fg"][cell][:3] = _bytes(colour)
 
     def write(self, x: int, y: int, text: str, colour: Colour) -> None:
-        """Write a short text from a place to the east, over whatever is there."""
+        """Write a short text from a place to the east. Like any character, it hides no figure."""
         for number, character in enumerate(text):
-            self.put(x + number, y, character, colour, over=True)
+            self.put(x + number, y, character, colour)
 
     def tint(self, x: int, y: int, colour: Colour, amount: float) -> None:
         """Pull the colour of the character on a place towards a colour (0 nothing, 1 fully)."""
@@ -213,6 +220,8 @@ class CombatLook:
         # Where a monster is dying, and the moment its corpse lies there.
         self._falling: list[tuple[tuple[int, int], float]] = []
         self._hurt_at: list[float] = []  # the moments the player was hurt
+        # Above each place, the moment from which the next number can start to rise.
+        self._number_free_at: dict[tuple[int, int], float] = {}
 
     def listen_to(self, events: EventBus) -> None:
         """Subscribe to what happens in a fight."""
@@ -230,8 +239,13 @@ class CombatLook:
         step_x, step_y = _towards(event.from_place, event.at_place)
         side_x, side_y = -step_y, step_x
         at_x, at_y = event.at_place
-        numbers = self.numbers
-        self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event, numbers)))
+        self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event)))
+        if self.numbers:
+            # Two blows on the same place at the same moment: the second number rises right behind the first.
+            starts = max(now + DROPS_AFTER, self._number_free_at.get(event.at_place, 0.0))
+            self._number_free_at[event.at_place] = starts + NUMBER_STEP_SECONDS
+            colour = NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT
+            self._playing.append((starts, NUMBER_SECONDS, _RisingNumber(str(event.damage), colour, event.at_place)))
         # Two drops of blood land behind whoever is hit.
         for number, (off_x, off_y) in enumerate(((step_x, step_y), (2 * step_x + side_x, 2 * step_y + side_y))):
             self._stain(Stain(at_x + off_x, at_y + off_y, "," if number % 2 else "'", blood(0.35), now + DROPS_AFTER))
@@ -268,6 +282,7 @@ class CombatLook:
 
     def _forget_what_is_over(self, now: float) -> None:
         self._playing = [effect for effect in self._playing if now - effect[0] < effect[1]]
+        self._number_free_at = {place: moment for place, moment in self._number_free_at.items() if moment > now}
         self._falling = [(place, lies) for place, lies in self._falling if now < lies]
         self._hurt_at = [moment for moment in self._hurt_at if now - moment < GLOW_SECONDS]
 
@@ -319,7 +334,8 @@ class CombatLook:
         now = self._real_time()
         self._forget_what_is_over(now)
         for began, _, draw in self._playing:
-            draw(canvas, now - began)
+            if now >= began:  # a number can be waiting for the one before it
+                draw(canvas, now - began)
 
     def paint_glow(self, console: tcod.console.Console, x: int, y: int, width: int, height: int) -> None:
         """Let red creep in from the edges of the map for a moment after the player is hurt."""
@@ -363,12 +379,11 @@ def _struck(canvas: Canvas, place: tuple[int, int], seconds: float) -> None:
         canvas.wash(*place, blood(0.6), 0.45 * fading)
 
 
-def _blow(canvas: Canvas, seconds: float, event: BlowLanded, numbers: bool) -> None:
+def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
     """Draw a blow, ``seconds`` after it landed."""
     step_x, step_y = _towards(event.from_place, event.at_place)
     side_x, side_y = -step_y, step_x
     from_x, from_y = event.from_place
-    at_x, at_y = event.at_place
     if event.attacker.is_player and seconds < SWING_SECONDS:
         # The arc of the sword: the cell left of the blow, the blow itself, the cell right of it.
         arc = ((step_x - side_x, step_y - side_y), (step_x, step_y), (step_x + side_x, step_y + side_y))
@@ -379,13 +394,43 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded, numbers: bool) -> N
     if not event.killed:
         # The flash follows whoever was hit, also when they have walked on since.
         _struck(canvas, event.target.place, seconds - STRUCK_AFTER)
-    if numbers and DROPS_AFTER < seconds < NUMBER_UNTIL:
-        # A number appears whole, stands still and is gone.
-        text = str(event.damage)
-        first = at_x - (len(text) - 1) // 2
-        above_is_free = all((first + column, at_y - 1) not in canvas.figures for column in range(-1, len(text) + 1))
-        row = at_y - 1 if above_is_free else at_y + 1
-        canvas.write(first, row, text, NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT)
+
+
+class _RisingNumber:
+    """The number of a blow, rising above the place where the blow landed.
+
+    It climbs straight up, a cell at a time. Where a figure stands in its
+    way when it starts, it climbs one column to the east or the west of
+    them. It keeps to that column, and it hides nobody: whoever steps into
+    its way afterwards, it passes behind.
+    """
+
+    def __init__(self, text: str, colour: Colour, place: tuple[int, int]) -> None:
+        self.text, self.colour, self.place = text, colour, place
+        self._first: int | None = None  # the column of its first digit, once it has started
+
+    def __call__(self, canvas: Canvas, seconds: float) -> None:
+        """Draw the number, ``seconds`` after it started to rise."""
+        step = int(seconds / NUMBER_STEP_SECONDS)
+        if not 0 <= step < NUMBER_RISES:
+            return
+        x, y = self.place
+        if self._first is None:
+            self._first = x - (len(self.text) - 1) // 2 + self._free_way(canvas)
+        colour = self.colour
+        if step == NUMBER_RISES - 1:
+            colour = tuple(part * NUMBER_FADES_TO for part in colour)
+        canvas.write(self._first, y - 1 - step, self.text, colour)
+
+    def _free_way(self, canvas: Canvas) -> int:
+        """How many columns aside the number rises: 0 where nobody stands above the place."""
+        x, y = self.place
+        first = x - (len(self.text) - 1) // 2
+        for shift in (0, 1, -1):
+            columns = range(first + shift, first + shift + len(self.text))
+            if not any((column, y - 1 - up) in canvas.figures for column in columns for up in range(NUMBER_RISES)):
+                return shift
+        return 0
 
 
 def _death(canvas: Canvas, seconds: float, kind: object, place: tuple[int, int], towards: tuple[int, int]) -> None:
