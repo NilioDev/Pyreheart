@@ -103,6 +103,7 @@ GLOW_ON = "The red glow when you are hurt: on."
 GLOW_OFF = "The red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
+NO_LEAVING_IN_A_FIGHT = "You cannot leave in the middle of a fight."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -208,9 +209,14 @@ class MapScreen:
     def leave(self) -> None:
         """Go from the local map back to the world map, from wherever the player stands.
 
-        It is the same as walking off the edge of the local map, without the walk.
+        It is the same as walking off the edge of the local map, without the
+        walk. So it does not work in a fight: whoever wants to get away from
+        a monster has to walk away from it.
         """
         if not self.game.on_local_map:
+            return
+        if self.game.in_a_fight:
+            self.game.tell(NO_LEAVING_IN_A_FIGHT)
             return
         self.game.leave_region()
         self.look = None
