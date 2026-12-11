@@ -83,12 +83,16 @@ TESTS = (
         ),
     ),
     PlayTest(
-        "Messages on top",
+        "Messages and log",
         (
-            "The messages now stand at the top left over the map. The keys have a panel of their own below.",
-            "The newest message is the lowest one, light and with an arrow. Older ones fade.",
-            "Walk to the top left corner of a forest: the messages should move to the top right.",
-            "Can you read them on every ground? Do they hide something you wanted to see?",
+            "The messages stand at the top of the map, in the middle, the newest lowest with an arrow.",
+            "Walk to the top edge of a forest: the messages should move to the bottom of the map.",
+            (
+                "Press M after a fight: the message log opens. Scroll back with Up, Page Up or the "
+                "mouse wheel. M or Esc closes it."
+            ),
+            "Words for fire, blood and chants have a colour of their own. C turns those colours off and on.",
+            "Can you read the messages on every ground? Do they hide something you wanted to see?",
         ),
     ),
     PlayTest(

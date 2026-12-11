@@ -77,7 +77,7 @@ from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.noise import derive_seed
 
-MESSAGES_KEPT = 50  # older messages are forgotten
+MESSAGES_KEPT = 200  # older messages are forgotten; the message log shows all that are kept
 SUN_RISES = "The sun rises."
 NIGHT_FALLS = "Night falls."
 ICE_BREAKS = "The ice breaks! You swim ashore."

@@ -112,7 +112,7 @@ def test_the_messages_stand_over_the_map_and_the_newest_is_marked_and_lightest()
     console = new_console()
     screen.draw(console)
     area = MESSAGES_AREA
-    rows = ["".join(chr(console.rgb["ch"][x, y]) for x in range(area.x, area.x + area.width - 3)) for y in range(3)]
+    rows = ["".join(chr(console.rgb["ch"][x, y]) for x in range(area.x + 1, area.x + area.width - 3)) for y in range(3)]
     assert [row.split() for row in rows] == [["One."], ["Two."], [NEWEST_MARK, "Three."]]
     colours = [tuple(int(part) for part in console.rgb["fg"][area.x + 3, y][:3]) for y in range(3)]
     assert colours == [MESSAGE_FADE[2], MESSAGE_FADE[1], MESSAGE_FADE[0]]
@@ -127,11 +127,11 @@ def test_the_messages_move_aside_when_the_player_stands_under_them():
 
     screen = MapScreen(seed=1, weather_number=1)
     game = screen.game
-    screen.camera_x, screen.camera_y = game.player_x - 2, game.player_y - 1  # the player at the top left of the map
+    screen.camera_x, screen.camera_y = game.player_x - 40, game.player_y - 1  # the player at the top of the map
     game.messages[:] = ["Here."]
     console = new_console()
     screen.draw(console)
-    left = "".join(chr(console.rgb["ch"][x, 0]) for x in range(MESSAGES_AREA.width))
-    right = "".join(chr(console.rgb["ch"][x, 0]) for x in range(MAP_AREA.width - MESSAGES_AREA.width, MAP_AREA.width))
-    assert "Here." not in left and f"{NEWEST_MARK} Here." in right
-    assert chr(console.rgb["ch"][2, 1]) == "@"
+    top = "".join(chr(code) for code in console.rgb["ch"][:, 0])
+    bottom = "".join(chr(code) for code in console.rgb["ch"][:, MAP_AREA.height - MESSAGES_AREA.height])
+    assert "Here." not in top and f"{NEWEST_MARK} Here." in bottom
+    assert chr(console.rgb["ch"][40, 1]) == "@"

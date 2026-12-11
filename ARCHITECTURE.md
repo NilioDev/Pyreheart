@@ -43,6 +43,7 @@ and bots check it and how screenshots are made.
 - `tools/import_klankwerk.py`: copies the Klankwerk engine into `sound/klankwerk/`.
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/playtest.py`: the test list of this build: what the tester should try, what they marked and wrote, the list as plain text, and the small file that keeps it.
+- `pyreheart/ui/message_log.py`: the message log (`M`): all messages the game has kept, to scroll back through.
 - `pyreheart/ui/playtest_screen.py`: the test list in the game (`F1`): mark a test, write what you found, copy the whole list.
 - `pyreheart/ui/clipboard.py`: puts a text on the clipboard of the desktop.
 - `pyreheart/__main__.py`: the starting point of the program.

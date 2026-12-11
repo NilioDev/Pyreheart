@@ -49,6 +49,7 @@ from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PE
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
+from pyreheart.ui.message_log import MessageLog, print_message
 from pyreheart.ui.panels import BACKGROUND, DIM, FRAME, TEXT, TITLE, Rect, draw_panel
 from pyreheart.ui.playtest_screen import PlaytestScreen
 from pyreheart.worldgen.world import World
@@ -56,8 +57,8 @@ from pyreheart.worldgen.world import World
 MAP_AREA = Rect(0, 0, 80, 35)
 JOURNEY_PANEL = Rect(0, 35, 20, 10)
 KEYS_PANEL = Rect(20, 35, 38, 10)
-# The messages stand loose over the top left of the map, the newest at the bottom.
-MESSAGES_AREA = Rect(0, 0, 40, 4)
+# The messages stand loose over the top of the map, in the middle, the newest at the bottom.
+MESSAGES_AREA = Rect(20, 0, 40, 4)
 MESSAGE_WIDTH = 34  # every message of the game fits on one row of this many characters
 NEWEST_MARK = "►"
 NEWEST_MARK_COLOUR = (255, 200, 90)
@@ -112,14 +113,15 @@ LOOK_BACK = (255, 128, 40)
 
 KEY_HELP = [
     "Arrows walk  . wait  Enter forest",
-    "Tab map view   N new world",
+    "Tab map view  N new world  M log",
     "F1 tests  F11 fullscreen  Esc quit",
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
     "F crossbow  1 fireball  2 sweep",
-    "Q potion   Tab aim   G glow",
-    "H numbers   Backspace leave",
+    "Q potion   Tab aim   M log",
+    "G glow   H numbers   C colours",
+    "Backspace leave",
 ]
 POTION = "δ"  # a potion the player still has, next to the bar of their life
 POTION_FULL = (150, 232, 132)
@@ -130,6 +132,8 @@ GLOW_ON = "Red glow when you are hurt: on."
 GLOW_OFF = "Red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
+COLOURS_ON = "Colours in messages: on."
+COLOURS_OFF = "Colours in messages: off."
 NO_LEAVING_IN_A_FIGHT = "You cannot leave during a fight."
 # Aiming: the player moves a crosshair over the map and then shoots or throws at it.
 CROSSBOW, FIREBALL = "crossbow", "fireball"
@@ -201,6 +205,10 @@ class MapScreen:
         # The test list of this build, and whether it is shown over the game.
         self.playtest = PlaytestScreen(folder=playtest_folder, copy_text=copy_text)
         self.playtest_open = False
+        # The log of all messages, to read back (see message_log.py), and whether it is open.
+        self.message_log = MessageLog()
+        self.log_open = False
+        self.message_colours = True  # a word that names a kind of harm has the colour of that kind
         self.new_game(seed, weather_number)
 
     def new_game(self, seed: int, weather_number: int | None = None) -> None:
@@ -390,6 +398,11 @@ class MapScreen:
         self.combat_look.numbers = not self.combat_look.numbers
         self.game.tell(NUMBERS_ON if self.combat_look.numbers else NUMBERS_OFF)
 
+    def switch_colours(self) -> None:
+        """Turn the colours of fire, blood and chants in the messages on or off."""
+        self.message_colours = not self.message_colours
+        self.game.tell(COLOURS_ON if self.message_colours else COLOURS_OFF)
+
     def _back_on_world_map(self) -> None:
         """After leaving a local map: the light jumps to the hour of now, no glide."""
         self._lit_minutes = float(self.game.clock.minutes)
@@ -445,9 +458,10 @@ class MapScreen:
     def is_written_in(self) -> bool:
         """True while the test list is open: what is typed then is text, and Esc closes the list.
 
-        True while the player aims too, so that Esc lowers the aim and does not close the game.
+        True while the player aims or reads the message log too, so that Esc
+        lowers the aim or closes the log and does not close the game.
         """
-        return self.playtest_open or self.aiming is not None
+        return self.playtest_open or self.log_open or self.aiming is not None
 
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
@@ -457,6 +471,15 @@ class MapScreen:
             return
         if isinstance(event, tcod.event.KeyDown) and event.sym == _KEY.F1:
             self.playtest_open = not event.repeat
+            return
+        if self.log_open:
+            # The message log is over the game: the keys scroll it until it closes.
+            self.log_open = self.message_log.handle_event(event, self.game.messages)
+            return
+        if isinstance(event, tcod.event.KeyDown) and event.sym == _KEY.M and not event.repeat:
+            self.lower_aim()
+            self.message_log.open()
+            self.log_open = True
             return
         if self.aiming is not None and self._aims(event):
             return
@@ -491,6 +514,8 @@ class MapScreen:
                     self.switch_glow()
                 elif event.sym == _KEY.H:
                     self.switch_numbers()
+                elif event.sym == _KEY.C:
+                    self.switch_colours()
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
@@ -576,6 +601,8 @@ class MapScreen:
         self._draw_messages(console)
         if self.game.fallen:
             self._draw_fallen(console)
+        if self.log_open:
+            self.message_log.draw(console, self.game.messages, self.message_colours)
 
     def _draw_local_map(self, console: tcod.console.Console) -> None:
         """Draw the region the player walks in, up close: its season, weather, light and sight."""
@@ -1122,11 +1149,11 @@ class MapScreen:
         The newest message stands at the bottom, light and with a mark; the
         older ones fade with their age. The map behind them is darkened, so
         the text can be read on any ground. When the player stands under
-        them, at the top left of the map, they move to the top right.
+        them, at the top of the map, they move to its bottom.
         """
         area = MESSAGES_AREA
         if self._player_is_under(area):
-            area = Rect(MAP_AREA.x + MAP_AREA.width - area.width, area.y, area.width, area.height)
+            area = Rect(area.x, MAP_AREA.y + MAP_AREA.height - area.height, area.width, area.height)
         shown = LOCAL_MESSAGES_SHOWN if self.game.on_local_map else MESSAGES_SHOWN
         rows = rows_of_messages(self.game.messages, MESSAGE_WIDTH, min(shown, area.height))
         for row, (text, is_newest) in enumerate(rows):
@@ -1136,13 +1163,16 @@ class MapScreen:
             # The shade ends softly on the right.
             keep = np.full(area.width, MESSAGE_SHADE)
             keep[-3:] = MESSAGE_SHADE + (1.0 - MESSAGE_SHADE) * np.array((0.25, 0.5, 0.75))
+            keep[:1] = keep[-2]
             behind["bg"][:, :3] = np.round(behind["bg"][:, :3] * keep[:, np.newaxis])
             behind["fg"][:, :3] = np.round(behind["fg"][:, :3] * keep[:, np.newaxis])
-            behind["ch"][:-3] = ord(" ")  # a calm band: no grass or trees between the letters
+            behind["ch"][1:-3] = ord(" ")  # a calm band: no grass or trees between the letters
             if is_newest and (row == 0 or not rows[row - 1][1]):
                 console.print(area.x + 1, y, NEWEST_MARK, fg=NEWEST_MARK_COLOUR)
             colour = MESSAGE_FADE[min(age, len(MESSAGE_FADE) - 1)] if not is_newest else MESSAGE_FADE[0]
-            console.print(area.x + 3, y, text, fg=colour)
+            # A word of harm keeps its colour, fading along with the row.
+            strength = colour[0] / MESSAGE_FADE[0][0]
+            print_message(console, area.x + 3, y, text, colour, self.message_colours, strength)
         draw_panel(console, KEYS_PANEL, "KEYS")
         inner = KEYS_PANEL.inner
         key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
@@ -1156,7 +1186,9 @@ class MapScreen:
             cell = self._on_local_screen(game.local_x, game.local_y)
         else:
             cell = (MAP_AREA.x + game.player_x - self.camera_x, MAP_AREA.y + game.player_y - self.camera_y)
-        return cell is not None and cell[0] < area.x + area.width + 2 and cell[1] < area.y + area.height + 2
+        if cell is None:
+            return False
+        return area.x - 2 <= cell[0] < area.x + area.width + 2 and cell[1] < area.y + area.height + 2
 
     @staticmethod
     def _draw_lines(
