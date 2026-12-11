@@ -1,14 +1,22 @@
 """Aiming with a crosshair: the player chooses where a bolt or a ball of fire goes."""
 
+import numpy as np
 import tcod.event
+from test_local_map import key
+from test_whole_fight import screen_in_the_forest
 
 from pyreheart.game.creatures import WOLF, Creature
 from pyreheart.game.game import BOLT_HITS_NOTHING, NO_CLEAR_SHOT
 from pyreheart.local.local_map import Ground
-from pyreheart.ui.map_screen import AIM_BLOCKED, AIM_CLEAR, AIM_CROSSBOW, CROSSBOW, CROSSHAIR, FIREBALL
+from pyreheart.ui.map_screen import (
+    AIM_BLOCKED,
+    AIM_CLEAR,
+    AIM_CROSSBOW,
+    CROSSBOW,
+    CROSSHAIR,
+    FIREBALL,
+)
 from pyreheart.ui.panels import new_console
-from test_local_map import key
-from test_whole_fight import screen_in_the_forest
 
 KEY = tcod.event.KeySym
 
@@ -162,7 +170,12 @@ def test_a_chant_shows_how_far_it_carries(tmp_path):
     game.chant(shaman, SLOW)
     after = new_console()
     screen.draw(after)
-    on_the_ring = screen._on_local_screen(shaman.x - SLOW.reach, y)  # four cells west of the player
-    off_the_ring = screen._on_local_screen(shaman.x - SLOW.reach + 3, y - 2)
-    assert tuple(after.rgb["bg"][on_the_ring][:3]) != tuple(before.rgb["bg"][on_the_ring][:3])
-    assert tuple(after.rgb["bg"][off_the_ring][:3]) == tuple(before.rgb["bg"][off_the_ring][:3])
+    def changed(cell_x, cell_y):
+        """How much the ground of a cell of the map differs from before the chant."""
+        cell = screen._on_local_screen(cell_x, cell_y)
+        return float(np.abs(after.rgb["bg"][cell][:3].astype(float) - before.rgb["bg"][cell][:3]).sum())
+
+    # A haze lies over all ground within reach, stronger at its edge than near the caster, and nothing beyond.
+    at_the_edge, near_the_caster = changed(shaman.x - SLOW.reach, y), changed(shaman.x - 2, y - 1)
+    assert at_the_edge > near_the_caster > 0.0
+    assert changed(shaman.x - SLOW.reach - 2, y) == 0.0

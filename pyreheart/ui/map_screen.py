@@ -133,7 +133,8 @@ AIM_CLEAR = (255, 226, 110)  # the crosshair and its line when the shot can be m
 AIM_BLOCKED = (214, 60, 52)  # ... and when something is in the way or it is too far
 AIM_BLAST = (255, 140, 40)  # the cells a ball of fire would burst on
 AIM_LINE_STRENGTH, AIM_BLAST_STRENGTH = 0.3, 0.4
-REACH_STRENGTH = 0.3  # how strongly the circle of a chant's reach colours the ground
+# How strongly the haze of a chant's reach colours the ground: next to the caster, and more at its edge.
+REACH_HAZE, REACH_HAZE_EDGE = 0.07, 0.10
 # The shadows of the trees follow the sun in this many steps of its way and its strength.
 SUN_STEPS = 12
 SUN_STAYS_MINUTES = 5  # and the look stays at least this many game minutes
@@ -690,23 +691,27 @@ class MapScreen:
         return self._local_cells_drawn
 
     def _draw_reach(self, console: tcod.console.Console, centre: tuple[int, int], reach: int, colour: tuple) -> None:
-        """Show how far a chant carries: a thin circle on the ground, on the cells the player sees."""
+        """Show how far a chant carries: a soft haze over the ground within its reach, on the cells the player sees.
+
+        The haze is a little stronger towards its edge, so the end of the reach can be told.
+        """
         game, area = self.game, MAP_AREA
         xs = (np.arange(area.width) + self.local_camera_x)[:, np.newaxis]
         ys = (np.arange(area.height) + self.local_camera_y)[np.newaxis, :]
         distance = np.hypot(xs - centre[0], ys - centre[1])
-        edge = (distance > reach - 0.5) & (distance <= reach + 0.5)
+        within = distance <= reach + 0.5
         inside = (xs < game.local.width) & (ys < game.local.height)
-        seen = np.zeros(edge.shape, dtype=bool)
+        seen = np.zeros(within.shape, dtype=bool)
         width = min(area.width, game.local.width - self.local_camera_x)
         height = min(area.height, game.local.height - self.local_camera_y)
         seen[:width, :height] = game.local_visible[
             self.local_camera_x : self.local_camera_x + width, self.local_camera_y : self.local_camera_y + height
         ]
-        ring = edge & inside & seen
+        haze = REACH_HAZE + REACH_HAZE_EDGE * np.clip(distance / reach, 0.0, 1.0) ** 3
+        strength = (within & inside & seen) * haze
         back = console.rgb["bg"][area.x : area.x + area.width, area.y : area.y + area.height]
         tinted = back[..., :3].astype(float)
-        tinted[ring] += (np.array(colour[:3], dtype=float) - tinted[ring]) * REACH_STRENGTH
+        tinted += (np.array(colour[:3], dtype=float) - tinted) * strength[..., np.newaxis]
         back[..., :3] = np.round(tinted)
 
     def _draw_aim(self, console: tcod.console.Console) -> None:
