@@ -219,7 +219,8 @@ def test_in_the_dark_a_campfire_and_whoever_stands_in_its_light_are_seen_from_af
 def test_those_of_a_camp_keep_to_their_camp(world):
     camp = (80, 10)
     game = game_on(world, camp_field(camp), minutes=MIDNIGHT)
-    members = [Creature(kind, *place, home=camp) for kind, place in ((TROLL, (79, 9)), (ARCHER, (81, 11)), (ARCHER, (82, 9)))]
+    starts = ((TROLL, (79, 9)), (ARCHER, (81, 11)), (ARCHER, (82, 9)))
+    members = [Creature(kind, *place, home=camp) for kind, place in starts]
     form_pack(members)
     for member in members:
         game.add_monster(member, ticks_from_now=10)

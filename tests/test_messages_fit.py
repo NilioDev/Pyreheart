@@ -67,7 +67,8 @@ def test_messages_that_fit_get_a_row_each_and_only_the_newest_is_marked():
 def test_a_message_that_is_too_long_goes_on_over_the_next_row_and_nothing_is_cut_off():
     long = "The grandmother of all trolls raises her enormous club."
     rows = rows_of_messages(["One.", "Two.", "Three.", long], MESSAGE_FITS, 4)
-    assert [text for text, _ in rows] == ["Two.", "Three.", "The grandmother of all trolls", " raises her enormous club."]
+    shown = [text for text, _ in rows]
+    assert shown == ["Two.", "Three.", "The grandmother of all trolls", " raises her enormous club."]
     assert [newest for _, newest in rows] == [False, False, True, True]
     assert all(len(text) <= MESSAGE_FITS for text, _ in rows)
 

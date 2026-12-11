@@ -316,7 +316,8 @@ def _place_camp(
         from_brook = float(np.min(np.abs(brook_x[y - CAMP_RADIUS : y + CAMP_RADIUS + 1] - x)))
         from_ruin = float(np.hypot(x - ruin_centre[0], y - ruin_centre[1]))
         from_arrival = float(np.hypot(x - arrival[0], y - arrival[1]))
-        if from_brook >= CAMP_BROOK_DISTANCE and from_ruin >= CAMP_RUIN_DISTANCE and nearest <= from_arrival <= furthest:
+        far_enough = from_brook >= CAMP_BROOK_DISTANCE and from_ruin >= CAMP_RUIN_DISTANCE
+        if far_enough and nearest <= from_arrival <= furthest:
             return x, y
         # No spot has it all: then being out of sight of the arrival counts most.
         score = (
