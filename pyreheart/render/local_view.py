@@ -23,6 +23,7 @@ For now the whole region has the daylight of the moment, as on the world
 map. Light of its own, sight and shadow come in the next step.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -373,6 +374,13 @@ MEMORY_BRIGHTNESS = 0.42
 # Over how many cells the edge of sight fades into memory.
 SIGHT_EDGE = 2.5
 UNSEEN = (6, 6, 10)  # what the player has never seen: almost black
+# A fire lights the dark like the lantern does, and colours what it lights:
+# more red, less blue. By day its light is lost in the daylight, but for a
+# little of that colour on the ground around it.
+FIRE_TINT = np.array((1.6, 1.0, 0.45))
+FIRE_WARMS_THE_DAY = 0.3
+# What a fire lights is seen sharply, also beyond the edge of sight: from this much light on.
+FIRE_SHOWS_FROM = 0.25
 
 
 def light_local(
@@ -388,6 +396,7 @@ def light_local(
     width: int,
     height: int,
     clock: Clock,
+    lights: Sequence[tuple[float, float, float, float]] = (),
 ) -> None:
     """Give a drawn piece of local map its light and its darkness.
 
@@ -398,6 +407,8 @@ def light_local(
 
     The arguments are those of ``draw_local``, plus what the player sees
     (``visible``, see local/sight.py) and where the player stands.
+    ``lights`` are the fires that burn: for each where it is, how many
+    cells far it shines and how strong it is (1.0 is as light as day).
     """
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
@@ -418,10 +429,21 @@ def light_local(
     sharp = np.clip((sight_radius(daylight) + 0.5 - distance) / SIGHT_EDGE, 0.0, 1.0)[..., np.newaxis]
     light = np.maximum(daylight, LANTERN_STRENGTH * lantern)
     warm = np.maximum(glow, LANTERN_WARMTH * lantern * (1.0 - daylight))
+    firelight = None
+    if lights:
+        fire = np.zeros(light.shape)
+        for light_x, light_y, reach, strength in lights:
+            near = np.clip(1.0 - np.hypot(xs - light_x, ys - light_y) / reach, 0.0, 1.0)
+            fire = np.maximum(fire, strength * near * near * (3.0 - 2.0 * near))
+        light = np.maximum(light, fire)
+        sharp = np.maximum(sharp, np.clip(fire / FIRE_SHOWS_FROM, 0.0, 1.0)[..., np.newaxis])
+        firelight = 1.0 + (FIRE_TINT - 1.0) * (fire * (1.0 - (1.0 - FIRE_WARMS_THE_DAY) * daylight))[..., np.newaxis]
 
     for layer in ("fg", "bg"):
         colours = cells[layer][..., :3]
         lit_now = lit(colours, light, warm)
+        if firelight is not None:
+            lit_now = np.clip(lit_now * firelight, 0, 255)
         dim = lit(colours, np.full(light.shape, daylight), np.full(light.shape, glow)).astype(np.float64)
         grey = (dim * np.array((0.30, 0.59, 0.11))).sum(axis=-1, keepdims=True)
         memory = (dim + (grey - dim) * MEMORY_GREY) * MEMORY_BRIGHTNESS
@@ -475,6 +497,7 @@ def draw_creatures(
 # What is left of a dead monster. Out of sight it is remembered, like the ground it lies on.
 CORPSE = (150, 110, 100)
 CORPSE_REMEMBERED = (58, 52, 54)
+ASH = (124, 116, 110)  # what is left of a monster that died by fire: a heap of ash
 CORPSE_SHOWS = 0.5  # in the dark a corpse in sight keeps at least this much of its colour
 
 
@@ -492,6 +515,8 @@ def draw_corpses(
 ) -> None:
     """Put a "%" for every corpse the player knows of on a drawn and lit piece of local map.
 
+    Of a monster that died by fire a heap of ash is left: a ",".
+
     The arguments are those of ``draw_local``; call this after ``light_local``
     and before ``draw_creatures``, so that whoever stands on a corpse shows.
     """
@@ -502,8 +527,8 @@ def draw_corpses(
         if visible[corpse.x, corpse.y]:
             ground = float(console.rgb["bg"][cell_x, cell_y, :3].max())
             lit = min(1.0, max(CORPSE_SHOWS, ground / FULLY_LIT_GROUND))
-            colour = tuple(round(part * lit) for part in CORPSE)
+            colour = tuple(round(part * lit) for part in (ASH if corpse.burnt else CORPSE))
         else:
             colour = CORPSE_REMEMBERED
-        console.rgb["ch"][cell_x, cell_y] = ord("%")
+        console.rgb["ch"][cell_x, cell_y] = ord("," if corpse.burnt else "%")
         console.rgb["fg"][cell_x, cell_y, :3] = colour

@@ -7,24 +7,31 @@ import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.creatures import (
+    BURN_TAKES,
+    BURNS_FOR,
     PLAYER,
     Corpse,
     Creature,
+    Fire,
+    Fireball,
     HeavyBlow,
     Mood,
     RaisedBlow,
     Shot,
     Speed,
+    cells_of_blast,
     cells_of_blow,
 )
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
     BlowLanded,
+    Burned,
     CombatEnded,
     CombatStarted,
     DayBroke,
     EventBus,
+    FireballBurst,
     HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
@@ -51,7 +58,7 @@ from pyreheart.game.weather import (
 from pyreheart.game.wetness import wetness_at
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import Ground
-from pyreheart.local.sight import field_of_view, line_of_fire, sight_radius
+from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.noise import derive_seed
@@ -75,6 +82,13 @@ YOU_RELOAD = "You reload your crossbow."
 NOTHING_TO_SHOOT = "You see nothing to shoot at."
 NO_CLEAR_SHOT = "You have no clear shot."
 NOTHING_TO_AIM_AT = "You see nothing to aim at."
+FIREBALL_NOT_READY = "Your fireball is not ready yet."
+NOTHING_TO_THROW_AT = "You see nothing to throw at."
+NO_CLEAR_THROW = "You have no clear throw."
+YOU_CATCH_FIRE = "You are on fire!"
+# How many cells around it a fire lights up in the dark, and someone who is alight.
+FIRE_LIGHTS = 5.0
+BURNING_LIGHTS = 2.0
 BACK_WHERE_YOU_CAME_IN = "You are back where you walked into the forest."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
@@ -129,6 +143,12 @@ class Game:
     corpses: list[Corpse] = field(default_factory=list, repr=False, compare=False)
     # The heavy blows that are on their way: raised, and not landed yet.
     raised: list[RaisedBlow] = field(default_factory=list, repr=False, compare=False)
+    # The ground that burns, where balls of fire burst.
+    fires: list[Fire] = field(default_factory=list, repr=False, compare=False)
+    # True while the fire is on the timeline to take its toll (see ``fire_burns``).
+    _fire_ticks: bool = field(default=False, repr=False, compare=False)
+    # True when the last look around had the light of a fire in it.
+    _fire_lit: bool = field(default=False, repr=False, compare=False)
     # The monster the player aims at, while it lives: the one they picked, or else the one
     # they struck or shot last. The bar shows how it is doing, and the crossbow shoots at it.
     target: Creature | None = field(default=None, repr=False, compare=False)
@@ -243,6 +263,8 @@ class Game:
         self.monsters = []
         self.corpses = []
         self.raised = []
+        self.fires = []
+        self._fire_ticks = False
         self.target = None
         self.fallen = False
         self.timeline = None
@@ -316,6 +338,8 @@ class Game:
         self.monsters = []
         self.corpses = []
         self.raised = []
+        self.fires = []
+        self._fire_ticks = False
         self.target = None
         self.fallen = False
         self._steps_to_hero = {}
@@ -344,8 +368,10 @@ class Game:
         Returns the whole minutes that passed on the clock.
         """
         sun_was_up, weather_was = self.sun_is_up, self.weather_strengths
-        self._look_around()
         hero, timeline = self.hero, self.timeline
+        if self.burns_at(hero.place):
+            self._set_alight(hero)  # the player walked into a fire, or stayed in one
+        self._look_around()
         timeline.put(hero, ticks, Rank.PLAYER)
         while True:
             next_up = timeline.take_next()
@@ -353,10 +379,14 @@ class Game:
                 break
             if isinstance(next_up, Creature):
                 timeline.put(next_up, take_turn(self, next_up), Rank.MONSTER)
+                if self.burns_at(next_up.place):
+                    self._set_alight(next_up)
             else:
                 next_up(self)  # a happening: something that takes place at this moment
             if self.fallen:
                 break  # the player fell: nothing more happens until they try again
+        if self._fire_lit or self.fire_lights:
+            self._look_around()  # fires went out and whoever is alight moved: the dark is lit differently
         self._ticks += ticks
         minutes, self._ticks = divmod(self._ticks, TICKS_PER_MINUTE)
         self._pass_turn(minutes)
@@ -413,8 +443,10 @@ class Game:
 
     # ----- Shooting: the crossbow of the player and the bows of the archers -----
 
-    def line_of_fire(self, shot: Shot, from_place: tuple[int, int], at_place: tuple[int, int]) -> list | None:
-        """The cells a shot flies through from the one place to the other, the last one being the target.
+    def line_of_fire(
+        self, shot: Shot | Fireball, from_place: tuple[int, int], at_place: tuple[int, int]
+    ) -> list | None:
+        """The cells a shot or a ball of fire flies through from the one place to the other, the target last.
 
         None when the target is out of reach, or when a trunk, a wall or a
         pillar is in the way (see ``local.sight.line_of_fire``).
@@ -445,7 +477,11 @@ class Game:
     @property
     def can_be_shot(self) -> list[Creature]:
         """The monsters the player sees and has a line of fire to, the nearest first."""
-        hero, shot = self.hero, self.hero.kind.shot
+        return self._within_reach_of(self.hero.kind.shot)
+
+    def _within_reach_of(self, shot: Shot | Fireball) -> list[Creature]:
+        """The monsters the player sees and can hit from afar with this, the nearest first."""
+        hero = self.hero
         within = [
             monster for monster in self.monsters_in_sight
             if self.line_of_fire(shot, hero.place, monster.place) is not None
@@ -492,6 +528,147 @@ class Game:
         after = seen.index(self.target) + 1 if self.target in seen else 0
         self.target = seen[after % len(seen)]
         return self.target
+
+    # ----- Fire: the ball of fire, the ground that burns, and whoever is alight -----
+
+    @property
+    def fireball_ready_in(self) -> int:
+        """In how many ticks the player can throw the next ball of fire. 0 when it is ready."""
+        return max(0, self.hero.fireball_ready_at - self.timeline.now)
+
+    def throw_fireball(self) -> Step:
+        """The player throws a ball of fire at the monster they aim at.
+
+        Like a shot it goes to the monster the player aims at, if there is
+        a line of fire to it, and else to the nearest monster there is one
+        to. It bursts there (see ``burst``). After a throw it takes a while
+        before the next ball is ready.
+        """
+        hero, fireball = self.hero, self.hero.kind.fireball
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
+        if self.fireball_ready_in > 0:
+            self._tell(FIREBALL_NOT_READY)
+            return Step(moved=False, minutes=0, message=FIREBALL_NOT_READY)
+        within = self._within_reach_of(fireball)
+        if not within:
+            message = NO_CLEAR_THROW if self.monsters_in_sight else NOTHING_TO_THROW_AT
+            self._tell(message)
+            return Step(moved=False, minutes=0, message=message)
+        if self.target not in within:
+            self.target = within[0]
+        hero.fireball_ready_at = self.timeline.now + fireball.recover_ticks
+        self.burst(hero, self.target.place)
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)  # the player stood in their own blast
+        minutes = self._hero_acted(hero.ticks_for(fireball.cast_ticks, Speed.CAST))
+        return Step(moved=False, minutes=minutes, message=None)
+
+    def burst(self, thrower: Creature, at_place: tuple[int, int]) -> None:
+        """A ball of fire flies from its thrower to a place and bursts.
+
+        It bursts on the first creature on its way: that is whoever stands
+        on the place, unless someone else stood in between. The blast takes
+        life from everyone on that cell and the eight around it, the
+        thrower too, and sets them alight. The ground of those cells burns
+        on for a while, except where it is water.
+        """
+        fireball = thrower.kind.fireball
+        centre = at_place
+        for cell in self.line_of_fire(fireball, thrower.place, at_place) or []:
+            if self.creature_at(*cell) is not None:
+                centre = cell
+                break
+        cells = tuple(cell for cell in cells_of_blast(centre) if self.local.can_stand(*cell))
+        burning = tuple(cell for cell in cells if self.local.ground_at(*cell) is not Ground.BROOK)
+        self.events.publish(FireballBurst(thrower, thrower.place, centre, cells, burning))
+        if burning:
+            self.fires.append(Fire(centre, burning, self.timeline.now + fireball.burns_ticks))
+        struck = [creature for creature in map(self.creature_at_place, cells) if creature is not None]
+        monsters = [creature for creature in struck if not creature.is_player]
+        told = f"{len(monsters)} monsters" if len(monsters) != 1 else f"the {monsters[0].kind.name.lower()}"
+        who = "Your fireball" if thrower.is_player else f"The fireball of the {thrower.kind.name.lower()}"
+        if monsters and self.hero in struck:
+            self._tell_again(f"{who} burns {told}, and you.")
+        elif monsters:
+            self._tell_again(f"{who} burns {told}.")
+        elif self.hero in struck:
+            self._tell_again(f"{who} burns you.")
+        least, most = fireball.damage
+        for creature in struck:
+            self._set_alight(creature, told=False)
+            self._fire_takes(creature, int(self.dice.integers(least, most + 1)), blast=True)
+        self._keep_the_fire_burning()
+
+    def burns_at(self, place: tuple[int, int]) -> bool:
+        """True when the ground of this cell burns."""
+        return any(place in fire.cells for fire in self.fires)
+
+    @property
+    def burning_cells(self) -> frozenset[tuple[int, int]]:
+        """Every cell whose ground burns."""
+        return frozenset(cell for fire in self.fires for cell in fire.cells)
+
+    @property
+    def fire_lights(self) -> list[tuple[int, int, float]]:
+        """Everything that lights the dark like a fire: where it is, and how many cells far it shines."""
+        if self.hero is None:
+            return []
+        lights = [(*fire.centre, FIRE_LIGHTS) for fire in self.fires]
+        return lights + [(*creature.place, BURNING_LIGHTS) for creature in (self.hero, *self.monsters) if creature.burning]
+
+    def _set_alight(self, creature: Creature, told: bool = True) -> None:
+        """A creature catches fire, or the fire it is in keeps it burning."""
+        newly, creature.burning = creature.burning == 0, BURNS_FOR
+        if newly and told:
+            if creature.is_player:
+                self._tell(YOU_CATCH_FIRE)
+            elif self.local_visible[creature.x, creature.y]:
+                self._tell_again(f"The {creature.kind.name.lower()} catches fire.")
+        self._keep_the_fire_burning()
+
+    def _fire_takes(self, creature: Creature, damage: int, blast: bool) -> None:
+        """Fire takes life from a creature: the blast of a ball of fire, or the flames it is in."""
+        creature.life -= damage
+        killed = not creature.is_alive and not creature.is_player
+        self.events.publish(Burned(creature, creature.place, damage, killed, blast))
+        if killed:
+            self._tell_again(f"The {creature.kind.name.lower()} burns to death.")
+            self._dies(creature, burnt=True)
+        elif creature.is_player:
+            if not creature.is_alive and not self.fallen:
+                self.fallen = True
+                self._tell(YOU_FALL)
+        elif blast:
+            self._turns_on_the_player(creature)
+
+    def _keep_the_fire_burning(self) -> None:
+        """See to it that the fire takes its toll a beat from now, if it is not on the timeline already."""
+        if not self._fire_ticks:
+            self._fire_ticks = True
+            self.timeline.put(_the_fire_burns, TICKS_PER_BEAT, Rank.HAPPENING)
+
+    def fire_burns(self) -> None:
+        """A beat has passed: the fire takes its toll.
+
+        Whoever stands on burning ground is alight. Whoever is alight
+        loses a little life. Out of the fire they burn one beat less long
+        every time; on burning ground they keep burning. A fire whose time
+        is up goes out. This comes back every beat for as long as anything
+        burns.
+        """
+        for creature in [self.hero, *self.monsters]:
+            in_a_fire = self.burns_at(creature.place)
+            if in_a_fire:
+                self._set_alight(creature)
+            if creature.burning and creature.is_alive:
+                if not in_a_fire:
+                    creature.burning -= 1
+                self._fire_takes(creature, BURN_TAKES, blast=False)
+        self.fires = [fire for fire in self.fires if fire.out_at > self.timeline.now]
+        self._fire_ticks = False
+        if self.fires or any(creature.burning for creature in (self.hero, *self.monsters)):
+            self._keep_the_fire_burning()
 
     # ----- The heavy blow: seen coming, and landing later -----
 
@@ -565,7 +742,7 @@ class Game:
             self.events.publish(CombatStarted())
         self._calls_its_pack(monster)
 
-    def _dies(self, monster: Creature) -> None:
+    def _dies(self, monster: Creature, burnt: bool = False) -> None:
         """A monster dies: it is gone from the map and the timeline, and its corpse stays."""
         fight_was_on = self.in_a_fight
         self.monsters.remove(monster)
@@ -574,7 +751,7 @@ class Game:
             # Whoever dies with its weapon up never brings it down.
             self.raised.remove(blow)
             self.timeline.remove(blow)
-        self.corpses.append(Corpse(monster.kind, monster.x, monster.y))
+        self.corpses.append(Corpse(monster.kind, monster.x, monster.y, burnt))
         if self.target is monster:
             self.target = None
         if fight_was_on and not self.in_a_fight:
@@ -610,6 +787,10 @@ class Game:
             if creature.place == (x, y):
                 return creature
         return None
+
+    def creature_at_place(self, place: tuple[int, int]) -> Creature | None:
+        """The creature that stands on a place."""
+        return self.creature_at(*place)
 
     def monster_in_sight_at(self, x: int, y: int) -> Creature | None:
         """The monster in the cell (x, y), if the player sees it right now."""
@@ -698,7 +879,7 @@ class Game:
         if not self.in_a_fight:
             self.events.publish(CombatEnded())
 
-    def steps_to_hero(self, through_the_ring: bool = False) -> np.ndarray:
+    def steps_to_hero(self, through_the_ring: bool = False, through_fire: bool = False) -> np.ndarray:
         """For every cell of the local map how far it is to walk to the player.
 
         A straight step counts 2 and a diagonal step 3, so the shortest way
@@ -711,18 +892,23 @@ class Game:
         NO_WAY there is no such way. ``through_the_ring`` gives the map
         without closed cells: the way to walk up behind the others.
 
-        Both maps are kept until the player or the ring around them moves,
-        and serve all monsters together.
+        Ground that burns is closed too: nobody walks into a fire, the
+        numbers lead around it. ``through_fire`` gives the map for whoever
+        stands in a fire already: to them the way out through it is open.
+
+        The maps are kept until the player or the ring around them moves or
+        the fires change, and serve all monsters together.
         """
         ring = frozenset() if through_the_ring else frozenset(
             monster.place for monster in self.monsters if monster.next_to(*self.hero.place)
         )  # fmt: skip
-        key = (self.hero.place, ring)
+        closed = ring if through_fire else ring | self.burning_cells
+        key = (self.hero.place, closed)
         if key not in self._steps_to_hero:
             steps = np.full(self.local.ground.shape, NO_WAY, dtype=np.int32)
             steps[self.hero.place] = 0
             cost = self.local.walkable.astype(np.int8)
-            for place in ring:
+            for place in closed:
                 cost[place] = 0
             tcod.path.dijkstra2d(steps, cost, cardinal=2, diagonal=3, out=steps)
             self._steps_to_hero[key] = steps
@@ -731,9 +917,15 @@ class Game:
     def way_between(self, start: tuple[int, int], goal: tuple[int, int]) -> list[tuple[int, int]]:
         """The cells of the shortest way to walk from ``start`` to ``goal``, without ``start``.
 
-        Empty when there is no way, or when ``start`` is the goal.
+        Empty when there is no way, or when ``start`` is the goal. The way
+        leads around ground that burns, unless ``start`` burns itself:
+        whoever stands in a fire may walk out through it.
         """
-        graph = tcod.path.SimpleGraph(cost=self.local.walkable.astype(np.int8), cardinal=2, diagonal=3)
+        cost = self.local.walkable.astype(np.int8)
+        if not self.burns_at(tuple(start)):
+            for place in self.burning_cells:
+                cost[place] = 0
+        graph = tcod.path.SimpleGraph(cost=cost, cardinal=2, diagonal=3)
         finder = tcod.path.Pathfinder(graph)
         finder.add_root(start)
         way = [tuple(cell) for cell in finder.path_to(goal).tolist()]
@@ -752,7 +944,18 @@ class Game:
     def _look_around(self) -> None:
         """Work out what the player sees on the local map, and remember it."""
         radius = sight_radius(self.daylight_here)
-        self.local_visible = field_of_view(self.local, self.local_x, self.local_y, radius)
+        visible = field_of_view(self.local, self.local_x, self.local_y, radius)
+        lights = self.fire_lights
+        self._fire_lit = bool(lights)
+        if lights and radius < DAY_SIGHT:
+            # In the dark a fire is seen from afar, with everything in its light.
+            far = field_of_view(self.local, self.local_x, self.local_y, DAY_SIGHT)
+            xs, ys = np.indices(visible.shape)
+            lit = np.zeros(visible.shape, dtype=bool)
+            for x, y, reach in lights:
+                lit |= np.hypot(xs - x, ys - y) <= reach
+            visible |= far & lit
+        self.local_visible = visible
         self.local.explored |= self.local_visible
 
     @property
@@ -895,6 +1098,11 @@ class Game:
         """Tell something that may well happen twice in a row, such as a blow that lands."""
         self.messages.append(message)
         del self.messages[:-MESSAGES_KEPT]
+
+
+def _the_fire_burns(game: Game) -> None:
+    """The happening on the timeline that lets the fire take its toll (see ``Game.fire_burns``)."""
+    game.fire_burns()
 
 
 def _landscape(world: World, x: int, y: int) -> tuple[int, bool]:

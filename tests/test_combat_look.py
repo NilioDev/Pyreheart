@@ -5,9 +5,24 @@ import tcod.console
 import tcod.event
 
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
+from pyreheart.game.creatures import cells_of_blast
+from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, Burned, EventBus, FireballBurst, HeavyBlowLanded
 from pyreheart.local import Ground, LocalMap
-from pyreheart.render.combat_look import ARROW_SPEED, GLOW_SECONDS, STEEL, WOOD, Canvas, CombatLook, blood, stroke
+from pyreheart.render.combat_look import (
+    ARROW_SPEED,
+    ASH_FALLS,
+    BURNS_UP,
+    FIRE_DIES,
+    FIREBALL_SPEED,
+    GLOW_SECONDS,
+    SOOT,
+    STEEL,
+    WOOD,
+    Canvas,
+    CombatLook,
+    blood,
+    stroke,
+)
 from pyreheart.ui.map_screen import GLOW_OFF, MAP_AREA, NUMBERS_ON, MapScreen
 from pyreheart.ui.panels import new_console
 
@@ -36,6 +51,9 @@ class Stage:
         self.figures: set[tuple[int, int]] = set()
         # The heavy blows on their way: the cells, the actions left, where whoever raised it stands.
         self.warnings: list[tuple] = []
+        # The fires that burn (the cell in the middle, the cells), and where whoever is alight stands.
+        self.fires: list[tuple] = []
+        self.alight: list[tuple[int, int]] = []
 
     def blow(self, attacker: Creature, target: Creature, damage=5, killed=False, shot=False) -> None:
         self.figures = {attacker.place} | (set() if killed else {target.place})
@@ -51,6 +69,7 @@ class Stage:
         self.look.paint_stains(console, self.local, (10, 10), 0, 0, 0, 0, 40, 20)
         visible = np.ones((40, 20), dtype=bool)
         canvas = Canvas(console, visible, self.figures, 0, 0, 0, 0, 40, 20)
+        self.look.paint_fires(canvas, self.fires, self.alight)
         self.look.paint_warnings(canvas, self.warnings)
         self.look.paint(canvas)
         self.look.paint_glow(console, 0, 0, 40, 20)
@@ -261,6 +280,134 @@ def test_a_monster_killed_by_a_shot_stands_until_the_arrow_arrives():
     assert text(stage.at(flight + 0.05), 20, 10) == (255, 255, 255)
     stage.at(flight + 0.35)
     assert stage.look.still_falling() == set()
+
+
+def fiery(colour) -> bool:
+    """True for a colour of fire: a lot of red, less green, little blue."""
+    return colour[0] > 150 and colour[0] > colour[1] > colour[2]
+
+
+def thrown(stage: Stage, *struck: Creature, killed: bool = False) -> tuple:
+    """The player at (10, 10) throws a ball of fire that bursts at (16, 10), on whoever is given."""
+    hero = Creature(PLAYER, 10, 10)
+    cells = cells_of_blast((16, 10))
+    stage.figures = {hero.place} | {creature.place for creature in struck if not killed}
+    stage.events.publish(FireballBurst(hero, hero.place, (16, 10), cells, cells))
+    for creature in struck:
+        stage.events.publish(Burned(creature, creature.place, 6, killed, blast=True))
+    stage.fires = [((16, 10), cells)]
+    return cells
+
+
+def test_a_ball_of_fire_flies_bursts_and_leaves_the_ground_burning():
+    stage = Stage()
+    cells = thrown(stage)
+    flight = 6 / FIREBALL_SPEED
+    # In flight: a bright point, hot air behind it, and nothing where it will land yet.
+    flying = stage.at(0.1)
+    head = 10 + 1 + int(0.1 * FIREBALL_SPEED)
+    assert character(flying, head, 10) == "●" and fiery(ground(flying, head - 1, 10))
+    assert ground(flying, 16, 10) == GROUND and ground(flying, 17, 11) == GROUND
+    # It lands: the blast is a front of strokes around the middle, on ground as bright as fire gets.
+    burst = stage.at(flight + 0.09)
+    assert character(burst, 17, 10) == "─" and character(burst, 16, 9) == "│" and character(burst, 17, 11) == "\\"
+    assert all(fiery(ground(burst, x, y)) for x, y in cells)
+    assert ground(burst, 18, 10) == GROUND  # and not a cell further
+    # Then the ground burns: every cell in the colours of fire, flames on some of them, moving.
+    looks = [stage.at(flight + 2.0 + part / 10) for part in range(20)]
+    assert all(redder(ground(look, x, y)) for look in looks for x, y in cells)
+    flames = {character(look, x, y) for look in looks for x, y in cells}
+    assert {"▲", "^"} <= flames and len({look.rgb["bg"].tobytes() for look in looks}) > 10
+    # The fire goes out: the flames die down, and the ground stays black where it burnt.
+    stage.fires = []
+    stage.at(flight + 5.0)
+    out = stage.at(flight + 5.0 + FIRE_DIES + 0.1)
+    for x, y in cells:
+        assert character(out, x, y) == "." and sum(ground(out, x, y)) < sum(GROUND)
+    assert [stain.colour for stain in stage.look.stains] == [SOOT] * 9
+
+
+def test_a_fire_and_a_ball_in_flight_give_light():
+    stage = Stage()
+    thrown(stage)
+    flight = 6 / FIREBALL_SPEED
+    stage.now = 0.1
+    (x, y, reach, strength), = stage.look.lights(stage.fires, [])
+    assert (x, y) == (10 + 1 + int(0.1 * FIREBALL_SPEED), 10) and reach > 3 and 0 < strength <= 1
+    # The blast is a flash of light; then the fire burns steadily, flickering a little.
+    stage.now = flight + 0.05
+    assert max(strength for *_, strength in stage.look.lights(stage.fires, [])) == 1.0
+    strengths = set()
+    for part in range(20):
+        stage.now = flight + 2.0 + part / 10
+        (x, y, reach, strength), = stage.look.lights(stage.fires, [])
+        assert (x, y) == (16, 10) and reach > 5 and 0.6 < strength <= 1
+        strengths.add(round(strength, 3))
+    assert len(strengths) > 5
+    # Whoever is alight carries a small light. A fire that is out gives none.
+    assert len(stage.look.lights(stage.fires, [(20, 12)])) == 2
+    stage.fires = []
+    stage.now += 0.01
+    stage.look.lights(stage.fires, [])
+    stage.now += FIRE_DIES + 0.1
+    assert stage.look.lights(stage.fires, []) == []
+
+
+def test_whoever_the_blast_strikes_stands_there_until_the_ball_lands_and_flashes_in_fire():
+    stage = Stage()
+    troll = Creature(TROLL, 16, 10)
+    thrown(stage, troll)
+    flight = 6 / FIREBALL_SPEED
+    # By the rules it was struck already and walked on. On the screen it stands where the ball will find it.
+    troll.x = 14
+    stage.figures = {(10, 10)}
+    assert stage.look.held() == {troll: (16, 10)}
+    flying = stage.at(0.1)
+    assert character(flying, 16, 10) == "T" and text(flying, 16, 10) == TROLL.colour
+    # The ball lands: nobody is held any longer, and the troll flashes where it is now, in the colours of fire.
+    stage.now = flight + 0.06
+    assert stage.look.held() == {}
+    stage.figures = {(10, 10), troll.place}
+    flash = stage.at(flight + 0.06)
+    assert text(flash, 14, 10) == (255, 255, 255) and fiery(ground(flash, 14, 10))
+
+
+def test_whoever_is_alight_flickers_with_a_flame_over_their_head():
+    stage = Stage()
+    stage.figures, stage.alight = {(20, 12)}, [(20, 12)]
+    looks = [stage.at(part / 10) for part in range(10)]
+    assert all(fiery(text(look, 20, 12)) and redder(ground(look, 20, 12)) for look in looks)
+    assert {character(look, 20, 11) for look in looks} == {"^", "'"}
+    assert len({text(look, 20, 12) for look in looks}) > 3
+
+
+def test_a_monster_that_dies_by_fire_burns_bright_and_falls_to_ash():
+    stage = Stage()
+    wolf = Creature(WOLF, 20, 12)
+    stage.events.publish(Burned(wolf, wolf.place, 2, killed=True))
+    # It burns bright where it stood, a flame over it; its corpse does not lie there yet.
+    burning = stage.at(0.3)
+    assert character(burning, 20, 12) == "w" and fiery(text(burning, 20, 12)) and redder(ground(burning, 20, 12))
+    assert character(burning, 20, 11) in "^'" and stage.look.still_falling() == {(20, 12)}
+    # Then a cloud of ash, and after that the heap lies there: no blood, no pieces, only blackened ground.
+    assert character(stage.at(BURNS_UP + 0.1), 20, 12) == "░"
+    after = stage.at(ASH_FALLS + 0.1)
+    assert stage.look.still_falling() == set() and character(after, 20, 12) == "."
+    assert {stain.colour for stain in stage.look.stains} == {SOOT}
+    assert sum(ground(after, 20, 12)) < sum(GROUND)
+
+
+def test_soot_covers_blood_and_blood_covers_soot():
+    stage = Stage()
+    hero, wolf = Creature(PLAYER, 15, 10), Creature(WOLF, 16, 10)
+    stage.blow(hero, wolf, killed=True)
+    assert redder(ground(stage.at(3.0), 16, 10))
+    thrown(stage)
+    stage.fires = []
+    stage.at(8.0)  # the fire is seen to be out, and dies down
+    assert not redder(ground(stage.at(9.0), 16, 10))
+    stage.blow(hero, Creature(WOLF, 16, 10), killed=True)
+    assert redder(ground(stage.at(12.0), 16, 10))
 
 
 BLOW_CELLS = ((10, 10), (10, 11), (10, 9))  # a troll at (11, 10) aims at the player at (10, 10)

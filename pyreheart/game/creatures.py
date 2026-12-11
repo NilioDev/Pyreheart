@@ -24,6 +24,12 @@ blow*: the ground it will land on warns the player. Wolves live in a
 A creature with a *shot* hits from afar: the player with a crossbow, an
 archer with a bow. After every shot the weapon has to be made ready again,
 and that takes longer than the shot itself.
+
+The player can throw a *ball of fire*. It bursts where it lands, on
+everyone around that place, and leaves the ground there burning for a
+while: a *fire*. Whoever is in the blast, or stands on burning ground, is
+*alight*: the fire takes a little life from them every beat, and goes on
+doing so for a few beats after they are out of it.
 """
 
 from dataclasses import dataclass, field
@@ -72,6 +78,24 @@ class Shot:
 
 
 @dataclass(frozen=True)
+class Fireball:
+    """A ball of fire to throw. It bursts where it lands and leaves the ground there burning."""
+
+    cast_ticks: int  # how long throwing it takes
+    recover_ticks: int  # how long after a throw the next one can be thrown
+    damage: tuple[int, int]  # how much life the blast takes from everyone in it: at least, at most
+    reach: int  # how many cells far it can be thrown
+    burns_ticks: int  # how long the ground goes on burning
+
+
+# Whoever is alight loses this much life every beat: for as long as they
+# stand on burning ground ...
+BURN_TAKES = 2
+# ... and for this many beats after the fire last touched them.
+BURNS_FOR = 2
+
+
+@dataclass(frozen=True)
 class Kind:
     """What all creatures of one kind have in common."""
 
@@ -93,6 +117,8 @@ class Kind:
     shot: Shot | None = None
     # What is told when it calls its pack: "The wolf howls. Its pack comes for you."
     call: str = "calls for help."
+    # The ball of fire it can throw, for a kind that can.
+    fireball: Fireball | None = None
 
 
 # These numbers are a first guess. They are tuned at the end of the combat
@@ -100,9 +126,13 @@ class Kind:
 # The player strikes with a sword: two blows fell a wolf, five or six a troll.
 # The crossbow hits harder than the sword and from afar, but a shot and a
 # reload together take two beats: from close by the sword does more.
+# The ball of fire takes less from each, but from everyone around the place
+# where it bursts, and they burn on: it is for a pack that stands together.
+# Its blast and its fire do not tell friend from foe.
 PLAYER = Kind(
     "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
     shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
+    fireball=Fireball(cast_ticks=150, recover_ticks=800, damage=(3, 5), reach=8, burns_ticks=400),
 )  # fmt: skip
 # A wolf is fast and sees well in the dark; its bite is quick and light.
 # One wolf is no danger. A pack of three around the player is.
@@ -154,6 +184,10 @@ class Creature:
     loaded: bool = True
     # An archer that has just shot stepped back from the player already (see minds.py).
     stepped_back: bool = False
+    # How many more beats the fire takes life from it. 0 when it is not alight.
+    burning: int = 0
+    # The tick of the timeline from which it can throw its next ball of fire.
+    fireball_ready_at: int = 0
 
     def __post_init__(self) -> None:
         if self.life is None:
@@ -218,6 +252,7 @@ class Corpse:
     kind: Kind
     x: int
     y: int
+    burnt: bool = False  # it died by fire: what is left of it is ash
 
     @property
     def place(self) -> tuple[int, int]:
@@ -253,3 +288,18 @@ class RaisedBlow:
 
     def __call__(self, game: object) -> None:
         game.heavy_blow_lands(self)
+
+
+def cells_of_blast(centre: tuple[int, int]) -> tuple[tuple[int, int], ...]:
+    """The cells a ball of fire bursts on: the cell where it lands, then the eight around it."""
+    x, y = centre
+    return (centre, *((x + step_x, y + step_y) for step_x, step_y in _RING))
+
+
+@dataclass(eq=False)
+class Fire:
+    """Ground that burns where a ball of fire burst. Whoever stands on it is alight."""
+
+    centre: tuple[int, int]  # where the ball burst
+    cells: tuple[tuple[int, int], ...]  # the cells that burn
+    out_at: int  # the tick of the timeline at which it has burnt out

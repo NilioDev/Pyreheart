@@ -35,7 +35,7 @@ from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
-from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook
+from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, fire
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
@@ -65,6 +65,9 @@ BLOW_LANDS = "!"  # in that row: the moment a heavy blow lands
 # The bar that shows how much life someone has left.
 LIFE = (204, 52, 52)
 LIFE_LOST = (62, 28, 36)
+# While the player is alight, their life is shown in the colour of fire.
+ON_FIRE = tuple(int(part) for part in fire(0.45))
+ON_FIRE_LOST = (70, 36, 22)
 # Day and night show on the normal map. The other views are charts of the
 # world (height, temperature, rainfall) and keep their colours at any hour.
 LIT_VIEW = "biome"
@@ -98,7 +101,7 @@ KEY_HELP = [
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
-    "F shoot or reload   Tab aim",
+    "F crossbow  Tab aim  1 fireball",
     "Backspace leave  G glow  H numbers",
 ]
 TARGET_TEXT = (255, 255, 255)
@@ -235,6 +238,14 @@ class MapScreen:
         self.game.fire()
         self._follow_player()
 
+    def throw_fireball(self) -> None:
+        """Throw a ball of fire at the monster the player aims at."""
+        if not self.game.on_local_map:
+            return
+        self.look = None
+        self.game.throw_fireball()
+        self._follow_player()
+
     def aim_next(self) -> None:
         """Aim at the next monster in sight. The last panel shows it, and the map marks it."""
         if not self.game.on_local_map:
@@ -335,6 +346,8 @@ class MapScreen:
                     self.fire()
                 elif event.sym == _KEY.TAB:
                     self.aim_next()
+                elif event.sym == _KEY.N1:
+                    self.throw_fireball()
                 elif event.sym == _KEY.G:
                     self.switch_glow()
                 elif event.sym == _KEY.H:
@@ -410,10 +423,16 @@ class MapScreen:
             self.local_camera_y, area.x, area.y, area.width, area.height, frame,
             wetness=game.wetness_here,
         )  # fmt: skip
+        # A monster a ball of fire is still flying to is shown where the ball will find it, by the look of the ball.
+        held = self.combat_look.held()
+        monsters = [monster for monster in game.monsters_in_sight if monster not in held]
+        # The fires that burn, and whoever in sight is alight: they light the dark, and get their flames below.
+        fires = [(fire.centre, fire.cells) for fire in game.fires]
+        alight = [creature.place for creature in (game.hero, *monsters) if creature.burning]
         light_local(
             console, self.world, local, game.local_visible, (game.local_x, game.local_y),
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
-            game.clock,
+            game.clock, self.combat_look.lights(fires, alight),
         )  # fmt: skip
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
@@ -427,11 +446,11 @@ class MapScreen:
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
         )  # fmt: skip
         draw_creatures(
-            console, game.monsters_in_sight, self.local_camera_x, self.local_camera_y,
+            console, monsters, self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height,
         )  # fmt: skip
         target = game.target_in_sight
-        if target is not None:
+        if target is not None and target not in held:
             # The monster the player aims at stands on a ground of its own.
             cell = self._on_local_screen(*target.place)
             if cell is not None:
@@ -439,11 +458,12 @@ class MapScreen:
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
-        figures = {game.hero.place} | {monster.place for monster in game.monsters_in_sight}
+        figures = {game.hero.place} | {monster.place for monster in monsters} | set(held.values())
         canvas = Canvas(
             console, game.local_visible, figures, self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height,
         )  # fmt: skip
+        self.combat_look.paint_fires(canvas, fires, alight)
         # The ground warns of every heavy blow that is on its way.
         self.combat_look.paint_warnings(
             canvas, [(blow.cells, game.actions_before(blow), blow.attacker.place) for blow in game.raised]
@@ -636,14 +656,19 @@ class MapScreen:
         game, hero = self.game, self.game.hero
         draw_panel(console, JOURNEY_PANEL, "YOU")
         inner = JOURNEY_PANEL.inner
-        x, y, width = inner.x + 1, inner.y + 1, inner.width - 2
+        # There is a lot to tell about the player: this panel starts on its very first row.
+        x, y, width = inner.x + 1, inner.y, inner.width - 2
         life = max(0, hero.life)
         amount = f"{life}/{hero.kind.life}"
-        console.print(x, y, "Life", fg=TITLE)
+        # While the player is alight, the panel says so where it says "Life", in the colour of fire.
+        console.print(x, y, "Burning" if hero.burning else "Life", fg=ON_FIRE if hero.burning else TITLE)
         console.print(x + width - len(amount), y, amount, fg=TEXT)
-        _draw_bar(console, x, y + 1, width, life / hero.kind.life)
+        colours = (ON_FIRE, ON_FIRE_LOST) if hero.burning else (LIFE, LIFE_LOST)
+        _draw_bar(console, x, y + 1, width, life / hero.kind.life, *colours)
         crossbow = "Crossbow: loaded" if hero.loaded else "Crossbow: empty"
-        lines = [crossbow, f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
+        ready_in = game.fireball_ready_in
+        fireball = "Fireball: ready" if ready_in == 0 else f"Fireball: in {beats(ready_in):.1f}"
+        lines = [crossbow, fireball, f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
         for row, line in enumerate(lines):
             console.print(x, y + 2 + row, line[:width], fg=TEXT)
 
@@ -707,11 +732,14 @@ class MapScreen:
         if tree is not None:
             first, second = tree.name, "Trunk"
         elif corpse is not None:
-            first, second = f"Dead {corpse.kind.name.lower()}", GROUND_NAMES[local.ground_at(x, y)]
+            what = "Burnt" if corpse.burnt else "Dead"
+            first, second = f"{what} {corpse.kind.name.lower()}", GROUND_NAMES[local.ground_at(x, y)]
         else:
             first = GROUND_NAMES[local.ground_at(x, y)]
             second = ""
-            if crown is not None:
+            if game.burns_at((x, y)) and game.local_visible[x, y]:
+                second = "On fire"
+            elif crown is not None:
                 article = "an" if crown.name[0] in "AEIOU" else "a"
                 second = f"Under {article} {crown.name.lower()}"
         return [
@@ -739,6 +767,7 @@ class MapScreen:
         shot = monster.kind.shot
         if shot is not None:
             blow = f"{shot.weapon.capitalize()}: {'ready' if monster.loaded else 'not ready'}"
+        burning = ["Burning"] if monster.burning else []
         raised = game.raised_by(monster)
         if raised is not None:
             actions = game.actions_before(raised)
@@ -748,6 +777,7 @@ class MapScreen:
                 f"Lands in {actions} action{'' if actions == 1 else 's'}",
                 f"A step: {beats(monster.step_ticks):.1f} beats",
                 blow,
+                *burning,
             ]
         return [
             monster.kind.name,
@@ -755,6 +785,7 @@ class MapScreen:
             f"Acts in {game.beats_until(monster):.1f} beats",
             f"A step: {beats(monster.step_ticks):.1f} beats",
             blow,
+            *burning,
         ]
 
     def _draw_monster(self, console: tcod.console.Console, title: str, monster: Creature) -> None:
@@ -766,7 +797,7 @@ class MapScreen:
         console.print(x, y, name, fg=TITLE)
         _draw_bar(console, x, y + 1, width, monster.life / monster.kind.life)
         for row, line in enumerate(lines):
-            console.print(x, y + 2 + row, line[:width], fg=TEXT)
+            console.print(x, y + 2 + row, line[:width], fg=ON_FIRE if line == "Burning" else TEXT)
 
     @staticmethod
     def _draw_fallen(console: tcod.console.Console) -> None:
@@ -809,7 +840,15 @@ class MapScreen:
             console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=colour)
 
 
-def _draw_bar(console: tcod.console.Console, x: int, y: int, width: int, part: float) -> None:
+def _draw_bar(
+    console: tcod.console.Console,
+    x: int,
+    y: int,
+    width: int,
+    part: float,
+    full: tuple[int, int, int] = LIFE,
+    empty: tuple[int, int, int] = LIFE_LOST,
+) -> None:
     """Draw a bar of ``width`` cells of which ``part`` (0.0 to 1.0) is full.
 
     Half a cell is the smallest step. Whoever has any life left shows at
@@ -821,7 +860,7 @@ def _draw_bar(console: tcod.console.Console, x: int, y: int, width: int, part: f
         halves = max(1, halves)
     for cell in range(width):
         character = "█" if 2 * cell + 2 <= halves else ("▌" if 2 * cell + 1 <= halves else " ")
-        console.print(x + cell, y, character, fg=LIFE, bg=LIFE_LOST)
+        console.print(x + cell, y, character, fg=full, bg=empty)
 
 
 def _keep_between(value: int, lowest: int, highest: int) -> int:

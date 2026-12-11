@@ -99,6 +99,37 @@ class HeavyBlowLanded:
 
 
 @dataclass(frozen=True)
+class FireballBurst:
+    """A ball of fire flew from the one place to the other and burst there.
+
+    ``cells`` are the cells of the blast, the one where it landed first.
+    ``burning`` are those of them whose ground burns on afterwards. For
+    everyone the blast hit, a ``Burned`` follows.
+    """
+
+    thrower: object
+    from_place: tuple[int, int]
+    at_place: tuple[int, int]
+    cells: tuple[tuple[int, int], ...]
+    burning: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
+class Burned:
+    """Fire took life from a creature that stood on ``at_place``.
+
+    ``blast`` is True when it was the blast of a ball of fire, and False
+    when the creature was alight. ``killed`` is True when it died of it.
+    """
+
+    target: object
+    at_place: tuple[int, int]
+    damage: int
+    killed: bool = False
+    blast: bool = False
+
+
+@dataclass(frozen=True)
 class BossPhaseChanged:
     """A main boss entered a phase of its fight. Phases count from 1."""
 

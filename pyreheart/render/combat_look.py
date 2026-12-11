@@ -22,6 +22,13 @@ The style is light first, plus a few orderly characters. Three things show:
   and breathe, and one of them shows how many actions the player has left.
   With one action left it breathes fast. Whoever raised the blow glows
   with it. When it lands, the cells burst into dust.
+- **A ball of fire.** A bright point flies to its target, with light of
+  its own and hot air behind it. Where it lands it bursts: a front of
+  strokes, a boiling cloud, embers. The ground burns on: flames flicker
+  on every cell and light the dark around them. Whoever is alight
+  flickers in the colours of fire, with a flame over their head. A
+  monster that dies by fire burns bright and falls to ash. Where the fire
+  was, the ground stays black.
 
 Blood and pieces stay where they land for as long as the player is on the
 local map. They are *stains*: marks on the ground, lit like the ground.
@@ -38,7 +45,7 @@ from dataclasses import dataclass
 import numpy as np
 import tcod.console
 
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
+from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, Burned, EventBus, FireballBurst, HeavyBlowLanded
 from pyreheart.local.local_map import LocalMap
 from pyreheart.local.sight import cells_between
 from pyreheart.render.local_view import SEE_THROUGH_OUTER
@@ -54,6 +61,11 @@ NUMBER_DEALT: Colour = (255.0, 255.0, 255.0)
 NUMBER_TAKEN: Colour = (255.0, 150.0, 130.0)
 # The colours of blood, from the bright core of a hit (0.0) to nearly black (1.0).
 _BLOOD = ((0.0, (255, 150, 130)), (0.25, (226, 40, 40)), (0.5, (160, 16, 26)), (0.75, (92, 8, 18)), (1.0, (36, 4, 10)))
+
+# The colours of fire, from its white core (0.0) to what is left when it dies out (1.0).
+_FIRE = ((0.0, (255, 250, 224)), (0.25, (255, 212, 104)), (0.5, (250, 138, 44)), (0.75, (196, 58, 30)), (1.0, (58, 26, 24)))
+SOOT: Colour = (16.0, 13.0, 12.0)  # ground that was burnt
+ASH: Colour = (124.0, 116.0, 110.0)
 
 # The moments of a blow, in seconds after it landed.
 SWING_SECONDS = 0.15  # the arc of the sword: three cells, one after the other
@@ -99,6 +111,28 @@ DUST_BRIGHT: Colour = (255.0, 240.0, 210.0)
 DUST: Colour = (150.0, 124.0, 96.0)
 SLAM_SECONDS = 0.9
 DUST_HANGS = 0.45  # for this part of it, dust hangs over the cells
+# A ball of fire.
+FIREBALL_SPEED = 30.0  # cells a second
+TRAIL_SECONDS = 0.34  # how long the air behind it stays hot
+BALL_LIGHT = (5.0, 0.8)  # the light it carries: how many cells far, and how strong (1.0 is as light as day)
+BLAST_FRONT = 0.07  # for this long the front of the blast shows as strokes pointing outward
+BLAST_BOILS = 0.5  # ... and for this long the cloud boils
+BLAST_SECONDS = 1.5
+BLAST_LIGHT = (9.0, 1.0)
+# The ground that burns.
+FIRE_GROWS = 0.3  # a fire spreads from its middle in this many seconds
+FIRE_DIES = 0.6  # ... and when its time is up it dies down this long
+FIRE_LIGHT = (7.5, 0.85)
+SOOT_AFTER = 0.5  # the ground under a fire starts to blacken
+SOOT_SECONDS = 0.8
+# Whoever is alight.
+BURNING_LIGHT = (3.5, 0.55)
+BURNS_AFTER_BLAST = 0.3  # what the fire takes while the ball still flies shows this long after it landed
+# A death by fire, in seconds after the fire took the last life.
+BURNS_UP = 0.9  # for this long the monster burns bright
+ASH_FALLS = 1.3  # until here it is a cloud of ash; then the heap lies there
+EMBER_UNTIL = 3.5  # an ember keeps rising from the heap
+BURNT_SECONDS = 3.5
 GLOW_STRENGTH = 0.5
 GLOW_REACH = 4.0  # how many cells it creeps in from the edge
 GLOW_SECONDS = 0.7
@@ -111,6 +145,41 @@ def blood(depth: float) -> Colour:
         if depth <= high:
             return _mix(first, second, (depth - low) / (high - low))
     return _BLOOD[-1][1]
+
+
+def fire(depth: float) -> Colour:
+    """A colour of fire: 0.0 is its white core, 1.0 the dark red it dies out in."""
+    return _ramp(_FIRE, depth)
+
+
+def _ramp(stops: tuple, depth: float) -> Colour:
+    depth = min(max(depth, 0.0), 1.0)
+    for (low, first), (high, second) in zip(stops, stops[1:]):
+        if depth <= high:
+            return _mix(first, second, (depth - low) / (high - low))
+    return tuple(float(part) for part in stops[-1][1])
+
+
+def _chance(*numbers: int) -> float:
+    """A number from 0.0 to 1.0 that is always the same for the same whole numbers."""
+    mixed = 0x9E3779B9
+    for number in numbers:
+        mixed = ((mixed ^ (int(number) & 0xFFFFFFFF)) * 668265263) & 0xFFFFFFFF
+        mixed = ((mixed ^ (mixed >> 13)) * 1274126177) & 0xFFFFFFFF
+    return (mixed ^ (mixed >> 16)) / 0xFFFFFFFF
+
+
+def flicker(seed: int, x: float, y: float, seconds: float) -> float:
+    """A number from 0.0 to 1.0 that changes smoothly from place to place and from moment to moment."""
+    corner_x, corner_y, corner_t = math.floor(x), math.floor(y), math.floor(seconds)
+    part_x, part_y, part_t = ((part * part * (3 - 2 * part)) for part in (x - corner_x, y - corner_y, seconds - corner_t))
+    total = 0.0
+    for step_x, weight_x in ((0, 1 - part_x), (1, part_x)):
+        for step_y, weight_y in ((0, 1 - part_y), (1, part_y)):
+            for step_t, weight_t in ((0, 1 - part_t), (1, part_t)):
+                corner = _chance(seed, corner_x + step_x, corner_y + step_y, corner_t + step_t)
+                total += weight_x * weight_y * weight_t * corner
+    return total
 
 
 def envelope(seconds: float, rise: float, hold: float, fall: float) -> float:
@@ -157,6 +226,22 @@ class Stain:
     since: float  # the moment of real time from which it lies there
     strength: float = 1.0  # how much a pool colours the ground
     spreads: float = 0.0  # how many seconds a pool takes to reach that strength
+
+
+@dataclass
+class _Flames:
+    """The flames of a fire on the ground, as they are drawn."""
+
+    cells: tuple[tuple[int, int], ...]
+    born: float  # the moment of real time the flames came up
+    out: float | None = None  # the moment the fire went out, once it has
+
+    def live(self, now: float) -> float:
+        """How high the flames stand: 0.0 before they come up and after they died down, 1.0 in between."""
+        if now < self.born:
+            return 0.0
+        grown = min(1.0, (now - self.born) / FIRE_GROWS)
+        return grown if self.out is None else grown * max(0.0, 1.0 - (now - self.out) / FIRE_DIES)
 
 
 class Canvas:
@@ -265,11 +350,23 @@ class CombatLook:
         self._hurt_at: list[float] = []  # the moments the player was hurt
         # For each place where a number rose: the moment from which the next one can start.
         self._number_free_at: dict[tuple[int, int], float] = {}
+        # The moment the ball of fire that was thrown last lands, and the cells of its blast.
+        self._ball_lands = 0.0
+        self._ball_cells: frozenset[tuple[int, int]] = frozenset()
+        # Whoever the blast of that ball struck, and where they stood: until it lands they are shown there.
+        self._held: dict[object, tuple[int, int]] = {}
+        # The flames of every fire on the ground, by the cell in the middle of it.
+        self._flames: dict[tuple[int, int], _Flames] = {}
+        # The lights of the effects that play: when each began, how long it lasts, and
+        # what tells where it is, how far it shines and how strong it is after so many seconds.
+        self._lights: list[tuple[float, float, Callable[[float], tuple[float, float, float, float]]]] = []
 
     def listen_to(self, events: EventBus) -> None:
         """Subscribe to what happens in a fight."""
         events.subscribe(BlowLanded, self.blow_landed)
         events.subscribe(HeavyBlowLanded, self.heavy_blow_landed)
+        events.subscribe(FireballBurst, self.fireball_burst)
+        events.subscribe(Burned, self.burned)
         events.subscribe(ArrivedOnLocalMap, lambda event: self.clear())
 
     @property
@@ -329,6 +426,142 @@ class CombatLook:
         cells = event.cells
         self._playing.append((self._real_time(), SLAM_SECONDS, lambda canvas, seconds: _slam(canvas, seconds, cells)))
 
+    def fireball_burst(self, event: FireballBurst) -> None:
+        """A ball of fire was thrown: it flies, bursts where it lands, and the ground there burns on."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        start, centre, cells = event.from_place, event.at_place, event.cells
+        way = cells_between(start, centre)
+        flight = len(way) / FIREBALL_SPEED
+        lands = now + flight
+        self._playing.append(
+            (now, flight + TRAIL_SECONDS, lambda canvas, seconds: _fireball(canvas, seconds, start, way))
+        )
+        self._lights.append(
+            (now, flight, lambda seconds: (*way[min(int(seconds * FIREBALL_SPEED), len(way) - 1)], *BALL_LIGHT))
+        )
+        self._playing.append((lands, BLAST_SECONDS, lambda canvas, seconds: _blast(canvas, seconds, centre, cells)))
+        reach, strength = BLAST_LIGHT
+        self._lights.append(
+            (lands, 0.7, lambda seconds: (*centre, reach, strength * envelope(seconds, 0.02, 0.07, 0.6)))
+        )
+        self._ball_lands, self._ball_cells, self._held = lands, frozenset(cells), {}
+        if event.burning:
+            self._flames[centre] = _Flames(event.burning, lands)
+        for x, y in event.burning:
+            # The ground under the fire turns black, and stays black.
+            soot = 0.6 * (0.6 + 0.4 * _chance(1, x, y))
+            self._stain(Stain(x, y, None, SOOT, lands + SOOT_AFTER, soot, SOOT_SECONDS))
+
+    def burned(self, event: Burned) -> None:
+        """Fire took life from someone: the blast of a ball of fire, or the flames they are in."""
+        real_now = self._real_time()
+        self._forget_what_is_over(real_now)
+        target, place, kind = event.target, event.at_place, event.target.kind
+        # The blast hits at the moment the ball lands, though by the rules it has hit already. And
+        # what the fire takes while the ball is still in flight shows a moment after it has landed.
+        in_flight = real_now < self._ball_lands
+        now = real_now if not in_flight else self._ball_lands + (0.0 if event.blast else BURNS_AFTER_BLAST)
+        stands_since = real_now
+        if in_flight and event.blast and not target.is_player:
+            # Until the ball lands whoever it strikes stands where they stood, whatever they did since.
+            self._held[target] = place
+            self._stands(kind, place, real_now, self._ball_lands)
+        elif in_flight and target in self._held:
+            stands_since = self._ball_lands
+        if event.blast and not event.killed:
+            self._playing.append(
+                (now, BLOW_SECONDS, lambda canvas, seconds: _struck(canvas, target.place, seconds, fire))
+            )
+        if self.numbers:
+            colour = NUMBER_TAKEN if target.is_player else NUMBER_DEALT
+            number = _RisingNumber(str(event.damage), colour, place)
+            self._playing.append((self._number_starts(place, now), NUMBER_SECONDS, number))
+        if target.is_player:
+            self._hurt_at.append(now)
+        if not event.killed:
+            return
+        # Until the fire shows, the monster stands there as it did, though by the rules it is dead already.
+        self._stands(kind, place, stands_since, now)
+        self._playing.append(
+            (now, BURNT_SECONDS, lambda canvas, seconds: _death_by_fire(canvas, seconds, kind, place))
+        )
+        self._lights.append((now, BURNS_UP, lambda seconds: (*place, 5.0, 0.8 * (1.0 - seconds / BURNS_UP))))
+        self._falling.append((place, now + ASH_FALLS))
+        # The heap of ash lies on blackened ground.
+        x, y = place
+        for off_x, off_y, soot in ((0, 0, 0.6), (-1, 0, 0.35), (1, 0, 0.35), (0, 1, 0.35)):
+            self._stain(Stain(x + off_x, y + off_y, None, SOOT, now + BURNS_UP, soot))
+
+    def _stands(self, kind: object, place: tuple[int, int], since: float, until: float) -> None:
+        """Show a monster of this kind on a place for a while, whatever the rules say about it by now."""
+        if until > since:
+            self._playing.append(
+                (since, until - since, lambda canvas, seconds: canvas.put(*place, kind.letter, kind.colour, over=True))
+            )
+
+    def held(self) -> dict[object, tuple[int, int]]:
+        """The monsters a ball of fire is on its way to, and where each stood when it was thrown.
+
+        By the rules the ball has burst already and they may have moved
+        since. Until it is seen to land they are shown where they stood,
+        and not where they are.
+        """
+        if self._real_time() >= self._ball_lands:
+            self._held = {}
+        return dict(self._held)
+
+    def lights(
+        self, fires: list[tuple[tuple[int, int], tuple]], alight: list[tuple[int, int]]
+    ) -> list[tuple[float, float, float, float]]:
+        """Everything that gives light like a fire at this moment, for ``light_local``.
+
+        ``fires`` are the fires that burn on the ground, each as the cell
+        in its middle and its cells; ``alight`` are the places of the
+        creatures in sight that show as alight (see ``held``). Every light
+        is where it is, how many cells far it shines, and how strong it is.
+        """
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        self._keep_flames(fires, now)
+        lights = [light(now - began) for began, lasts, light in self._lights if 0 <= now - began < lasts]
+        reach, strength = FIRE_LIGHT
+        for (x, y), flames in self._flames.items():
+            live = flames.live(now)
+            if live > 0:
+                wavers = 0.82 + 0.3 * flicker(21, x, y, (now - flames.born) * 3.4)
+                lights.append((x, y, reach, min(1.0, strength * wavers * live)))
+        reach, strength = BURNING_LIGHT
+        for x, y in alight:
+            lights.append((x, y, reach, strength * (0.75 + 0.5 * flicker(201, x, y, now * 6))))
+        return lights
+
+    def paint_fires(
+        self, canvas: Canvas, fires: list[tuple[tuple[int, int], tuple]], alight: list[tuple[int, int]]
+    ) -> None:
+        """Draw the flames on the ground that burns, and on whoever is alight.
+
+        The arguments are those of ``lights``. Call this after the figures are drawn.
+        """
+        now = self._real_time()
+        self._keep_flames(fires, now)
+        for flames in self._flames.values():
+            _fire_on_the_ground(canvas, now - flames.born, flames.cells, flames.live(now))
+        for place in alight:
+            _alight(canvas, now, place)
+
+    def _keep_flames(self, fires: list[tuple[tuple[int, int], tuple]], now: float) -> None:
+        """Bring the flames in line with the fires that burn: a fire that is gone dies down, and is forgotten."""
+        burning = {centre for centre, _ in fires}
+        for centre, cells in fires:
+            if centre not in self._flames or self._flames[centre].out is not None:
+                self._flames[centre] = _Flames(cells, now)  # a fire nobody saw being lit
+        for centre, flames in list(self._flames.items()):
+            if centre not in burning and flames.out is None and now >= flames.born:
+                flames.out = now
+            if flames.out is not None and now - flames.out >= FIRE_DIES:
+                del self._flames[centre]
+
     def paint_warnings(self, canvas: Canvas, warnings: list[tuple[tuple, int, tuple[int, int]]]) -> None:
         """Draw the heavy blows that are on their way.
 
@@ -362,11 +595,12 @@ class CombatLook:
         """Lay a stain down. A cell holds one pool and one character at most.
 
         Where the same lies already, it stays as it is: a pool does not
-        spread twice. Another character takes the place of the old one.
+        spread twice. Another character takes the place of the old one,
+        and so does a pool of another colour: soot over blood, blood over soot.
         """
         key = (stain.x, stain.y, stain.character is None)
         lying = self._stains.get(key)
-        if lying is None or lying.character != stain.character:
+        if lying is None or lying.character != stain.character or lying.colour != stain.colour:
             self._stains[key] = stain
 
     def _forget_what_is_over(self, now: float) -> None:
@@ -374,6 +608,7 @@ class CombatLook:
         self._number_free_at = {place: moment for place, moment in self._number_free_at.items() if moment > now}
         self._falling = [(place, lies) for place, lies in self._falling if now < lies]
         self._hurt_at = [moment for moment in self._hurt_at if now - moment < GLOW_SECONDS]
+        self._lights = [light for light in self._lights if now - light[0] < light[1]]
 
     def still_falling(self) -> set[tuple[int, int]]:
         """The places where a monster is dying right now: its corpse does not lie there yet."""
@@ -455,17 +690,17 @@ def _piece_at(place: tuple[int, int], towards: tuple[int, int], side: int, step:
     return x + step_x * step + side_x * sideways, y + step_y * step + side_y * sideways
 
 
-def _struck(canvas: Canvas, place: tuple[int, int], seconds: float) -> None:
-    """Whoever stands on the place was hit: a white flash, then red that fades."""
+def _struck(canvas: Canvas, place: tuple[int, int], seconds: float, colours: Callable[[float], Colour] = blood) -> None:
+    """Whoever stands on the place was hit: a white flash, then red that fades. Hit by fire, the colours are those of fire."""
     if seconds < 0:
         return
     if seconds < FLASH_SECONDS:
         canvas.tint(*place, WHITE, 1.0)
-        canvas.wash(*place, blood(0.3), 0.7)
+        canvas.wash(*place, colours(0.3), 0.7)
     else:
         fading = envelope(seconds - FLASH_SECONDS, 0.0, 0.05, 0.35)
-        canvas.tint(*place, blood(0.3), 0.85 * fading)
-        canvas.wash(*place, blood(0.6), 0.45 * fading)
+        canvas.tint(*place, colours(0.3), 0.85 * fading)
+        canvas.wash(*place, colours(0.6), 0.45 * fading)
 
 
 def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
@@ -502,6 +737,108 @@ def _arrow(canvas: Canvas, seconds: float, start: tuple[int, int], way: list[tup
         if at - back >= 0:
             canvas.put(*way[at - back], stroke(step_x, step_y), WOOD)
     canvas.put(*way[at], ARROW_HEADS[facing], WHITE)
+
+
+def _fireball(canvas: Canvas, seconds: float, start: tuple[int, int], way: list[tuple[int, int]]) -> None:
+    """Draw a ball of fire in flight, ``seconds`` after it left ``start``, and the hot air it leaves behind."""
+    tail = stroke(way[-1][0] - start[0], way[-1][1] - start[1])
+    for number, (x, y) in enumerate(way[:-1]):
+        age = seconds - (number + 1) / FIREBALL_SPEED  # how long ago the ball left this cell
+        if not 0 <= age < TRAIL_SECONDS:
+            continue
+        heat = (1 - age / TRAIL_SECONDS) ** 1.6
+        canvas.wash(x, y, fire(0.3 + 0.55 * (1 - heat)), 0.62 * heat)
+        if age < 0.1:
+            canvas.put(x, y, tail, fire(0.12 + 3 * age))
+        if number % 3 == 1 and age > 0.08:
+            # An ember peels off, drifts aside and dies.
+            side = -1 if (number // 3) % 2 else 1
+            far = 1 if age < 0.24 else 2
+            canvas.put(x, y + side * far, "'" if age < 0.24 else "·", fire(0.3 + 1.4 * age))
+    at = int(seconds * FIREBALL_SPEED)
+    if at < len(way):
+        canvas.wash(*way[at], fire(0.22), 0.95)
+        canvas.put(*way[at], "●", fire(0.0))
+
+
+def _blast(canvas: Canvas, seconds: float, centre: tuple[int, int], cells: tuple) -> None:
+    """Draw a ball of fire bursting, ``seconds`` after it landed: a front, a boiling cloud, embers."""
+    centre_x, centre_y = centre
+    for x, y in cells:
+        far = math.hypot(x - centre_x, y - centre_y)
+        age = seconds - 0.05 * far  # the blast reaches the cells around the middle a moment later
+        if age < 0:
+            continue
+        part = age / 1.3
+        if part < 1:
+            canvas.wash(x, y, fire(min(1.0, 0.9 * part + 0.15 * far)), 0.95 * (1 - part) ** 1.5)
+            if (x, y) not in canvas.figures:
+                canvas.tint(x, y, fire(min(1.0, 0.7 * part + 0.15 * far)), 0.95 * (1 - part) ** 1.5)
+        if age < BLAST_FRONT and far > 0:
+            canvas.put(x, y, stroke(x - centre_x, y - centre_y), fire(0.0))
+        elif age < BLAST_BOILS:
+            thick = (1 - age / BLAST_BOILS) * (1.15 - far / 2.2) + 0.25 * (flicker(5, x * 0.9, y * 0.9, seconds * 6) - 0.5)
+            if thick > 0.3:
+                character = "▓" if thick > 0.8 else ("▒" if thick > 0.55 else "░")
+                canvas.put(x, y, character, fire(0.02 + 0.3 * age / BLAST_BOILS))
+        if (x + 2 * y) % 3 == 0 and 0.45 < age < BLAST_SECONDS:
+            # An ember rises from the cloud and cools.
+            lift = 1 + int((age - 0.45) / 0.3)
+            canvas.put(x, y - lift, "'" if age < 0.9 else "·", fire(0.25 + 0.5 * (age - 0.45)))
+
+
+def _fire_on_the_ground(canvas: Canvas, seconds: float, cells: tuple, live: float) -> None:
+    """Draw the flames on ground that burns, ``seconds`` after they came up. ``live`` is how high they stand."""
+    if live <= 0:
+        return
+    burning = set(cells)
+    for x, y in cells:
+        heat = flicker(41, x * 0.7, y * 0.7 + seconds * 1.5, seconds * 1.4)
+        canvas.wash(x, y, fire(0.78 - 0.5 * heat), (0.5 + 0.45 * heat) * live)
+        if (x, y) not in canvas.figures:
+            # What grows or lies there glows in the fire: a shade hotter than the flames around it.
+            canvas.tint(x, y, fire(0.6 - 0.5 * heat), (0.5 + 0.45 * heat) * live)
+        first, second = _chance(31, x, y), _chance(32, x, y)
+        phase = (seconds * (0.9 + 0.5 * first) + second) % 1.0
+        if heat > 0.42 and phase < 0.7 * live:
+            # A flame leaps up and sinks back: every cell in its own time.
+            character = "▲" if phase < 0.3 else ("^" if phase < 0.55 else "'")
+            canvas.put(x, y, character, fire(0.05 + 0.5 * phase))
+        if (x, y - 1) not in burning and (x + y) % 2 == 0:
+            # Embers leave the top of the fire.
+            rise = (seconds * 1.6 + first * 3) % 3.0
+            if rise < 2.0 * live:
+                canvas.put(x, y - 1 - int(rise), "'" if rise < 1 else "·", fire(0.3 + 0.25 * rise))
+
+
+def _alight(canvas: Canvas, now: float, place: tuple[int, int]) -> None:
+    """Draw whoever stands on the place as alight: they flicker in the colours of fire, a flame over their head."""
+    x, y = place
+    wavers = flicker(201, x, y, now * 6)
+    canvas.tint(x, y, _mix(fire(0.45), fire(0.12), wavers), 0.8)
+    canvas.wash(x, y, fire(0.72), 0.4 + 0.3 * wavers)
+    phase = (now * 2.4) % 1.0
+    canvas.put(x, y - 1, "^" if phase < 0.5 else "'", fire(0.15 + 0.6 * phase))
+
+
+def _death_by_fire(canvas: Canvas, seconds: float, kind: object, place: tuple[int, int]) -> None:
+    """Draw the death of a monster by fire, ``seconds`` after the fire took its last life."""
+    x, y = place
+    if seconds < BURNS_UP:
+        # It burns bright, and darker as it burns up.
+        part = seconds / BURNS_UP
+        wavers = flicker(301, x, y, seconds * 9)
+        canvas.put(x, y, kind.letter, _mix(fire(0.15), fire(0.6), part * (0.6 + 0.4 * wavers)), over=True)
+        canvas.wash(x, y, fire(0.55 + 0.3 * seconds), 0.8 * (1 - part))
+        canvas.put(x, y - 1, "^" if (seconds * 6) % 1 < 0.5 else "'", fire(0.2 + 0.6 * seconds))
+        return
+    if seconds < ASH_FALLS:
+        canvas.put(x, y, "░", ASH, over=True)
+    if seconds < EMBER_UNTIL:
+        # An ember keeps rising from the heap, greyer every time.
+        rise = ((seconds - BURNS_UP) * 1.4) % 3
+        cooled = min(1.0, (seconds - BURNS_UP) / (EMBER_UNTIL - BURNS_UP))
+        canvas.put(x, y - 1 - int(rise), "'" if rise < 1.5 else "·", _mix(fire(0.5), ASH, cooled))
 
 
 def _warning(canvas: Canvas, now: float, cells: tuple, actions: int, attacker_place: tuple[int, int]) -> None:

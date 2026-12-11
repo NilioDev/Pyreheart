@@ -23,6 +23,10 @@ to the player it shoots; without one it goes where it has one. After every
 shot it has to make its weapon ready again, and before it does, it steps
 back once when the player has come close.
 
+No monster walks into a fire. A hunter goes around it, or waits at its
+edge when there is no way around. Whoever stands in a fire gets out: a
+hunter by the shortest way to the player, an archer away from them.
+
 ``take_turn`` does one action and returns how many ticks it took. The
 timeline (see timeline.py) then knows when the monster is next.
 """
@@ -98,21 +102,36 @@ def _hunt(game: "Game", monster: Creature) -> int:
             return game.raise_blow(monster, hero.place)
         game.blow(monster, hero)
         return monster.blow_ticks
-    # Around the monsters that stand next to the player already: so a pack
-    # ends up all around the player, not in a row behind the first. Where
-    # there is no way around them, it walks up behind them.
-    steps = game.steps_to_hero()
-    if steps[monster.place] == NO_WAY:
-        steps = game.steps_to_hero(through_the_ring=True)
-    step = _downhill(game, monster, steps)
+    step = _towards_the_player(game, monster)
     if step is not None:
         monster.x, monster.y = step
     return monster.step_ticks
 
 
+def _towards_the_player(game: "Game", monster: Creature) -> tuple[int, int] | None:
+    """The next step of the shortest way to the player, if there is one.
+
+    Around the monsters that stand next to the player already: so a pack
+    ends up all around the player, not in a row behind the first. Where
+    there is no way around them, it walks up behind them. And around
+    ground that burns, unless the monster stands in the fire itself.
+    """
+    in_a_fire = game.burns_at(monster.place)
+    steps = game.steps_to_hero(through_fire=in_a_fire)
+    if steps[monster.place] == NO_WAY:
+        steps = game.steps_to_hero(through_the_ring=True, through_fire=in_a_fire)
+    return _downhill(game, monster, steps)
+
+
 def _hunt_from_afar(game: "Game", monster: Creature) -> int:
     """Shoot the player, make the weapon ready again, or go where there is a line of fire."""
     hero, shot = game.hero, monster.kind.shot
+    if game.burns_at(monster.place):
+        # Out of the fire first, away from the player. In the middle of it every cell around burns: then through it.
+        step = _away_from(game, monster, hero.place) or _away_from(game, monster, hero.place, through_fire=True)
+        if step is not None:
+            monster.x, monster.y = step
+            return monster.step_ticks
     if not monster.loaded:
         close = max(abs(hero.x - monster.x), abs(hero.y - monster.y)) < KEEPS_AWAY
         step = _away_from(game, monster, hero.place) if close and not monster.stepped_back else None
@@ -126,30 +145,36 @@ def _hunt_from_afar(game: "Game", monster: Creature) -> int:
     if game.line_of_fire(shot, monster.place, hero.place) is not None:
         game.shoot(monster, hero.place)
         return monster.ticks_for(shot.shoot_ticks, Speed.ATTACK)
-    step = _to_a_line_of_fire(game, monster)
-    if step is None:
-        steps = game.steps_to_hero()
-        if steps[monster.place] == NO_WAY:
-            steps = game.steps_to_hero(through_the_ring=True)
-        step = _downhill(game, monster, steps)
+    step = _to_a_line_of_fire(game, monster) or _towards_the_player(game, monster)
     if step is not None:
         monster.x, monster.y = step
     return monster.step_ticks
 
 
-def _free_cells_around(game: "Game", monster: Creature) -> list[tuple[int, int]]:
+def _free_cells_around(game: "Game", monster: Creature, through_fire: bool = False) -> list[tuple[int, int]]:
+    """The cells around the monster it can step to: nobody stands there, and the ground does not burn."""
     cells = [(monster.x + step_x, monster.y + step_y) for step_x, step_y in AROUND]
-    return [cell for cell in cells if game.local.can_stand(*cell) and game.creature_at(*cell) is None]
+    cells = [cell for cell in cells if game.local.can_stand(*cell) and game.creature_at(*cell) is None]
+    return cells if through_fire else [cell for cell in cells if not game.burns_at(cell)]
 
 
-def _away_from(game: "Game", monster: Creature, place: tuple[int, int]) -> tuple[int, int] | None:
-    """The free cell around the monster that is furthest from a place, if it is further than the monster is now."""
+def _away_from(
+    game: "Game", monster: Creature, place: tuple[int, int], through_fire: bool = False
+) -> tuple[int, int] | None:
+    """The free cell around the monster that is furthest from a place.
+
+    None when no free cell is further from it than the monster is now.
+    A monster that stands in a fire takes any cell that does not burn.
+    """
     def far(cell: tuple[int, int]) -> float:
         return float(np.hypot(cell[0] - place[0], cell[1] - place[1]))
 
-    cells = _free_cells_around(game, monster)
+    cells = _free_cells_around(game, monster, through_fire)
     best = max(cells, key=far, default=None)
-    return best if best is not None and far(best) > far(monster.place) else None
+    if best is None:
+        return None
+    gets_out = game.burns_at(monster.place) and not game.burns_at(best)
+    return best if gets_out or far(best) > far(monster.place) else None
 
 
 def _to_a_line_of_fire(game: "Game", monster: Creature) -> tuple[int, int] | None:
@@ -167,10 +192,8 @@ def _downhill(game: "Game", monster: Creature, steps: np.ndarray) -> tuple[int, 
     monster is now.
     """
     best, closest = None, int(steps[monster.x, monster.y])
-    for step_x, step_y in AROUND:
-        x, y = monster.x + step_x, monster.y + step_y
-        if not game.local.can_stand(x, y) or game.creature_at(x, y) is not None:
-            continue
+    for x, y in _free_cells_around(game, monster, through_fire=True):
+        # ``steps`` knows about the fire already: on a map that leads around it, burning ground has no way.
         if int(steps[x, y]) < closest:
             best, closest = (x, y), int(steps[x, y])
     return best
@@ -189,6 +212,12 @@ def _walk_on(game: "Game", monster: Creature) -> bool:
     """Take the next step of the monster's path. False when there is none, or someone is in the way."""
     if not monster.path:
         return False
+    if game.burns_at(monster.path[0]) and not game.burns_at(monster.place):
+        # A fire came to lie on its way: around it, or wait where it is until the fire is out.
+        around = game.way_between(monster.place, monster.path[-1])
+        if not around:
+            return True
+        monster.path = around
     x, y = monster.path[0]
     if game.creature_at(x, y) is not None:
         return False

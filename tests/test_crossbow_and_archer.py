@@ -261,7 +261,7 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
 
     console = drawn()
     assert "Crossbow: loaded" in text_of(console, 0, 35, 20, 10)
-    assert "F shoot or reload   Tab aim" in text_of(console, 20, 35, 38, 10)
+    assert "F crossbow  Tab aim  1 fireball" in text_of(console, 20, 35, 38, 10)
     # Tab aims: the last panel shows the monster, and it stands on a ground of its own.
     screen.handle_event(key(tcod.event.KeySym.TAB))
     assert game.target is near and ground_under(near) == TARGET_BACK and ground_under(far) != TARGET_BACK
