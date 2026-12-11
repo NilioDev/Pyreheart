@@ -42,6 +42,7 @@ from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
+from pyreheart.render.local_sun import sun_at
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
 from pyreheart.render.local_view import draw_corpses, draw_creatures, draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
@@ -133,6 +134,9 @@ AIM_BLOCKED = (214, 60, 52)  # ... and when something is in the way or it is too
 AIM_BLAST = (255, 140, 40)  # the cells a ball of fire would burst on
 AIM_LINE_STRENGTH, AIM_BLAST_STRENGTH = 0.3, 0.4
 REACH_STRENGTH = 0.3  # how strongly the circle of a chant's reach colours the ground
+# The shadows of the trees follow the sun in this many steps of its way and its strength.
+SUN_STEPS = 12
+SUN_STAYS_MINUTES = 5  # and the look stays at least this many game minutes
 PLAYTEST_HINT = "F1 opens the test list."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
@@ -660,19 +664,29 @@ class MapScreen:
         self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
 
     def _local_cells(self) -> tuple:
-        """The look of the whole local map in this season, worked out once and kept.
+        """The look of the whole local map in this season and this light, worked out once and kept.
 
-        It is worked out again for another map, or when the season has
-        changed enough to see (see ``season_of_region``).
+        It is worked out again for another map, when the season has changed
+        enough to see (see ``season_of_region``), or when the sun has moved
+        enough to see: working it out takes a moment, so not at every step.
         """
-        local = self.game.local
-        season = season_of_region(
-            self.world, local.region_x, local.region_y, self.game.clock.year_phase_today
+        game = self.game
+        local = game.local
+        season = season_of_region(self.world, local.region_x, local.region_y, game.clock.year_phase_today)
+        sun = sun_at(
+            self.world, local.region_x, local.region_y, game.clock, float(game.weather_here.cloud[0, 0])
         )
+        # The sun in steps too small to see: the look stays until it is a step further.
+        light = (
+            round(sun.away[0] * SUN_STEPS), round(sun.away[1] * SUN_STEPS), round(sun.length * 4.0),
+            round(sun.strength * SUN_STEPS), round(sun.moon * SUN_STEPS),
+        )  # fmt: skip
         kept = self._local_cells_of
-        if kept is None or kept[0] is not local or kept[1] != season:
-            self._local_cells_drawn = local_cells(local, season)
-            self._local_cells_of = (local, season)
+        minutes = game.clock.minutes
+        moved = kept is not None and kept[2] != light and abs(minutes - kept[3]) >= SUN_STAYS_MINUTES
+        if kept is None or kept[0] is not local or kept[1] != season or moved:
+            self._local_cells_drawn = local_cells(local, season, sun)
+            self._local_cells_of = (local, season, light, minutes)
         return self._local_cells_drawn
 
     def _draw_reach(self, console: tcod.console.Console, centre: tuple[int, int], reach: int, colour: tuple) -> None:

@@ -57,6 +57,7 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/grid.py`: helpers for distances, connected areas and walking steps on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
 - `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading, a little colour variation per region, and a last step that softens the colours and lets the characters fade into their ground so the map stays calm.
+- `pyreheart/render/local_sun.py`: where the sun stands over a local map and the shadows the trees throw: west in the morning, short and towards the pole at noon, east in the evening, faint under cloud and by the moon.
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 

@@ -6,9 +6,9 @@ small characters, running water as ≈ and ~, and the grey stone of a ruin.
 Then the trees. A tree is a trunk with a crown around it (see local/trees.py).
 The crown is built from block characters of the font: full cells in the
 green of the tree, and half blocks (▄ ▀ ▌ ▐) that round its corners. Each
-crown is lighter on the side of the light (the north-west, as on the world
-map) and throws a shadow on the ground to the south-east. Every kind of tree
-has its own shape, colours and leaves. The trunk is a brown dot: that is the
+crown is lighter on the side of the sun and throws a shadow on the ground
+away from it, long in the morning and evening and short at noon (see
+local_sun.py). Every kind of tree has its own shape, colours and leaves. The trunk is a brown dot: that is the
 only cell that stops you.
 
 A crown in leaf is not one flat green. Its leaves hang in soft balls, and
@@ -41,6 +41,7 @@ from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
+from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
 from pyreheart.render.local_season import (
     SUMMER, TWIGS, LocalSeason, crown_colours, season_the_ground, snow_on_crown,
 )
@@ -178,13 +179,14 @@ class LocalLook(NamedTuple):
     crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
 
 
-def local_cells(local: LocalMap, season: LocalSeason = SUMMER) -> LocalLook:
+def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
     """Return the look of a whole local map, with and without the crowns of its trees.
 
-    ``season`` is the time of year in the region (see local_season.py).
+    ``season`` is the time of year in the region (see local_season.py), and
+    ``sun`` is where the light comes from (see local_sun.py).
     """
-    with_crowns = _cells(local, True, season)
-    bare = _cells(local, False, season)
+    with_crowns = _cells(local, True, season, sun)
+    bare = _cells(local, False, season, sun)
     crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
     if KEEP_CROWN_EDGE:
         # Only the cells that are all crown fade; the half blocks at the edge stay.
@@ -204,7 +206,7 @@ def _full_crown_cells(local: LocalMap) -> np.ndarray:
 
 
 def _cells(
-    local: LocalMap, crowns: bool, season: LocalSeason = SUMMER
+    local: LocalMap, crowns: bool, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the characters, text colours and ground colours of a whole local map.
 
@@ -238,7 +240,7 @@ def _cells(
     )  # fmt: skip
     _turn_logs(local, characters)
     under_characters, under_text = characters.copy(), text.copy()
-    _draw_trees(local, characters, text, ground_colour, crisp, crowns, season)
+    _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     if crowns and SHOWS_THROUGH:
         through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
         characters[through] = under_characters[through]
@@ -265,10 +267,12 @@ def _draw_trees(
     crisp: np.ndarray,
     crowns: bool = True,
     season: LocalSeason = SUMMER,
+    sun: Sun = FIXED_LIGHT,
 ) -> None:
     """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
 
-    With ``crowns`` False only the shadows and the trunks are drawn.
+    With ``crowns`` False only the shadows and the trunks are drawn. The
+    shadows point away from ``sun`` and the crowns are lighter on its side.
 
     The trees of a local map are in order from small to big, so where two
     crowns overlap the bigger tree is on top. The trunks come last: a small
@@ -293,33 +297,40 @@ def _draw_trees(
     leaf_chance = hash01(derive_seed(local.seed, "leaves in crowns"), xs, ys)
     ball_seed = derive_seed(local.seed, "clumps in crowns")
 
+    # Where the crowns hang, for every kind of shadow: how dark it is and how wide its tree.
+    hanging: dict[tuple[float, int], np.ndarray] = {}
     for tree, (_, _, bare) in zip(trees, seasoned):
         shadow = TREE_LOOKS[tree.kind].shadow
         if bare:
             shadow = 1.0 - (1.0 - shadow) * BARE_SHADOW
+        mask = hanging.setdefault((shadow, tree.reach), np.zeros(local.ground.shape))
         for x, y, block in tree.crown_cells():
-            # The light comes from the north-west, so the shadow falls one cell to the south-east.
-            if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
-                ground_colour[x + 1, y + 1] *= shadow
+            if block in FULL_BLOCKS and local.inside(x, y):
+                mask[x, y] = 1.0
+    ground_colour *= shade_of_crowns(hanging, sun)[..., np.newaxis]
+    light_x, light_y = sun.light
 
-    for number, (tree, shade, (light, dark, bare)) in enumerate(zip(trees if crowns else [], own_shade, seasoned)):
+    # The balls of leaves of every tree: soft noise from 0.0 (a gap) to 1.0 (the top of a ball).
+    # Every tree has its own piece of the noise, so two trees side by side do not share one pattern.
+    # All trees are worked out in one go: that is many times faster than tree by tree.
+    crowns_of = [tree.crown_cells() for tree in (trees if crowns else [])]
+    noise_xs = [x / BALL_OF_LEAVES + number * 7.3 for number, cells in enumerate(crowns_of) for x, _, _ in cells]
+    noise_ys = [y / BALL_OF_LEAVES - number * 3.1 for number, cells in enumerate(crowns_of) for _, y, _ in cells]
+    all_balls = np.clip(0.5 + 1.1 * fractal_noise(np.array(noise_xs), np.array(noise_ys), ball_seed, 2), 0.0, 1.0)
+    first = 0
+
+    for tree, cells, shade, (light, dark, bare) in zip(trees, crowns_of, own_shade, seasoned):
         look = TREE_LOOKS[tree.kind]
         half_reach = tree.reach / 2.0
-        cells = tree.crown_cells()
         whole = {(x, y) for x, y, _ in cells}
-        # The balls of leaves of this tree: soft noise from 0.0 (a gap) to 1.0 (the top of a ball).
-        # Every tree has its own piece of the noise, so two trees side by side do not share one pattern.
-        cell_xs = np.array([x for x, _, _ in cells], dtype=float)
-        cell_ys = np.array([y for _, y, _ in cells], dtype=float)
-        noise = fractal_noise(
-            cell_xs / BALL_OF_LEAVES + number * 7.3, cell_ys / BALL_OF_LEAVES - number * 3.1, ball_seed, 2
-        )
-        balls = np.clip(0.5 + 1.1 * noise, 0.0, 1.0)
+        balls = all_balls[first : first + len(cells)]
+        first += len(cells)
         for (x, y, block), ball in zip(cells, balls):
             if not local.inside(x, y):
                 continue
             # From 1.0 on the side of the light to 0.0 on the side of the shadow.
-            towards_light = float(np.clip(0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach, 0.0, 1.0))
+            lit = light_x * (x - tree.x) + light_y * (y - tree.y)
+            towards_light = min(max(0.5 + 0.25 * 1.4142 * lit / half_reach, 0.0), 1.0)
             plain = (dark + (light - dark) * towards_light) * shade
             crisp[x, y] = True
             if bare:
@@ -334,10 +345,18 @@ def _draw_trees(
                 text[x, y] = green
                 continue
             green *= 1.0 + CROWN_FLECK * (fleck_chance[x, y] - 0.5) * 2.0
-            if (x + 1, y) not in whole or (x, y + 1) not in whole:
-                green *= 1.0 - CROWN_RIM
-            elif (x - 1, y) not in whole or (x, y - 1) not in whole:
-                green *= 1.0 + CROWN_RIM * RIM_IN_THE_LIGHT
+            # The edge of the crown: darker where it faces away from the light, lighter where it faces it.
+            faces = [
+                (step_x * light_x + step_y * light_y) * 1.4142
+                for step_x, step_y in ((1, 0), (0, 1), (-1, 0), (0, -1))
+                if (x + step_x, y + step_y) not in whole
+            ]
+            away = min(max(-min(faces, default=0.0), 0.0), 1.0)
+            facing = min(max(max(faces, default=0.0), 0.0), 1.0)
+            if away > 0.0:
+                green *= 1.0 - CROWN_RIM * away
+            elif facing > 0.0:
+                green *= 1.0 + CROWN_RIM * RIM_IN_THE_LIGHT * facing
             green = np.clip(green, plain * CROWN_STAYS[0], plain * CROWN_STAYS[1])
             green = snow_on_crown(green, tree.kind, float(snow_chance[x, y]), towards_light, season)
             stir = float(fleck_chance[x, y])
