@@ -6,7 +6,7 @@ import numpy as np
 import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.creatures import PLAYER, Corpse, Creature, Mood
+from pyreheart.game.creatures import PLAYER, Corpse, Creature, HeavyBlow, Mood, RaisedBlow, cells_of_blow
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
@@ -15,6 +15,7 @@ from pyreheart.game.events import (
     CombatStarted,
     DayBroke,
     EventBus,
+    HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
     WeatherChanged,
@@ -22,7 +23,7 @@ from pyreheart.game.events import (
 from pyreheart.game.minds import NOTICE_TICKS, take_turn
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
-from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline
+from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline, actions_before
 from pyreheart.game.travel import (
     can_enter,
     minutes_to_cross,
@@ -112,6 +113,8 @@ class Game:
     monsters: list[Creature] = field(default_factory=list, repr=False, compare=False)
     # What is left of the monsters that died there.
     corpses: list[Corpse] = field(default_factory=list, repr=False, compare=False)
+    # The heavy blows that are on their way: raised, and not landed yet.
+    raised: list[RaisedBlow] = field(default_factory=list, repr=False, compare=False)
     # The monster the player struck last, while it lives: the bar shows how it is doing.
     target: Creature | None = field(default=None, repr=False, compare=False)
     # True when the player has lost all life. The game then waits for ``try_again``.
@@ -224,6 +227,7 @@ class Game:
         self.hero = None
         self.monsters = []
         self.corpses = []
+        self.raised = []
         self.target = None
         self.fallen = False
         self.timeline = None
@@ -296,6 +300,7 @@ class Game:
         self.dice = np.random.default_rng(derive_seed(local.seed, "creatures"))
         self.monsters = []
         self.corpses = []
+        self.raised = []
         self.target = None
         self.fallen = False
         self._steps_to_hero = {}
@@ -353,30 +358,89 @@ class Game:
         minutes = self._hero_acted(self.hero.blow_ticks)
         return Step(moved=False, minutes=minutes, message=None)
 
-    def blow(self, attacker: Creature, target: Creature) -> int:
+    def blow(self, attacker: Creature, target: Creature, heavy: HeavyBlow | None = None) -> int:
         """A blow from close by lands: the target loses life. Returns how much.
 
         Every blow lands; how hard is up to the dice, within what the kind
-        of the attacker can do. Whoever has no life left dies of it.
+        of the attacker can do, or within what its heavy blow does when it
+        is one. Whoever has no life left dies of it.
         """
-        least, most = attacker.kind.damage
+        least, most = attacker.kind.damage if heavy is None else heavy.damage
+        word = attacker.kind.blow if heavy is None else heavy.blow
         damage = int(self.dice.integers(least, most + 1))
         target.life -= damage
         killed = not target.is_alive and not target.is_player
         # Told before anything else changes: whoever shows the blow sees both where they stood.
         self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed))
+        who = "You" if attacker.is_player else f"The {attacker.kind.name.lower()}"
+        whom = "you" if target.is_player else f"the {target.kind.name.lower()}"
+        if killed:
+            # "kill" after "You", "kills" after "The troll"
+            self._tell_again(f"{who} kill{'' if attacker.is_player else 's'} {whom}.")
+            self._dies(target)
+            return damage
+        self._tell_again(f"{who} {word} {whom}.")
         if target.is_player:
-            self._tell_again(f"The {attacker.kind.name.lower()} {attacker.kind.blow} you.")
             if not target.is_alive:
                 self.fallen = True
                 self._tell(YOU_FALL)
-        elif target.is_alive:
-            self._tell_again(f"You {attacker.kind.blow} the {target.kind.name.lower()}.")
+        elif attacker.is_player:
             self._turns_on_the_player(target)
-        else:
-            self._tell_again(f"You kill the {target.kind.name.lower()}.")
-            self._dies(target)
         return damage
+
+    # ----- The heavy blow: seen coming, and landing later -----
+
+    def raise_blow(self, monster: Creature, at_place: tuple[int, int]) -> int:
+        """A monster raises its weapon for its heavy blow, aimed at a cell next to it.
+
+        The blow lands when its wind-up is over, on the cell it was aimed
+        at and the two beside it (see ``cells_of_blow``), whoever stands
+        there by then. Returns how many ticks the monster is busy: until
+        the blow has landed and it has recovered from it.
+        """
+        heavy = monster.kind.heavy_blow
+        cells = tuple(cell for cell in cells_of_blow(monster.place, at_place) if self.local.can_stand(*cell))
+        blow = RaisedBlow(monster, heavy, cells)
+        self.raised.append(blow)
+        self.timeline.put(blow, heavy.wind_up_ticks, Rank.HAPPENING)
+        if self.local_visible[monster.x, monster.y]:
+            self._tell_again(f"The {monster.kind.name.lower()} raises its {heavy.weapon}.")
+        return heavy.wind_up_ticks + heavy.recover_ticks
+
+    def heavy_blow_lands(self, blow: RaisedBlow) -> None:
+        """The moment of a raised blow has come: it hits everyone on its cells, except whoever struck it."""
+        self.raised.remove(blow)
+        attacker = blow.attacker
+        self.events.publish(HeavyBlowLanded(attacker, blow.cells))
+        struck = [self.creature_at(*cell) for cell in blow.cells]
+        struck = [creature for creature in struck if creature is not None and creature is not attacker]
+        for creature in struck:
+            self.blow(attacker, creature, blow.heavy)
+        seen = self.local_visible[attacker.x, attacker.y] or any(self.local_visible[cell] for cell in blow.cells)
+        if not struck and seen:
+            self._tell_again(f"The {blow.heavy.weapon} of the {attacker.kind.name.lower()} slams into the ground.")
+
+    def actions_before(self, blow: RaisedBlow) -> int:
+        """How many ordinary actions the player still has before a raised blow lands.
+
+        This is the number the ground shows. An ordinary action takes the
+        player as long as a step. The last of these actions is the last
+        chance to step off the cells.
+        """
+        return actions_before(self.timeline.ticks_until(blow), self.hero.step_ticks)
+
+    def raised_by(self, monster: Creature) -> RaisedBlow | None:
+        """The heavy blow this monster has raised and that has not landed yet."""
+        return next((blow for blow in self.raised if blow.attacker is monster), None)
+
+    @property
+    def raised_in_sight(self) -> list[RaisedBlow]:
+        """The raised blows the player can see coming: they see who raised it, or a cell it will land on."""
+        visible = self.local_visible
+        return [
+            blow for blow in self.raised
+            if visible[blow.attacker.x, blow.attacker.y] or any(visible[cell] for cell in blow.cells)
+        ]  # fmt: skip
 
     def _turns_on_the_player(self, monster: Creature) -> None:
         """A monster that was struck while it was not hunting turns on the player.
@@ -394,12 +458,17 @@ class Game:
         self.timeline.put(monster, NOTICE_TICKS, Rank.MONSTER)
         if not fight_was_on:
             self.events.publish(CombatStarted())
+        self._calls_its_pack(monster)
 
     def _dies(self, monster: Creature) -> None:
         """A monster dies: it is gone from the map and the timeline, and its corpse stays."""
         fight_was_on = self.in_a_fight
         self.monsters.remove(monster)
         self.timeline.remove(monster)
+        for blow in [blow for blow in self.raised if blow.attacker is monster]:
+            # Whoever dies with its weapon up never brings it down.
+            self.raised.remove(blow)
+            self.timeline.remove(blow)
         self.corpses.append(Corpse(monster.kind, monster.x, monster.y))
         if self.target is monster:
             self.target = None
@@ -449,8 +518,10 @@ class Game:
         """The monsters the player sees right now."""
         return [monster for monster in self.monsters if self.local_visible[monster.x, monster.y]]
 
-    def who_is_next(self, count: int) -> list[Creature]:
+    def who_is_next(self, count: int) -> list[Creature | RaisedBlow]:
         """Forecast who acts next, the player first: the player and the monsters that hunt them.
+
+        A heavy blow that is on its way is in it too, at the moment it lands.
 
         It assumes that everyone keeps doing what they do now at their own
         speed: a monster next to the player keeps striking, the others keep
@@ -465,10 +536,10 @@ class Game:
         timeline.put(hero, 0, Rank.PLAYER)  # only for the forecast: it is the player's turn now
         ahead = timeline.order_ahead(FORECAST_AHEAD, self._pace_of)
         timeline.remove(hero)
-        in_sight = self.monsters_in_sight
+        in_sight, raised = self.monsters_in_sight, self.raised_in_sight
         shown = [
             who for who in ahead
-            if who is hero or (who in in_sight and who.mood is Mood.HUNTING)
+            if who is hero or who in raised or (who in in_sight and who.mood is Mood.HUNTING)
         ]  # fmt: skip
         return shown[:count]
 
@@ -477,7 +548,8 @@ class Game:
         if not isinstance(who, Creature):
             return None  # a happening takes place only once
         if not who.is_player and who.mood is Mood.HUNTING and who.next_to(*self.hero.place):
-            return who.blow_ticks
+            heavy = who.kind.heavy_blow
+            return who.blow_ticks if heavy is None else heavy.wind_up_ticks + heavy.recover_ticks
         return who.step_ticks
 
     def beats_until(self, monster: Creature) -> float:
@@ -496,6 +568,24 @@ class Game:
             self.events.publish(CombatStarted())
         if self.local_visible[monster.x, monster.y]:
             self._tell(f"A {monster.kind.name.lower()} has seen you.")
+        self._calls_its_pack(monster)
+
+    def _calls_its_pack(self, monster: Creature) -> None:
+        """A monster that found the player calls the rest of its pack: they come to where the player is.
+
+        Each of them needs half a beat to prick up its ears, as when it
+        sees the player itself. Whoever of them was after the player
+        already carries on as it was.
+        """
+        called = [mate for mate in monster.pack_mates if mate.mood is Mood.WANDERING]
+        for mate in called:
+            mate.mood = Mood.SEARCHING
+            mate.last_seen = self.hero.place
+            mate.path = self.way_between(mate.place, self.hero.place)
+            self.timeline.remove(mate)
+            self.timeline.put(mate, NOTICE_TICKS, Rank.MONSTER)
+        if called:
+            self._tell(f"The {monster.kind.name.lower()} howls. Its pack comes for you.")
 
     def monster_gave_up(self, monster: Creature) -> None:
         """A monster lost the player for good and wanders again (its mood has changed already)."""

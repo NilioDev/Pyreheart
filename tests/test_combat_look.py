@@ -5,7 +5,7 @@ import tcod.console
 import tcod.event
 
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus
+from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
 from pyreheart.local import Ground, LocalMap
 from pyreheart.render.combat_look import GLOW_SECONDS, STEEL, Canvas, CombatLook, blood, stroke
 from pyreheart.ui.map_screen import GLOW_OFF, MAP_AREA, NUMBERS_ON, MapScreen
@@ -34,6 +34,8 @@ class Stage:
         self.look.listen_to(self.events)
         self.local = field()
         self.figures: set[tuple[int, int]] = set()
+        # The heavy blows on their way: the cells, the actions left, where whoever raised it stands.
+        self.warnings: list[tuple] = []
 
     def blow(self, attacker: Creature, target: Creature, damage=5, killed=False) -> None:
         self.figures = {attacker.place} | (set() if killed else {target.place})
@@ -48,7 +50,9 @@ class Stage:
         console.rgb["bg"][..., :3] = GROUND
         self.look.paint_stains(console, self.local, (10, 10), 0, 0, 0, 0, 40, 20)
         visible = np.ones((40, 20), dtype=bool)
-        self.look.paint(Canvas(console, visible, self.figures, 0, 0, 0, 0, 40, 20))
+        canvas = Canvas(console, visible, self.figures, 0, 0, 0, 0, 40, 20)
+        self.look.paint_warnings(canvas, self.warnings)
+        self.look.paint(canvas)
         self.look.paint_glow(console, 0, 0, 40, 20)
         return console
 
@@ -213,6 +217,62 @@ def test_numbers_of_two_who_hit_each_other_do_not_read_as_one_number():
     shown = stage.at(0.1)
     assert character(shown, 11, 9) == "8" and character(shown, 21, 9) == "3"
     assert character(shown, 12, 12) == "4"  # beside the wolf that stands above the place
+
+
+BLOW_CELLS = ((10, 10), (10, 11), (10, 9))  # a troll at (11, 10) aims at the player at (10, 10)
+
+
+def test_the_ground_warns_of_a_heavy_blow_and_shows_the_actions_left():
+    stage = Stage()
+    stage.figures = {(10, 10), (11, 10)}
+    stage.warnings = [(BLOW_CELLS, 2, (11, 10))]
+    shown = stage.at(0.2)
+    # Every cell of the blow glows red, also the one the player stands on. Further off nothing changes.
+    assert all(redder(ground(shown, *cell)) for cell in BLOW_CELLS)
+    assert ground(shown, 20, 10) == GROUND and character(shown, 10, 10) == "."
+    # The number stands on the first cell of the blow where nobody stands.
+    assert character(shown, 10, 11) == "2" and character(shown, 10, 9) == "."
+    # With one action left it is white on a bright ground, and the ground breathes faster.
+    stage.warnings = [(BLOW_CELLS, 1, (11, 10))]
+    last = stage.at(0.2)
+    assert character(last, 10, 11) == "1" and text(last, 10, 11) == (255, 255, 255)
+    assert sum(ground(last, 10, 11)) > sum(ground(shown, 10, 11))
+    assert {ground(stage.at(seconds), 10, 9) for seconds in (0.0, 0.15, 0.3)} != {ground(last, 10, 9)}
+    # With someone on every cell the number stands above the blow.
+    stage.figures = {(11, 10), *BLOW_CELLS}
+    assert character(stage.at(0.2), 10, 8) == "1"
+
+
+def test_whoever_raised_the_blow_glows_with_it():
+    stage = Stage()
+    stage.figures = {(10, 10), (11, 10)}
+    calm = text(stage.at(0.2), 11, 10)
+    stage.warnings = [(BLOW_CELLS, 2, (11, 10))]
+    assert redder(text(stage.at(0.2), 11, 10), than=calm)
+
+
+def test_a_hit_number_keeps_off_the_cells_that_warn():
+    # The player at (11, 11) hits a troll at (11, 10); the cell above the troll warns of its blow.
+    stage = Stage()
+    stage.look.numbers = True
+    stage.blow(Creature(PLAYER, 11, 11), Creature(TROLL, 11, 10), damage=7)
+    stage.warnings = [(((11, 9), (10, 9), (12, 9)), 2, (11, 10))]
+    shown = stage.at(0.1)
+    assert character(shown, 11, 9) == "2"  # the count of the blow, and no other number on its cells
+    assert [character(shown, x, 9) for x in (10, 12)] == [".", "."]
+    assert character(stage.at(0.32), 11, 8) == "7"  # the hit number shows once it is above them
+
+
+def test_a_heavy_blow_lands_in_dust_that_thins_out():
+    stage = Stage()
+    stage.figures = {(10, 10), (11, 10)}
+    stage.events.publish(HeavyBlowLanded(Creature(TROLL, 11, 10), BLOW_CELLS))
+    first = stage.at(0.03)
+    assert all(sum(ground(first, *cell)) > 500 for cell in BLOW_CELLS)  # a pale flash
+    assert character(first, 10, 11) == "▓" and character(first, 10, 10) == "."  # dust, but never over a figure
+    assert character(stage.at(0.3), 10, 11) == "░"
+    gone = stage.at(1.2)
+    assert all(ground(gone, *cell) == GROUND and character(gone, *cell) == "." for cell in BLOW_CELLS)
 
 
 def test_stains_lie_on_open_ground_and_are_gone_on_a_fresh_map():

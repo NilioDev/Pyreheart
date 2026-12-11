@@ -5,13 +5,18 @@ For now a monster knows three moods:
 - **Wandering.** It has not seen the player. It strolls to a spot nearby,
   rests there for a few beats and picks another spot.
 - **Hunting.** It sees the player and comes for them, by the shortest way,
-  as fast as it can. Next to the player it strikes, blow after blow.
+  as fast as it can. Next to the player it strikes, blow after blow. A
+  monster with a heavy blow raises its weapon there: the blow lands later.
 - **Searching.** It lost sight of the player and walks to where it last saw
   them. If the player is not there either, it gives up and wanders again.
 
 A wandering monster that sees the player is startled for half a beat
 before it comes: whoever sees the other first has a head start. A searching
 monster that finds the player again is not: it was after them already.
+
+A pack keeps together. Its leader wanders where it likes and the others
+pick their spots near the leader. What one of them finds, it calls the
+others to (see ``Game.monster_noticed``).
 
 ``take_turn`` does one action and returns how many ticks it took. The
 timeline (see timeline.py) then knows when the monster is next.
@@ -34,6 +39,7 @@ NOTICE_TICKS = 50  # how long a monster is startled when it first sees the playe
 STROLL = 2  # a wandering monster takes this many times longer over a step
 REST_BEATS = (2, 5)  # how long it rests between two strolls: at least, at most
 WANDER_REACH = 8  # how many cells away it picks its next spot, at most
+PACK_WANDERS_WITHIN = 3  # ... and how many cells from where its leader is going, in a pack
 GIVE_UP_TICKS = 150  # how long it looks around where it lost the player
 
 # The eight cells around a cell, straight ones first: of two equally good
@@ -80,6 +86,8 @@ def _hunt(game: "Game", monster: Creature) -> int:
     """Strike the player from close by, or take one step towards them, around the other monsters if need be."""
     hero = game.hero
     if monster.next_to(hero.x, hero.y):
+        if monster.kind.heavy_blow is not None:
+            return game.raise_blow(monster, hero.place)
         game.blow(monster, hero)
         return monster.blow_ticks
     # Around the monsters that stand next to the player already: so a pack
@@ -133,10 +141,17 @@ def _walk_on(game: "Game", monster: Creature) -> bool:
 
 
 def _somewhere_near(game: "Game", monster: Creature) -> tuple[int, int]:
-    """Pick a cell near the monster that it can stand on (or else the cell it is on)."""
+    """Pick a cell near the monster that it can stand on (or else the cell it is on).
+
+    A monster that follows a leader picks a cell near where its leader is going.
+    """
+    leader = monster.leader
+    around, reach = monster.place, WANDER_REACH
+    if leader is not monster:
+        around, reach = (leader.path[-1] if leader.path else leader.place), PACK_WANDERS_WITHIN
     for _ in range(8):
-        step_x, step_y = (int(step) for step in game.dice.integers(-WANDER_REACH, WANDER_REACH + 1, 2))
-        x, y = monster.x + step_x, monster.y + step_y
+        step_x, step_y = (int(step) for step in game.dice.integers(-reach, reach + 1, 2))
+        x, y = around[0] + step_x, around[1] + step_y
         if game.local.can_stand(x, y):
             return x, y
     return monster.place

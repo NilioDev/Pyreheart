@@ -15,6 +15,10 @@ The style is light first, plus a few orderly characters. Three things show:
 - **The player is hurt.** A red glow creeps in from the edges of the map.
 - **A number**, when they are switched on: how much life the blow took. It
   rises above whoever was hit, a cell at a time, and fades.
+- **A heavy blow that is on its way.** The cells it will land on glow red
+  and breathe, and one of them shows how many actions the player has left.
+  With one action left it breathes fast. Whoever raised the blow glows
+  with it. When it lands, the cells burst into dust.
 
 Blood and pieces stay where they land for as long as the player is on the
 local map. They are *stains*: marks on the ground, lit like the ground.
@@ -31,7 +35,7 @@ from dataclasses import dataclass
 import numpy as np
 import tcod.console
 
-from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus
+from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
 from pyreheart.local.local_map import LocalMap
 from pyreheart.render.local_view import SEE_THROUGH_OUTER
 
@@ -73,6 +77,19 @@ DEATH_SECONDS = 2.0
 # Each piece that flies off: to which side of the blow, how many cells far, and its character.
 PIECES = ((-1, 2, ","), (0, 3, "'"), (1, 2, "."))
 # The red glow along the edge of the map when the player is hurt.
+# The ground under a heavy blow that is on its way.
+DANGER: Colour = (236.0, 44.0, 52.0)
+DANGER_RIM: Colour = (255.0, 132.0, 96.0)
+DANGER_HOT: Colour = (255.0, 150.0, 90.0)  # behind the number, with one action left
+COUNT: Colour = (255.0, 232.0, 204.0)  # the number itself, while there is time
+WARNING_BREATHES = 0.75  # how many times a second the ground breathes ...
+WARNING_HURRIES = 1.7  # ... and with one action left
+WARNING_LIGHT = 2.6  # how many cells around the blow the red light reaches
+# The moment it lands: the cells burst into dust.
+DUST_BRIGHT: Colour = (255.0, 240.0, 210.0)
+DUST: Colour = (150.0, 124.0, 96.0)
+SLAM_SECONDS = 0.9
+DUST_HANGS = 0.45  # for this part of it, dust hangs over the cells
 GLOW_STRENGTH = 0.5
 GLOW_REACH = 4.0  # how many cells it creeps in from the edge
 GLOW_SECONDS = 0.7
@@ -154,6 +171,8 @@ class Canvas:
         height: int,
     ) -> None:
         self.console, self.visible, self.figures = console, visible, figures
+        # The cells that warn of a heavy blow. One of them shows a count, so no other number is written there.
+        self.warned: set[tuple[int, int]] = set()
         self.camera_x, self.camera_y = camera_x, camera_y
         self.x, self.y, self.width, self.height = x, y, width, height
 
@@ -174,10 +193,24 @@ class Canvas:
         self.console.rgb["ch"][cell] = ord(character)
         self.console.rgb["fg"][cell][:3] = _bytes(colour)
 
+    def mark(self, x: int, y: int, character: str, colour: Colour, ground: Colour) -> None:
+        """Put a character on a place on a ground of its own colour: a sign that has to be read."""
+        cell = self.cell(x, y)
+        if cell is None or (x, y) in self.figures:
+            return
+        self.console.rgb["ch"][cell] = ord(character)
+        self.console.rgb["fg"][cell][:3] = _bytes(colour)
+        self.console.rgb["bg"][cell][:3] = _bytes(ground)
+
     def write(self, x: int, y: int, text: str, colour: Colour) -> None:
-        """Write a short text from a place to the east. Like any character, it hides no figure."""
+        """Write a short text from a place to the east.
+
+        Like any character, it hides no figure. It also keeps off the cells
+        that warn of a heavy blow: a number there would read as its count.
+        """
         for number, character in enumerate(text):
-            self.put(x + number, y, character, colour)
+            if (x + number, y) not in self.warned:
+                self.put(x + number, y, character, colour)
 
     def tint(self, x: int, y: int, colour: Colour, amount: float) -> None:
         """Pull the colour of the character on a place towards a colour (0 nothing, 1 fully)."""
@@ -227,6 +260,7 @@ class CombatLook:
     def listen_to(self, events: EventBus) -> None:
         """Subscribe to what happens in a fight."""
         events.subscribe(BlowLanded, self.blow_landed)
+        events.subscribe(HeavyBlowLanded, self.heavy_blow_landed)
         events.subscribe(ArrivedOnLocalMap, lambda event: self.clear())
 
     @property
@@ -267,6 +301,23 @@ class CombatLook:
             x, y = _piece_at(event.at_place, (step_x, step_y), side, reach)
             lands = now + DEATH_FLASH + PIECE_STEP_SECONDS * (reach - 1)
             self._stain(Stain(x, y, character, PIECE, lands))
+
+    def heavy_blow_landed(self, event: HeavyBlowLanded) -> None:
+        """A heavy blow came down: its cells burst into dust."""
+        cells = event.cells
+        self._playing.append((self._real_time(), SLAM_SECONDS, lambda canvas, seconds: _slam(canvas, seconds, cells)))
+
+    def paint_warnings(self, canvas: Canvas, warnings: list[tuple[tuple, int, tuple[int, int]]]) -> None:
+        """Draw the heavy blows that are on their way.
+
+        Each warning is the cells the blow will land on (the one it is
+        aimed at first), how many actions the player has left before it
+        lands, and where whoever raised it stands.
+        """
+        now = self._real_time()
+        for cells, actions, attacker_place in warnings:
+            canvas.warned.update(cells)
+            _warning(canvas, now, cells, actions, attacker_place)
 
     def _number_starts(self, place: tuple[int, int], now: float) -> float:
         """The moment the number of a blow on a place starts to rise.
@@ -412,13 +463,54 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
         _struck(canvas, event.target.place, seconds - STRUCK_AFTER)
 
 
+def _warning(canvas: Canvas, now: float, cells: tuple, actions: int, attacker_place: tuple[int, int]) -> None:
+    """Draw the ground under a heavy blow that is on its way, at this moment of real time."""
+    if not cells:
+        return
+    hot = actions <= 1
+    breath = 0.5 + 0.5 * math.sin(now * math.tau * (WARNING_HURRIES if hot else WARNING_BREATHES))
+    aim_x, aim_y = cells[0]
+    # A red light on the ground around it: also seen from the corner of the eye.
+    reach = int(WARNING_LIGHT) + 1
+    for x in range(aim_x - reach, aim_x + reach + 1):
+        for y in range(aim_y - reach, aim_y + reach + 1):
+            near = 1.0 - math.hypot(x - aim_x, y - aim_y) / WARNING_LIGHT
+            if near > 0 and (x, y) not in cells:
+                canvas.wash(x, y, DANGER, (0.1 + 0.1 * breath) * near)
+    for x, y in cells:
+        canvas.wash(x, y, DANGER_RIM, 0.58 + 0.24 * breath)
+    # Whoever raised the blow glows with it: it is clear whose blow it is.
+    canvas.tint(*attacker_place, DANGER_RIM, 0.25 + 0.45 * breath)
+    # The number: on a cell of the blow where nobody stands, or else above the blow.
+    place = next((cell for cell in cells if cell not in canvas.figures), None)
+    if place is None:
+        place = (aim_x, min(y for _, y in cells) - 1)
+        while place in canvas.figures:
+            place = (place[0], place[1] - 1)
+    ground = _mix(DANGER, DANGER_HOT, breath) if hot else _mix(DANGER, (0.0, 0.0, 0.0), 0.35)
+    canvas.mark(*place, str(actions), WHITE if hot else COUNT, ground)
+
+
+def _slam(canvas: Canvas, seconds: float, cells: tuple) -> None:
+    """Draw a heavy blow coming down, ``seconds`` after it landed: a flash, and dust that thins out."""
+    for number, (x, y) in enumerate(cells):
+        part = seconds / SLAM_SECONDS + 0.06 * number  # the cells do not all fade at the same moment
+        if part >= 1:
+            continue
+        canvas.wash(x, y, _mix(DUST_BRIGHT, DUST, part), 0.95 * (1 - part) ** 0.8)
+        if part < DUST_HANGS:
+            thick = 1 - part / DUST_HANGS
+            character = "▓" if thick > 0.66 else ("▒" if thick > 0.33 else "░")
+            canvas.put(x, y, character, _mix(DUST_BRIGHT, DUST, 0.3 + part))
+
+
 class _RisingNumber:
     """The number of a blow, rising above the place where the blow landed.
 
     It climbs straight up, a cell at a time. Where a figure stands in its
-    way when it starts, it climbs one column to the east or the west of
-    them. It keeps to that column, and it hides nobody: whoever steps into
-    its way afterwards, it passes behind.
+    way when it starts, or the ground warns of a heavy blow, it climbs one
+    column to the east or the west of that. It keeps to that column, and
+    it hides nobody: whoever steps into its way afterwards, it passes behind.
     """
 
     def __init__(self, text: str, colour: Colour, place: tuple[int, int]) -> None:
@@ -444,7 +536,8 @@ class _RisingNumber:
         first = x - (len(self.text) - 1) // 2
         for shift in (0, 1, -1):
             columns = range(first + shift, first + shift + len(self.text))
-            if not any((column, y - 1 - up) in canvas.figures for column in columns for up in range(NUMBER_RISES)):
+            way = {(column, y - 1 - up) for column in columns for up in range(NUMBER_RISES)}
+            if not way & (canvas.figures | canvas.warned):
                 return shift
         return 0
 

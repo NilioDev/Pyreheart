@@ -14,6 +14,12 @@ percentages; nothing else has to know about them.
 Every creature has *life*. A blow takes some of it away; a creature without
 life is dead. What is left of a dead monster is a *corpse*: it stays where
 the monster fell.
+
+Some monsters have a *heavy blow*: a blow that is seen coming. The monster
+raises its weapon first, and the blow lands a while later on the cells it
+was aimed at, whoever stands there by then. Until it lands it is a *raised
+blow*: the ground it will land on warns the player. Wolves live in a
+*pack*: they keep together, and what one of them finds, they all come for.
 """
 
 from dataclasses import dataclass, field
@@ -39,6 +45,17 @@ class Mood(Enum):
 
 
 @dataclass(frozen=True)
+class HeavyBlow:
+    """A blow that is seen coming: first the weapon goes up, a while later the blow lands."""
+
+    weapon: str  # what is raised: "The troll raises its club."
+    blow: str  # what it is called when it lands: "The troll smashes you."
+    wind_up_ticks: int  # how long the weapon is up before the blow lands
+    recover_ticks: int  # how long the monster needs after the blow before it acts again
+    damage: tuple[int, int]  # how much life it takes: at least, at most
+
+
+@dataclass(frozen=True)
 class Kind:
     """What all creatures of one kind have in common."""
 
@@ -54,6 +71,8 @@ class Kind:
     blow: str = "hits"
     blow_ticks: int = TICKS_PER_BEAT
     damage: tuple[int, int] = (1, 1)
+    # The blow that is seen coming, for a kind that has one: it then strikes with nothing else.
+    heavy_blow: HeavyBlow | None = None
 
 
 # These numbers are a first guess. They are tuned at the end of the combat
@@ -61,14 +80,17 @@ class Kind:
 # The player strikes with a sword: two blows fell a wolf, five or six a troll.
 PLAYER = Kind("You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9))
 # A wolf is fast and sees well in the dark; its bite is quick and light.
+# One wolf is no danger. A pack of three around the player is.
 WOLF = Kind(
     "Wolf", "w", (214, 222, 238), step_ticks=60, sight=18, night_sight=14,
-    life=12, blow="bites", blow_ticks=80, damage=(2, 4),
+    life=12, blow="bites", blow_ticks=80, damage=(1, 3),
 )  # fmt: skip
-# A troll is slow and half blind at night; it takes a lot and hits hard.
+# A troll is slow and half blind at night; it takes a lot. Its club comes
+# down two beats after it went up, and takes a third of the player's life.
 TROLL = Kind(
     "Troll", "T", (226, 186, 120), step_ticks=150, sight=14, night_sight=7,
     life=40, blow="hits", blow_ticks=150, damage=(4, 7),
+    heavy_blow=HeavyBlow("club", "smashes", wind_up_ticks=200, recover_ticks=100, damage=(12, 16)),
 )  # fmt: skip
 
 
@@ -92,6 +114,8 @@ class Creature:
     mood: Mood = Mood.WANDERING
     last_seen: tuple[int, int] | None = None  # where it last saw the player
     path: list[tuple[int, int]] = field(default_factory=list)  # the cells it means to walk
+    # The pack it lives in: every member, itself too, the leader first. None for a loner.
+    pack: list["Creature"] | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.life is None:
@@ -132,6 +156,22 @@ class Creature:
         """True when (x, y) is one of the eight cells around this creature."""
         return max(abs(self.x - x), abs(self.y - y)) == 1
 
+    @property
+    def pack_mates(self) -> list["Creature"]:
+        """The others of its pack that are alive."""
+        return [mate for mate in self.pack or [] if mate is not self and mate.is_alive]
+
+    @property
+    def leader(self) -> "Creature":
+        """The one its pack follows: the first of the pack that is alive. A loner leads itself."""
+        return next((mate for mate in self.pack or [] if mate.is_alive), self)
+
+
+def form_pack(members: list[Creature]) -> None:
+    """Make these creatures one pack. The first of them leads."""
+    for member in members:
+        member.pack = members
+
 
 @dataclass(frozen=True)
 class Corpse:
@@ -144,3 +184,34 @@ class Corpse:
     @property
     def place(self) -> tuple[int, int]:
         return self.x, self.y
+
+
+# The eight cells around a cell, in the order of a walk around it.
+_RING = ((0, -1), (1, -1), (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1))
+
+
+def cells_of_blow(from_place: tuple[int, int], at_place: tuple[int, int]) -> tuple[tuple[int, int], ...]:
+    """The cells a heavy blow comes down on: the cell it is aimed at and the two beside it.
+
+    All three lie next to whoever strikes, as an arc in front of them. The
+    cell aimed at is the first.
+    """
+    from_x, from_y = from_place
+    aim = _RING.index((at_place[0] - from_x, at_place[1] - from_y))
+    return tuple((from_x + _RING[(aim + turn) % 8][0], from_y + _RING[(aim + turn) % 8][1]) for turn in (0, -1, 1))
+
+
+@dataclass(eq=False)
+class RaisedBlow:
+    """A heavy blow on its way: the weapon is up, and at a fixed moment it comes down.
+
+    It is a *happening* on the timeline (see timeline.py): when its moment
+    comes, the game lets it land on its cells.
+    """
+
+    attacker: Creature
+    heavy: HeavyBlow
+    cells: tuple[tuple[int, int], ...]  # where it comes down; the cell it was aimed at first
+
+    def __call__(self, game: object) -> None:
+        game.heavy_blow_lands(self)

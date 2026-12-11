@@ -86,6 +86,17 @@ class BlowLanded:
 
 
 @dataclass(frozen=True)
+class HeavyBlowLanded:
+    """A heavy blow came down on a local map, on these cells. It may have hit nobody.
+
+    For everyone it did hit, a ``BlowLanded`` follows.
+    """
+
+    attacker: object
+    cells: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
 class BossPhaseChanged:
     """A main boss entered a phase of its fight. Phases count from 1."""
 

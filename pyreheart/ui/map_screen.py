@@ -28,14 +28,14 @@ from pyreheart.game.clock import (
     describe_duration,
     describe_hour,
 )
-from pyreheart.game.creatures import Creature
+from pyreheart.game.creatures import Creature, RaisedBlow
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local.local_map import GROUND_NAMES
-from pyreheart.render.combat_look import Canvas, CombatLook
+from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
@@ -61,6 +61,7 @@ WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
 LOCAL_MESSAGES_SHOWN = 4  # in a fight a lot is told in a short time
 WHO_IS_NEXT_SHOWN = 8  # how many letters the row of who is next holds
+BLOW_LANDS = "!"  # in that row: the moment a heavy blow lands
 # The bar that shows how much life someone has left.
 LIFE = (204, 52, 52)
 LIFE_LOST = (62, 28, 36)
@@ -411,12 +412,15 @@ class MapScreen:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
         figures = {game.hero.place} | {monster.place for monster in game.monsters_in_sight}
-        self.combat_look.paint(
-            Canvas(
-                console, game.local_visible, figures, self.local_camera_x, self.local_camera_y,
-                area.x, area.y, area.width, area.height,
-            )
+        canvas = Canvas(
+            console, game.local_visible, figures, self.local_camera_x, self.local_camera_y,
+            area.x, area.y, area.width, area.height,
         )  # fmt: skip
+        # The ground warns of every heavy blow that is on its way.
+        self.combat_look.paint_warnings(
+            canvas, [(blow.cells, game.actions_before(blow), blow.attacker.place) for blow in game.raised]
+        )
+        self.combat_look.paint(canvas)
         self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
 
     def _local_cells(self) -> tuple:
@@ -620,17 +624,23 @@ class MapScreen:
         A row of letters, the player first: "@ w w @ w T" means you, the
         wolf twice, you, the wolf, the troll. It is a forecast that assumes
         everyone keeps taking ordinary steps (see ``Game.who_is_next``).
+        A "!" is the moment a heavy blow lands: in "@ @ ! @ T" the player
+        has two actions before it does.
         """
         order = self.game.who_is_next(WHO_IS_NEXT_SHOWN)
         inner = JOURNEY_PANEL.inner
         row = inner.y + inner.height - 2
-        if all(creature.is_player for creature in order):
+        if all(isinstance(who, Creature) and who.is_player for who in order):
             # Nobody is after the player: there is room for the date.
             console.print(inner.x + 1, row, self.game.clock.describe_date(), fg=DIM)
             return
         console.print(inner.x + 1, row, "Who is next", fg=DIM)
-        for place, creature in enumerate(order):
-            console.print(inner.x + 1 + 2 * place, row + 1, creature.kind.letter, fg=creature.kind.colour)
+        for place, who in enumerate(order):
+            if isinstance(who, RaisedBlow):
+                letter, colour = BLOW_LANDS, tuple(int(part) for part in DANGER_RIM)
+            else:
+                letter, colour = who.kind.letter, who.kind.colour
+            console.print(inner.x + 1 + 2 * place, row + 1, letter, fg=colour)
 
     def _location_lines(self) -> list[str]:
         """Tell about the region under the mouse, or else where the player stands."""
@@ -690,12 +700,26 @@ class MapScreen:
 
     def _monster_lines(self, monster: Creature) -> list[str]:
         """What the player can tell about a monster in sight. The first line is its name."""
+        game, heavy = self.game, monster.kind.heavy_blow
+        blow = f"A blow: {beats(monster.blow_ticks):.1f} beats"
+        if heavy is not None:
+            blow = f"{heavy.weapon.capitalize()}: {beats(heavy.wind_up_ticks):.1f} beats"
+        raised = game.raised_by(monster)
+        if raised is not None:
+            actions = game.actions_before(raised)
+            return [
+                monster.kind.name,
+                f"Raises its {heavy.weapon}",
+                f"Lands in {actions} action{'' if actions == 1 else 's'}",
+                f"A step: {beats(monster.step_ticks):.1f} beats",
+                blow,
+            ]
         return [
             monster.kind.name,
             monster.mood.value.capitalize(),
-            f"Acts in {self.game.beats_until(monster):.1f} beats",
+            f"Acts in {game.beats_until(monster):.1f} beats",
             f"A step: {beats(monster.step_ticks):.1f} beats",
-            f"A blow: {beats(monster.blow_ticks):.1f} beats",
+            blow,
         ]
 
     def _draw_monster(self, console: tcod.console.Console, title: str, monster: Creature) -> None:
