@@ -5,7 +5,7 @@ For now a monster knows three moods:
 - **Wandering.** It has not seen the player. It strolls to a spot nearby,
   rests there for a few beats and picks another spot.
 - **Hunting.** It sees the player and comes for them, by the shortest way,
-  as fast as it can. Next to the player it stops. (It cannot attack yet.)
+  as fast as it can. Next to the player it strikes, blow after blow.
 - **Searching.** It lost sight of the player and walks to where it last saw
   them. If the player is not there either, it gives up and wanders again.
 
@@ -77,10 +77,11 @@ def sees(game: "Game", monster: Creature, other: Creature) -> bool:
 
 
 def _hunt(game: "Game", monster: Creature) -> int:
-    """Take one step towards the player, around the other monsters if need be."""
+    """Strike the player from close by, or take one step towards them, around the other monsters if need be."""
     hero = game.hero
     if monster.next_to(hero.x, hero.y):
-        return monster.step_ticks  # it stands ready
+        game.blow(monster, hero)
+        return monster.blow_ticks
     # Around the monsters that stand next to the player already: so a pack
     # ends up all around the player, not in a row behind the first. Where
     # there is no way around them, it walks up behind them.

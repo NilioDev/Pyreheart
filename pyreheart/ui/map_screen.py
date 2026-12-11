@@ -28,6 +28,7 @@ from pyreheart.game.clock import (
     describe_duration,
     describe_hour,
 )
+from pyreheart.game.creatures import Creature
 from pyreheart.game.seasons import temperature_now
 from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
@@ -37,12 +38,12 @@ from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
-from pyreheart.render.local_view import draw_creatures, draw_local, light_local, local_cells
+from pyreheart.render.local_view import draw_corpses, draw_creatures, draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
 from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
-from pyreheart.ui.panels import BACKGROUND, DIM, TEXT, TITLE, Rect, draw_panel
+from pyreheart.ui.panels import BACKGROUND, DIM, FRAME, TEXT, TITLE, Rect, draw_panel
 from pyreheart.worldgen.world import World
 
 MAP_AREA = Rect(0, 0, 80, 35)
@@ -57,7 +58,11 @@ SCROLL_MARGIN = 6
 LOCAL_SCROLL_MARGIN = 12
 WHEEL_STEP = 3  # regions per notch of the mouse wheel
 MESSAGES_SHOWN = 3
+LOCAL_MESSAGES_SHOWN = 4  # in a fight a lot is told in a short time
 WHO_IS_NEXT_SHOWN = 8  # how many letters the row of who is next holds
+# The bar that shows how much life someone has left.
+LIFE = (204, 52, 52)
+LIFE_LOST = (62, 28, 36)
 # Day and night show on the normal map. The other views are charts of the
 # world (height, temperature, rainfall) and keep their colours at any hour.
 LIT_VIEW = "biome"
@@ -90,10 +95,10 @@ KEY_HELP = [
     "F11 fullscreen   Esc quit",
 ]
 LOCAL_KEY_HELP = [
-    "Arrows walk   . wait   Mouse look",
-    "Walk off the edge to leave",
-    "F11 fullscreen   Esc quit",
+    "Arrows walk and strike   . wait",
+    "Mouse look   Edge of map: leave",
 ]
+YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
 _KEY = tcod.event.KeySym
@@ -101,6 +106,8 @@ MOVE_KEYS = {
     _KEY.UP: (0, -1), _KEY.DOWN: (0, 1), _KEY.LEFT: (-1, 0), _KEY.RIGHT: (1, 0),
     _KEY.KP_8: (0, -1), _KEY.KP_2: (0, 1), _KEY.KP_4: (-1, 0), _KEY.KP_6: (1, 0),
     _KEY.KP_7: (-1, -1), _KEY.KP_9: (1, -1), _KEY.KP_1: (-1, 1), _KEY.KP_3: (1, 1),
+    # The same four diagonals for a keyboard without a number pad.
+    _KEY.HOME: (-1, -1), _KEY.PAGEUP: (1, -1), _KEY.END: (-1, 1), _KEY.PAGEDOWN: (1, 1),
 }  # fmt: skip
 WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
 ENTER_KEYS = (_KEY.RETURN, _KEY.KP_ENTER)
@@ -188,6 +195,14 @@ class MapScreen:
             self.local_camera_x = camera_for(local.width, MAP_AREA.width, self.game.local_x)
             self.local_camera_y = camera_for(local.height, MAP_AREA.height, self.game.local_y)
 
+    def try_again(self) -> None:
+        """After the player fell: start again on the same local map."""
+        self.game.try_again()
+        self.look = None
+        local = self.game.local
+        self.local_camera_x = camera_for(local.width, MAP_AREA.width, self.game.local_x)
+        self.local_camera_y = camera_for(local.height, MAP_AREA.height, self.game.local_y)
+
     def _back_on_world_map(self) -> None:
         """After leaving a local map: the light jumps to the hour of now, no glide."""
         self._lit_minutes = float(self.game.clock.minutes)
@@ -243,7 +258,11 @@ class MapScreen:
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
         if isinstance(event, tcod.event.KeyDown):
-            if event.sym in MOVE_KEYS:
+            if self.game.fallen:
+                # The player fell: the game waits until they choose to try again.
+                if event.sym in ENTER_KEYS and not event.repeat:
+                    self.try_again()
+            elif event.sym in MOVE_KEYS:
                 self.walk(*MOVE_KEYS[event.sym])
             elif event.sym in WAIT_KEYS:
                 self.wait()
@@ -287,13 +306,22 @@ class MapScreen:
             self._draw_local_map(console)
         else:
             self._draw_world_map(console)
-        self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
-        if self.game.on_local_map:
-            self._draw_who_is_next(console)
         looking = self.look is not None
         title = "LOOKING AT" if looking else "LOCATION"
-        self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
+        if self.game.on_local_map:
+            self._draw_you(console)
+            self._draw_who_is_next(console)
+            monster = self._monster_shown()
+        else:
+            self._draw_lines(console, JOURNEY_PANEL, "JOURNEY", self._journey_lines())
+            monster = None
+        if monster is not None:
+            self._draw_monster(console, title if looking else "TARGET", monster)
+        else:
+            self._draw_lines(console, LOCATION_PANEL, title, self._location_lines())
         self._draw_messages(console)
+        if self.game.fallen:
+            self._draw_fallen(console)
 
     def _draw_local_map(self, console: tcod.console.Console) -> None:
         """Draw the region the player walks in, up close: its season, weather, light and sight."""
@@ -318,6 +346,10 @@ class MapScreen:
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
             area.x, area.y, frame, flashes=self.animate,
+        )  # fmt: skip
+        draw_corpses(
+            console, game.corpses, game.local.explored, game.local_visible,
+            self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
         )  # fmt: skip
         draw_creatures(
             console, game.monsters_in_sight, self.local_camera_x, self.local_camera_y,
@@ -498,13 +530,29 @@ class MapScreen:
             game.weather_in_words,
             f"Turn {game.turn}",
         ]
-        if game.on_local_map:
-            return lines  # the last lines are for who is next (see ``_draw_who_is_next``)
         return lines + [
             f"Seed {world.seed}",
             f"{world.width} x {world.height} regions",
             f"View: {self.view}",
         ]
+
+    def _draw_you(self, console: tcod.console.Console) -> None:
+        """On a local map the first panel is about the player: life, what they hold, the hour and the weather.
+
+        Its last two rows are for who is next (see ``_draw_who_is_next``).
+        """
+        game, hero = self.game, self.game.hero
+        draw_panel(console, JOURNEY_PANEL, "YOU")
+        inner = JOURNEY_PANEL.inner
+        x, y, width = inner.x + 1, inner.y + 1, inner.width - 2
+        life = max(0, hero.life)
+        amount = f"{life}/{hero.kind.life}"
+        console.print(x, y, "Life", fg=TITLE)
+        console.print(x + width - len(amount), y, amount, fg=TEXT)
+        _draw_bar(console, x, y + 1, width, life / hero.kind.life)
+        lines = ["Sword in hand", f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
+        for row, line in enumerate(lines):
+            console.print(x, y + 2 + row, line[:width], fg=TEXT)
 
     def _draw_who_is_next(self, console: tcod.console.Console) -> None:
         """Show who acts next while a monster the player sees is after them.
@@ -514,10 +562,12 @@ class MapScreen:
         everyone keeps taking ordinary steps (see ``Game.who_is_next``).
         """
         order = self.game.who_is_next(WHO_IS_NEXT_SHOWN)
-        if all(creature.is_player for creature in order):
-            return
         inner = JOURNEY_PANEL.inner
         row = inner.y + inner.height - 2
+        if all(creature.is_player for creature in order):
+            # Nobody is after the player: there is room for the date.
+            console.print(inner.x + 1, row, self.game.clock.describe_date(), fg=DIM)
+            return
         console.print(inner.x + 1, row, "Who is next", fg=DIM)
         for place, creature in enumerate(order):
             console.print(inner.x + 1 + 2 * place, row + 1, creature.kind.letter, fg=creature.kind.colour)
@@ -552,18 +602,13 @@ class MapScreen:
         x, y = self.look or (game.local_x, game.local_y)
         tree, crown = local.tree_at(x, y), local.crown_over(x, y)
         monster = game.monster_in_sight_at(x, y)
+        corpse = game.corpse_at(x, y) if local.explored[x, y] else None
         if monster is not None:
-            return [
-                monster.kind.name,
-                monster.mood.value.capitalize(),
-                f"Acts in {game.beats_until(monster):.1f} beats",
-                f"A step: {beats(monster.step_ticks):.1f} beats",
-                GROUND_NAMES[local.ground_at(x, y)],
-                f"Region {local.region_x}, {local.region_y}",
-                f"Cell   {x}, {y}",
-            ]
+            return self._monster_lines(monster)
         if tree is not None:
             first, second = tree.name, "Trunk"
+        elif corpse is not None:
+            first, second = f"Dead {corpse.kind.name.lower()}", GROUND_NAMES[local.ground_at(x, y)]
         else:
             first = GROUND_NAMES[local.ground_at(x, y)]
             second = f"Under a {crown.name.lower()}" if crown is not None else ""
@@ -576,12 +621,52 @@ class MapScreen:
             f"Cell   {x}, {y}",
         ]
 
+    def _monster_shown(self) -> Creature | None:
+        """The monster the last panel is about: the one the mouse points at, or else the one struck last."""
+        game = self.game
+        if self.look is not None:
+            return game.monster_in_sight_at(*self.look)
+        return game.target_in_sight
+
+    def _monster_lines(self, monster: Creature) -> list[str]:
+        """What the player can tell about a monster in sight. The first line is its name."""
+        return [
+            monster.kind.name,
+            monster.mood.value.capitalize(),
+            f"Acts in {self.game.beats_until(monster):.1f} beats",
+            f"A step: {beats(monster.step_ticks):.1f} beats",
+            f"A blow: {beats(monster.blow_ticks):.1f} beats",
+        ]
+
+    def _draw_monster(self, console: tcod.console.Console, title: str, monster: Creature) -> None:
+        """Fill the last panel with a monster: its name, a bar of its life, and what it is up to."""
+        draw_panel(console, LOCATION_PANEL, title)
+        inner = LOCATION_PANEL.inner
+        x, y, width = inner.x + 1, inner.y + 1, inner.width - 2
+        name, *lines = self._monster_lines(monster)
+        console.print(x, y, name, fg=TITLE)
+        _draw_bar(console, x, y + 1, width, monster.life / monster.kind.life)
+        for row, line in enumerate(lines):
+            console.print(x, y + 2 + row, line[:width], fg=TEXT)
+
+    @staticmethod
+    def _draw_fallen(console: tcod.console.Console) -> None:
+        """Tell in the middle of the map that the player fell, and how to go on."""
+        width, height = max(len(line) for line in YOU_HAVE_FALLEN) + 8, len(YOU_HAVE_FALLEN) + 4
+        x = MAP_AREA.x + (MAP_AREA.width - width) // 2
+        y = MAP_AREA.y + (MAP_AREA.height - height) // 2
+        console.draw_frame(x, y, width, height, fg=FRAME, bg=BACKGROUND)
+        for row, line in enumerate(YOU_HAVE_FALLEN):
+            colour = TITLE if row == 0 else TEXT
+            console.print(x + (width - len(line)) // 2, y + 2 + row, line, fg=colour)
+
     def _draw_messages(self, console: tcod.console.Console) -> None:
         """Show the newest messages, and below them which keys do what."""
         draw_panel(console, MESSAGES_PANEL, "MESSAGES")
         inner = MESSAGES_PANEL.inner
         width = inner.width - 2
-        newest = self.game.messages[-MESSAGES_SHOWN:]
+        shown = LOCAL_MESSAGES_SHOWN if self.game.on_local_map else MESSAGES_SHOWN
+        newest = self.game.messages[-shown:]
         for row, message in enumerate(newest):
             # The newest message is the brightest.
             colour = TEXT if row == len(newest) - 1 else DIM
@@ -601,6 +686,21 @@ class MapScreen:
         for row, line in enumerate(lines[: inner.height - 1]):
             colour = TITLE if row == 0 else TEXT
             console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=colour)
+
+
+def _draw_bar(console: tcod.console.Console, x: int, y: int, width: int, part: float) -> None:
+    """Draw a bar of ``width`` cells of which ``part`` (0.0 to 1.0) is full.
+
+    Half a cell is the smallest step. Whoever has any life left shows at
+    least that half cell.
+    """
+    part = min(max(part, 0.0), 1.0)
+    halves = round(width * 2 * part)
+    if part > 0:
+        halves = max(1, halves)
+    for cell in range(width):
+        character = "█" if 2 * cell + 2 <= halves else ("▌" if 2 * cell + 1 <= halves else " ")
+        console.print(x + cell, y, character, fg=LIFE, bg=LIFE_LOST)
 
 
 def _keep_between(value: int, lowest: int, highest: int) -> int:
