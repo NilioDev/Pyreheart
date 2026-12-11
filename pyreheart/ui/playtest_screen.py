@@ -6,8 +6,9 @@ for the chosen test and what the tester wrote about it.
 
 - Up and Down choose a test.
 - Tab marks it: good, problem, or open again.
-- Whatever is typed is written with the chosen test. Backspace takes a
-  character away.
+- Whatever is typed is written with the chosen test, where the cursor
+  stands. Left, Right, Home and End move the cursor; Backspace and Delete
+  take a character away.
 - F2 copies the whole list as text, to paste it in the chat. It is also
   saved as a text file, in case the copy does not work.
 
@@ -44,7 +45,7 @@ TOLD_ROWS = 3  # rows under the buttons for what the screen tells
 COPY_BUTTON_X = 2
 BACK_BUTTON_X = SCREEN.width - 2 - len(BACK_BUTTON)
 INTRODUCTION = "Try each test in the game. Then mark it here and write what you found."
-KEY_HELP = "Up/Down choose a test   Tab good, problem or open   Type what you found"
+KEY_HELP = "Up/Down choose  Tab good, problem, open  Type what you found  Left/Right cursor"
 STATUS_COLOURS = {OPEN: DIM, GOOD: (140, 220, 130), PROBLEM: (240, 120, 100)}
 CHOSEN_BACK = (38, 38, 56)
 BUTTON = (230, 210, 150)
@@ -52,7 +53,7 @@ COPIED = "Copied. Paste it in the chat with Ctrl+V."
 NOT_COPIED = "Could not copy the list."
 SAVED_AS = "The list is also saved as {path}"
 NOT_SAVED = "Could not save what you wrote: {path}"
-CURSOR = "_"
+NOTES = (255, 255, 255)
 UNKNOWN_CHARACTER = "?"  # shown for a typed character the font does not have
 
 
@@ -78,6 +79,7 @@ class PlaytestScreen:
         self.copy_text = copy_text
         self.progress = load(tests, self.path, package)
         self.chosen = 0
+        self.cursor = len(self.progress.notes[0]) if tests else 0  # where in the notes the next character comes
         self.told: list[str] = []  # the last thing the screen told the tester, a row each
         self._characters: frozenset[int] | None = None
 
@@ -92,8 +94,18 @@ class PlaytestScreen:
                 self.choose(self.chosen - 1)
             elif event.sym in (_KEY.DOWN, _KEY.RETURN, _KEY.KP_ENTER):
                 self.choose(self.chosen + 1)
+            elif event.sym == _KEY.LEFT:
+                self.cursor = max(self.cursor - 1, 0)
+            elif event.sym == _KEY.RIGHT:
+                self.cursor = min(self.cursor + 1, len(self.progress.notes[self.chosen]))
+            elif event.sym == _KEY.HOME:
+                self.cursor = 0
+            elif event.sym == _KEY.END:
+                self.cursor = len(self.progress.notes[self.chosen])
             elif event.sym == _KEY.BACKSPACE:
-                self.write(self.progress.notes[self.chosen][:-1])
+                self.take_away(self.cursor - 1)
+            elif event.sym == _KEY.DELETE:
+                self.take_away(self.cursor)
             elif event.repeat:
                 return True  # the keys below act once, not while they are held down
             elif event.sym == _KEY.TAB:
@@ -101,7 +113,7 @@ class PlaytestScreen:
             elif event.sym == _KEY.F2 or (event.sym == _KEY.C and event.mod & tcod.event.Modifier.CTRL):
                 self.copy()
         elif isinstance(event, tcod.event.TextInput):
-            self.write(self.progress.notes[self.chosen] + event.text)
+            self.type(event.text)
         elif isinstance(event, tcod.event.MouseButtonDown) and event.button == tcod.event.MouseButton.LEFT:
             return self.click(int(event.position[0]), int(event.position[1]))
         return True
@@ -109,6 +121,7 @@ class PlaytestScreen:
     def choose(self, number: int) -> None:
         """Choose a test of the list; past either end the first or the last stays chosen."""
         self.chosen = min(max(number, 0), len(self.tests) - 1)
+        self.cursor = len(self.progress.notes[self.chosen])
 
     def mark_next(self) -> None:
         """Give the chosen test its next mark: open, good, problem, and open again."""
@@ -117,6 +130,21 @@ class PlaytestScreen:
         statuses = self.progress.statuses
         statuses[self.chosen] = STATUSES[(STATUSES.index(statuses[self.chosen]) + 1) % len(STATUSES)]
         self._keep()
+
+    def type(self, text: str) -> None:
+        """Put typed text in the notes of the chosen test, where the cursor stands."""
+        notes = self.progress.notes[self.chosen]
+        room = NOTES_AT_MOST - len(notes)
+        text = text[: max(room, 0)]
+        self.write(notes[: self.cursor] + text + notes[self.cursor :])
+        self.cursor = min(self.cursor + len(text), len(self.progress.notes[self.chosen]))
+
+    def take_away(self, at: int) -> None:
+        """Take the character at this place out of the notes of the chosen test."""
+        notes = self.progress.notes[self.chosen]
+        if 0 <= at < len(notes):
+            self.write(notes[:at] + notes[at + 1 :])
+            self.cursor = at
 
     def write(self, notes: str) -> None:
         """Set what is written with the chosen test."""
@@ -197,9 +225,15 @@ class PlaytestScreen:
             console.print(x, y + 2 + row, line, fg=TEXT)
         notes_y = y + 2 + STEPS_ROWS + 1
         console.print(x, notes_y, "What you found:", fg=DIM)
-        lines = rows_of_text(self.progress.notes[self.chosen] + CURSOR, width, keep_spaces=True)[-NOTES_ROWS:]
+        # The notes with one more cell at their end, so the cursor can stand behind the last character.
+        lines = rows_of_text(self.progress.notes[self.chosen] + " ", width, keep_spaces=True)[:NOTES_ROWS]
+        before = 0
         for row, line in enumerate(lines):
-            console.print(x, notes_y + 1 + row, line, fg=(255, 255, 255))
+            console.print(x, notes_y + 1 + row, line, fg=NOTES)
+            if before <= self.cursor < before + len(line):
+                cell = (x + self.cursor - before, notes_y + 1 + row)
+                console.rgb["fg"][cell][:3], console.rgb["bg"][cell][:3] = BACKGROUND, NOTES
+            before += len(line)
 
 
 def rows_of_steps(steps: tuple[str, ...], width: int) -> list[str]:

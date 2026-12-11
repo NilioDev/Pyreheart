@@ -224,7 +224,7 @@ def test_the_list_of_this_build_fits_the_screen(tmp_path):
     for test in TESTS:
         assert len(f"12 {test.title}") + 1 + len(PROBLEM) <= LIST.width, test.title
         assert len(rows_of_steps(test.steps, DETAIL.width)) <= STEPS_ROWS, test.title
-    assert len(rows_of_text("w" * NOTES_AT_MOST + "_", DETAIL.width, keep_spaces=True)) <= NOTES_ROWS
+    assert len(rows_of_text("w" * NOTES_AT_MOST + " ", DETAIL.width, keep_spaces=True)) <= NOTES_ROWS
     assert sum(test.counts for test in TESTS) == len(TESTS) - 1 and not TESTS[-1].counts
     # Every test of the list can be drawn.
     screen = PlaytestScreen(folder=tmp_path)
@@ -234,3 +234,38 @@ def test_the_list_of_this_build_fits_the_screen(tmp_path):
         screen.draw(console)
         assert test.title in text_on(console, DETAIL.y)
         assert test.title in text_on(console, LIST.y + number * LIST_STEP)
+
+
+def test_the_cursor_goes_back_into_the_text_to_change_it(tmp_path):
+    screen = PlaytestScreen(THREE, "Test package 1", tmp_path)
+    screen.handle_event(typed("de bal is luid"))
+    for _ in range(4):
+        screen.handle_event(key(KEY.LEFT))
+    screen.handle_event(typed("te "))
+    assert screen.progress.notes[0] == "de bal is te luid"
+    screen.handle_event(key(KEY.HOME))
+    screen.handle_event(key(KEY.LEFT))  # not past the start
+    screen.handle_event(key(KEY.DELETE))
+    screen.handle_event(typed("D"))
+    assert screen.progress.notes[0] == "De bal is te luid"
+    screen.handle_event(key(KEY.RIGHT))
+    screen.handle_event(key(KEY.BACKSPACE))
+    assert screen.progress.notes[0] == "D bal is te luid"
+    screen.handle_event(key(KEY.END))
+    screen.handle_event(key(KEY.RIGHT))  # not past the end
+    screen.handle_event(typed("!"))
+    assert screen.progress.notes[0] == "D bal is te luid!"
+    # The cursor shows as a light cell, and stands at the end of the notes of a test that is chosen.
+    screen.handle_event(key(KEY.HOME))
+    console = new_console()
+    screen.draw(console)
+    cell = (DETAIL.x, DETAIL.y + 2 + STEPS_ROWS + 2)
+    assert tuple(console.rgb["bg"][cell][:3]) == (255, 255, 255) and chr(console.rgb["ch"][cell]) == "D"
+    screen.handle_event(key(KEY.DOWN))
+    screen.handle_event(key(KEY.UP))
+    assert screen.cursor == len(screen.progress.notes[0])
+    # A full field takes no more.
+    screen.handle_event(typed("x" * 1000))
+    screen.handle_event(key(KEY.HOME))
+    screen.handle_event(typed("y"))
+    assert len(screen.progress.notes[0]) == NOTES_AT_MOST and not screen.progress.notes[0].startswith("y")
