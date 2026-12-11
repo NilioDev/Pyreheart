@@ -15,6 +15,9 @@ The style is light first, plus a few orderly characters. Three things show:
 - **The player is hurt.** A red glow creeps in from the edges of the map.
 - **A number**, when they are switched on: how much life the blow took. It
   rises above whoever was hit, a cell at a time, and fades.
+- **A shot.** An arrow or a bolt flies from the one who shoots to the one
+  who is hit: a point, a shaft of two cells and a faint streak behind it.
+  It carries no light of its own. Whoever is hit flashes when it arrives.
 - **A heavy blow that is on its way.** The cells it will land on glow red
   and breathe, and one of them shows how many actions the player has left.
   With one action left it breathes fast. Whoever raised the blow glows
@@ -37,6 +40,7 @@ import tcod.console
 
 from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
 from pyreheart.local.local_map import LocalMap
+from pyreheart.local.sight import cells_between
 from pyreheart.render.local_view import SEE_THROUGH_OUTER
 
 Colour = tuple[float, float, float]
@@ -77,6 +81,11 @@ DEATH_SECONDS = 2.0
 # Each piece that flies off: to which side of the blow, how many cells far, and its character.
 PIECES = ((-1, 2, ","), (0, 3, "'"), (1, 2, "."))
 # The red glow along the edge of the map when the player is hurt.
+# An arrow or a bolt in flight.
+ARROW_SPEED = 46.0  # cells a second
+ARROW_HEADS = {(1, 0): "►", (-1, 0): "◄", (0, -1): "▲", (0, 1): "▼"}
+WOOD: Colour = (214.0, 190.0, 140.0)  # its shaft
+STREAK: Colour = (200.0, 200.0, 210.0)  # the air behind it
 # The ground under a heavy blow that is on its way.
 DANGER: Colour = (236.0, 44.0, 52.0)
 DANGER_RIM: Colour = (255.0, 132.0, 96.0)
@@ -274,6 +283,19 @@ class CombatLook:
         step_x, step_y = _towards(event.from_place, event.at_place)
         side_x, side_y = -step_y, step_x
         at_x, at_y = event.at_place
+        if event.shot:
+            # First the arrow flies. Everything that follows starts when it arrives.
+            way = cells_between(event.from_place, event.at_place)
+            flight = len(way) / ARROW_SPEED
+            start = event.from_place
+            self._playing.append((now, flight, lambda canvas, seconds: _arrow(canvas, seconds, start, way)))
+            if event.killed:
+                # Until the arrow arrives the monster stands there as it did, though by the rules it is dead already.
+                kind = event.target.kind
+                self._playing.append(
+                    (now, flight, lambda canvas, seconds: canvas.put(at_x, at_y, kind.letter, kind.colour, over=True))
+                )
+            now += flight
         self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event)))
         if self.numbers:
             colour = NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT
@@ -451,7 +473,7 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
     step_x, step_y = _towards(event.from_place, event.at_place)
     side_x, side_y = -step_y, step_x
     from_x, from_y = event.from_place
-    if event.attacker.is_player and seconds < SWING_SECONDS:
+    if event.attacker.is_player and not event.shot and seconds < SWING_SECONDS:
         # The arc of the sword: the cell left of the blow, the blow itself, the cell right of it.
         arc = ((step_x - side_x, step_y - side_y), (step_x, step_y), (step_x + side_x, step_y + side_y))
         part = int(seconds / (SWING_SECONDS / 3))
@@ -461,6 +483,25 @@ def _blow(canvas: Canvas, seconds: float, event: BlowLanded) -> None:
     if not event.killed:
         # The flash follows whoever was hit, also when they have walked on since.
         _struck(canvas, event.target.place, seconds - STRUCK_AFTER)
+
+
+def _arrow(canvas: Canvas, seconds: float, start: tuple[int, int], way: list[tuple[int, int]]) -> None:
+    """Draw an arrow in flight, ``seconds`` after it left ``start``. ``way`` is the cells it flies through."""
+    at = int(seconds * ARROW_SPEED)
+    if not 0 <= at < len(way):
+        return
+    step_x, step_y = way[-1][0] - start[0], way[-1][1] - start[1]
+    if abs(step_x) >= abs(step_y):
+        facing = ((step_x > 0) - (step_x < 0), 0)
+    else:
+        facing = (0, (step_y > 0) - (step_y < 0))
+    for back in range(3, 7):
+        if at - back >= 0:
+            canvas.wash(*way[at - back], STREAK, 0.22 * (1 - back / 7))
+    for back in (1, 2):
+        if at - back >= 0:
+            canvas.put(*way[at - back], stroke(step_x, step_y), WOOD)
+    canvas.put(*way[at], ARROW_HEADS[facing], WHITE)
 
 
 def _warning(canvas: Canvas, now: float, cells: tuple, actions: int, attacker_place: tuple[int, int]) -> None:

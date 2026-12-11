@@ -98,8 +98,11 @@ KEY_HELP = [
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
+    "F shoot or reload   Tab aim",
     "Backspace leave  G glow  H numbers",
 ]
+TARGET_TEXT = (255, 255, 255)
+TARGET_BACK = (140, 30, 36)  # the ground under the monster the player aims at
 GLOW_ON = "The red glow when you are hurt: on."
 GLOW_OFF = "The red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
@@ -224,6 +227,21 @@ class MapScreen:
         self._back_on_world_map()
         self._follow_player()
 
+    def fire(self) -> None:
+        """Shoot the crossbow at the monster the player aims at, or reload it when it is empty."""
+        if not self.game.on_local_map:
+            return
+        self.look = None
+        self.game.fire()
+        self._follow_player()
+
+    def aim_next(self) -> None:
+        """Aim at the next monster in sight. The last panel shows it, and the map marks it."""
+        if not self.game.on_local_map:
+            return
+        self.look = None
+        self.game.aim_next()
+
     def try_again(self) -> None:
         """After the player fell: start again on the same local map."""
         self.game.try_again()
@@ -313,6 +331,10 @@ class MapScreen:
                 # Leaving, and the two switches of the combat trial; the other keys below belong to the world map.
                 if event.sym in LEAVE_KEYS:
                     self.leave()
+                elif event.sym == _KEY.F:
+                    self.fire()
+                elif event.sym == _KEY.TAB:
+                    self.aim_next()
                 elif event.sym == _KEY.G:
                     self.switch_glow()
                 elif event.sym == _KEY.H:
@@ -408,6 +430,12 @@ class MapScreen:
             console, game.monsters_in_sight, self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height,
         )  # fmt: skip
+        target = game.target_in_sight
+        if target is not None:
+            # The monster the player aims at stands on a ground of its own.
+            cell = self._on_local_screen(*target.place)
+            if cell is not None:
+                console.rgb["bg"][cell][:3] = TARGET_BACK
         if self.look is not None:
             self._mark_look(console, self._on_local_screen(*self.look))
         self._put_player(console, self._on_local_screen(game.local_x, game.local_y))
@@ -614,7 +642,8 @@ class MapScreen:
         console.print(x, y, "Life", fg=TITLE)
         console.print(x + width - len(amount), y, amount, fg=TEXT)
         _draw_bar(console, x, y + 1, width, life / hero.kind.life)
-        lines = ["Sword in hand", f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
+        crossbow = "Crossbow: loaded" if hero.loaded else "Crossbow: empty"
+        lines = [crossbow, f"{game.clock.describe_time()}  {game.part_of_day}", game.weather_in_words]
         for row, line in enumerate(lines):
             console.print(x, y + 2 + row, line[:width], fg=TEXT)
 
@@ -681,7 +710,10 @@ class MapScreen:
             first, second = f"Dead {corpse.kind.name.lower()}", GROUND_NAMES[local.ground_at(x, y)]
         else:
             first = GROUND_NAMES[local.ground_at(x, y)]
-            second = f"Under a {crown.name.lower()}" if crown is not None else ""
+            second = ""
+            if crown is not None:
+                article = "an" if crown.name[0] in "AEIOU" else "a"
+                second = f"Under {article} {crown.name.lower()}"
         return [
             first,
             second,
@@ -704,6 +736,9 @@ class MapScreen:
         blow = f"A blow: {beats(monster.blow_ticks):.1f} beats"
         if heavy is not None:
             blow = f"{heavy.weapon.capitalize()}: {beats(heavy.wind_up_ticks):.1f} beats"
+        shot = monster.kind.shot
+        if shot is not None:
+            blow = f"{shot.weapon.capitalize()}: {'ready' if monster.loaded else 'not ready'}"
         raised = game.raised_by(monster)
         if raised is not None:
             actions = game.actions_before(raised)
@@ -751,10 +786,12 @@ class MapScreen:
         width = inner.width - 2
         shown = LOCAL_MESSAGES_SHOWN if self.game.on_local_map else MESSAGES_SHOWN
         newest = self.game.messages[-shown:]
+        # On a local map there are more keys to tell about: the messages start a row higher to make room.
+        first_row = inner.y if self.game.on_local_map else inner.y + 1
         for row, message in enumerate(newest):
             # The newest message is the brightest.
             colour = TEXT if row == len(newest) - 1 else DIM
-            console.print(inner.x + 1, inner.y + 1 + row, message[:width], fg=colour)
+            console.print(inner.x + 1, first_row + row, message[:width], fg=colour)
         key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
         first_help_row = inner.y + inner.height - len(key_help)
         for row, line in enumerate(key_help):

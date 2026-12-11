@@ -6,7 +6,17 @@ import numpy as np
 import tcod.path
 
 from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
-from pyreheart.game.creatures import PLAYER, Corpse, Creature, HeavyBlow, Mood, RaisedBlow, cells_of_blow
+from pyreheart.game.creatures import (
+    PLAYER,
+    Corpse,
+    Creature,
+    HeavyBlow,
+    Mood,
+    RaisedBlow,
+    Shot,
+    Speed,
+    cells_of_blow,
+)
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
@@ -41,7 +51,7 @@ from pyreheart.game.weather import (
 from pyreheart.game.wetness import wetness_at
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import Ground
-from pyreheart.local.sight import field_of_view, sight_radius
+from pyreheart.local.sight import field_of_view, line_of_fire, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.noise import derive_seed
@@ -61,6 +71,10 @@ NO_WAY = np.iinfo(np.int32).max  # in ``steps_to_hero``: from here there is no w
 WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
 ENTER_KEY_HINT = "Enter: go into the forest."
 YOU_FALL = "You fall."
+YOU_RELOAD = "You reload your crossbow."
+NOTHING_TO_SHOOT = "You see nothing to shoot at."
+NO_CLEAR_SHOT = "You have no clear shot."
+NOTHING_TO_AIM_AT = "You see nothing to aim at."
 BACK_WHERE_YOU_CAME_IN = "You are back where you walked into the forest."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
@@ -115,7 +129,8 @@ class Game:
     corpses: list[Corpse] = field(default_factory=list, repr=False, compare=False)
     # The heavy blows that are on their way: raised, and not landed yet.
     raised: list[RaisedBlow] = field(default_factory=list, repr=False, compare=False)
-    # The monster the player struck last, while it lives: the bar shows how it is doing.
+    # The monster the player aims at, while it lives: the one they picked, or else the one
+    # they struck or shot last. The bar shows how it is doing, and the crossbow shoots at it.
     target: Creature | None = field(default=None, repr=False, compare=False)
     # True when the player has lost all life. The game then waits for ``try_again``.
     fallen: bool = False
@@ -358,20 +373,28 @@ class Game:
         minutes = self._hero_acted(self.hero.blow_ticks)
         return Step(moved=False, minutes=minutes, message=None)
 
-    def blow(self, attacker: Creature, target: Creature, heavy: HeavyBlow | None = None) -> int:
-        """A blow from close by lands: the target loses life. Returns how much.
+    def blow(
+        self, attacker: Creature, target: Creature, heavy: HeavyBlow | None = None, shot: Shot | None = None
+    ) -> int:
+        """A blow lands: the target loses life. Returns how much.
 
         Every blow lands; how hard is up to the dice, within what the kind
-        of the attacker can do, or within what its heavy blow does when it
-        is one. Whoever has no life left dies of it.
+        of the attacker can do from close by, or within what its heavy blow
+        or its shot does when it is one. Whoever has no life left dies of it.
         """
-        least, most = attacker.kind.damage if heavy is None else heavy.damage
-        word = attacker.kind.blow if heavy is None else heavy.blow
+        least, most = attacker.kind.damage
+        word = attacker.kind.blow
+        if heavy is not None:
+            (least, most), word = heavy.damage, heavy.blow
+        elif shot is not None:
+            (least, most), word = shot.damage, "shoot" if attacker.is_player else "shoots"
         damage = int(self.dice.integers(least, most + 1))
         target.life -= damage
         killed = not target.is_alive and not target.is_player
         # Told before anything else changes: whoever shows the blow sees both where they stood.
-        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed))
+        self.events.publish(
+            BlowLanded(attacker, target, attacker.place, target.place, damage, killed, shot=shot is not None)
+        )
         who = "You" if attacker.is_player else f"The {attacker.kind.name.lower()}"
         whom = "you" if target.is_player else f"the {target.kind.name.lower()}"
         if killed:
@@ -387,6 +410,88 @@ class Game:
         elif attacker.is_player:
             self._turns_on_the_player(target)
         return damage
+
+    # ----- Shooting: the crossbow of the player and the bows of the archers -----
+
+    def line_of_fire(self, shot: Shot, from_place: tuple[int, int], at_place: tuple[int, int]) -> list | None:
+        """The cells a shot flies through from the one place to the other, the last one being the target.
+
+        None when the target is out of reach, or when a trunk, a wall or a
+        pillar is in the way (see ``local.sight.line_of_fire``).
+        """
+        if from_place == at_place or np.hypot(at_place[0] - from_place[0], at_place[1] - from_place[1]) > shot.reach:
+            return None
+        return line_of_fire(self.local, from_place, at_place)
+
+    def shoot(self, shooter: Creature, at_place: tuple[int, int]) -> None:
+        """A creature shoots at a place it has a line of fire to. Its weapon is empty afterwards.
+
+        The shot hits the first creature on its way. That is whoever stands
+        on the place, unless someone else stood in between.
+        """
+        shot = shooter.kind.shot
+        shooter.loaded = False
+        for cell in self.line_of_fire(shot, shooter.place, at_place) or []:
+            creature = self.creature_at(*cell)
+            if creature is not None:
+                self.blow(shooter, creature, shot=shot)
+                return
+
+    def reloaded(self, monster: Creature) -> None:
+        """A monster made its weapon ready again. The player is told when they see it: the next shot is coming."""
+        if self.local_visible[monster.x, monster.y]:
+            self._tell_again(f"The {monster.kind.name.lower()} {monster.kind.shot.reloads}.")
+
+    @property
+    def can_be_shot(self) -> list[Creature]:
+        """The monsters the player sees and has a line of fire to, the nearest first."""
+        hero, shot = self.hero, self.hero.kind.shot
+        within = [
+            monster for monster in self.monsters_in_sight
+            if self.line_of_fire(shot, hero.place, monster.place) is not None
+        ]  # fmt: skip
+        return sorted(within, key=lambda monster: np.hypot(monster.x - hero.x, monster.y - hero.y))
+
+    def fire(self) -> Step:
+        """The player pulls the trigger of the crossbow: a shot, or a reload when it is empty.
+
+        The shot goes to the monster the player aims at, if there is a line
+        of fire to it, and else to the nearest monster there is one to. A
+        shot is quick; the reload after it is what takes the time.
+        """
+        hero, shot = self.hero, self.hero.kind.shot
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
+        if not hero.loaded:
+            hero.loaded = True
+            self._tell_again(YOU_RELOAD)
+            minutes = self._hero_acted(hero.ticks_for(shot.reload_ticks, Speed.ATTACK))
+            return Step(moved=False, minutes=minutes, message=YOU_RELOAD)
+        within = self.can_be_shot
+        if not within:
+            message = NO_CLEAR_SHOT if self.monsters_in_sight else NOTHING_TO_SHOOT
+            self._tell(message)
+            return Step(moved=False, minutes=0, message=message)
+        if self.target not in within:
+            self.target = within[0]
+        self.shoot(hero, self.target.place)
+        minutes = self._hero_acted(hero.ticks_for(shot.shoot_ticks, Speed.ATTACK))
+        return Step(moved=False, minutes=minutes, message=None)
+
+    def aim_next(self) -> Creature | None:
+        """Aim at the next monster in sight: the nearest first, then the ones further off, and around again.
+
+        Aiming takes no time. Returns the monster the player now aims at.
+        """
+        hero = self.hero
+        seen = sorted(self.monsters_in_sight, key=lambda monster: np.hypot(monster.x - hero.x, monster.y - hero.y))
+        if not seen or self.fallen:
+            if not self.fallen:
+                self._tell(NOTHING_TO_AIM_AT)
+            return None
+        after = seen.index(self.target) + 1 if self.target in seen else 0
+        self.target = seen[after % len(seen)]
+        return self.target
 
     # ----- The heavy blow: seen coming, and landing later -----
 
@@ -567,7 +672,8 @@ class Game:
         if all(other.mood is Mood.WANDERING for other in others):
             self.events.publish(CombatStarted())
         if self.local_visible[monster.x, monster.y]:
-            self._tell(f"A {monster.kind.name.lower()} has seen you.")
+            name = monster.kind.name.lower()
+            self._tell(f"{'An' if name[0] in 'aeiou' else 'A'} {name} has seen you.")
         self._calls_its_pack(monster)
 
     def _calls_its_pack(self, monster: Creature) -> None:
@@ -585,7 +691,7 @@ class Game:
             self.timeline.remove(mate)
             self.timeline.put(mate, NOTICE_TICKS, Rank.MONSTER)
         if called:
-            self._tell(f"The {monster.kind.name.lower()} howls. Its pack comes for you.")
+            self._tell(f"The {monster.kind.name.lower()} {monster.kind.call}")
 
     def monster_gave_up(self, monster: Creature) -> None:
         """A monster lost the player for good and wanders again (its mood has changed already)."""

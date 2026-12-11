@@ -20,6 +20,10 @@ raises its weapon first, and the blow lands a while later on the cells it
 was aimed at, whoever stands there by then. Until it lands it is a *raised
 blow*: the ground it will land on warns the player. Wolves live in a
 *pack*: they keep together, and what one of them finds, they all come for.
+
+A creature with a *shot* hits from afar: the player with a crossbow, an
+archer with a bow. After every shot the weapon has to be made ready again,
+and that takes longer than the shot itself.
 """
 
 from dataclasses import dataclass, field
@@ -56,6 +60,18 @@ class HeavyBlow:
 
 
 @dataclass(frozen=True)
+class Shot:
+    """A weapon that hits from afar. After every shot it has to be made ready again."""
+
+    weapon: str  # "crossbow", "bow"
+    shoot_ticks: int  # how long a shot takes
+    reload_ticks: int  # how long it takes to make the weapon ready again
+    damage: tuple[int, int]  # how much life a shot takes: at least, at most
+    reach: int  # how many cells far it carries
+    reloads: str  # what making it ready is called: "The archer nocks an arrow."
+
+
+@dataclass(frozen=True)
 class Kind:
     """What all creatures of one kind have in common."""
 
@@ -73,17 +89,26 @@ class Kind:
     damage: tuple[int, int] = (1, 1)
     # The blow that is seen coming, for a kind that has one: it then strikes with nothing else.
     heavy_blow: HeavyBlow | None = None
+    # The weapon it shoots with, for a kind that has one. A monster with one keeps its distance.
+    shot: Shot | None = None
+    # What is told when it calls its pack: "The wolf howls. Its pack comes for you."
+    call: str = "calls for help."
 
 
 # These numbers are a first guess. They are tuned at the end of the combat
 # trial, when a test bot has fought the whole fight a few hundred times.
 # The player strikes with a sword: two blows fell a wolf, five or six a troll.
-PLAYER = Kind("You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9))
+# The crossbow hits harder than the sword and from afar, but a shot and a
+# reload together take two beats: from close by the sword does more.
+PLAYER = Kind(
+    "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
+    shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
+)  # fmt: skip
 # A wolf is fast and sees well in the dark; its bite is quick and light.
 # One wolf is no danger. A pack of three around the player is.
 WOLF = Kind(
     "Wolf", "w", (214, 222, 238), step_ticks=60, sight=18, night_sight=14,
-    life=12, blow="bites", blow_ticks=80, damage=(1, 3),
+    life=12, blow="bites", blow_ticks=80, damage=(1, 3), call="howls. Its pack comes for you.",
 )  # fmt: skip
 # A troll is slow and half blind at night; it takes a lot. Its club comes
 # down two beats after it went up, and takes a third of the player's life.
@@ -91,6 +116,15 @@ TROLL = Kind(
     "Troll", "T", (226, 186, 120), step_ticks=150, sight=14, night_sight=7,
     life=40, blow="hits", blow_ticks=150, damage=(4, 7),
     heavy_blow=HeavyBlow("club", "smashes", wind_up_ticks=200, recover_ticks=100, damage=(12, 16)),
+)  # fmt: skip
+
+
+# An archer is no match for a sword, so it keeps its distance. An arrow
+# takes less life than the troll's club, but it comes from afar.
+ARCHER = Kind(
+    "Archer", "a", (188, 216, 128), step_ticks=TICKS_PER_BEAT, sight=16, night_sight=8,
+    life=14, call="shouts for help.",
+    shot=Shot("bow", shoot_ticks=100, reload_ticks=150, damage=(3, 6), reach=9, reloads="nocks an arrow"),
 )  # fmt: skip
 
 
@@ -116,6 +150,10 @@ class Creature:
     path: list[tuple[int, int]] = field(default_factory=list)  # the cells it means to walk
     # The pack it lives in: every member, itself too, the leader first. None for a loner.
     pack: list["Creature"] | None = field(default=None, repr=False)
+    # Its weapon for shooting is ready. After a shot it is not, until it is made ready again.
+    loaded: bool = True
+    # An archer that has just shot stepped back from the player already (see minds.py).
+    stepped_back: bool = False
 
     def __post_init__(self) -> None:
         if self.life is None:

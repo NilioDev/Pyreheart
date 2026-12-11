@@ -74,7 +74,8 @@ class BlowLanded:
 
     ``attacker`` and ``target`` are the creatures; ``from_place`` and
     ``at_place`` are the cells where they stood when it landed. ``killed``
-    is True when the target died of it.
+    is True when the target died of it. ``shot`` is True when it was a
+    shot from afar: an arrow or a bolt flew from the one to the other.
     """
 
     attacker: object
@@ -83,6 +84,7 @@ class BlowLanded:
     at_place: tuple[int, int]
     damage: int
     killed: bool = False
+    shot: bool = False
 
 
 @dataclass(frozen=True)

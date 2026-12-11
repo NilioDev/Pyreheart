@@ -5,7 +5,7 @@ import pytest
 import tcod.event
 
 from pyreheart.game import Game
-from pyreheart.game.creatures import TROLL, WOLF, Creature, Mood
+from pyreheart.game.creatures import ARCHER, TROLL, WOLF, Creature, Mood
 from pyreheart.game.events import CombatEnded, CombatStarted
 from pyreheart.game.minds import NOTICE_TICKS
 from pyreheart.local import Ground, LocalMap
@@ -199,11 +199,12 @@ def test_the_same_game_played_the_same_way_goes_the_same_way(world):
     assert play() == play()
 
 
-def test_every_forest_has_a_pack_of_wolves_and_a_troll_that_have_not_seen_the_player(world):
+def test_every_forest_has_wolves_a_troll_and_archers_that_have_not_seen_the_player(world):
     game = Game(world, 33, 73)
     game.enter_region()
-    assert sorted(monster.kind.name for monster in game.monsters) == ["Troll", "Wolf", "Wolf", "Wolf"]
-    assert len({monster.place for monster in game.monsters}) == 4  # each on a cell of its own
+    names = sorted(monster.kind.name for monster in game.monsters)
+    assert names == ["Archer", "Archer", "Troll", "Wolf", "Wolf", "Wolf"]
+    assert len({monster.place for monster in game.monsters}) == 6  # each on a cell of its own
     for monster in game.monsters:
         assert game.local.can_stand(*monster.place)
         assert np.hypot(monster.x - game.hero.x, monster.y - game.hero.y) > monster.kind.sight
@@ -214,6 +215,9 @@ def test_every_forest_has_a_pack_of_wolves_and_a_troll_that_have_not_seen_the_pl
     leader = wolves[0]
     assert all(wolf.pack == wolves and wolf.leader is leader for wolf in wolves) and troll.pack is None
     assert all(max(abs(wolf.x - leader.x), abs(wolf.y - leader.y)) <= 3 for wolf in wolves)
+    # So are the two archers: they keep together too.
+    first, second = [monster for monster in game.monsters if monster.kind is ARCHER]
+    assert first.pack == [first, second] and max(abs(first.x - second.x), abs(first.y - second.y)) <= 3
     game.leave_region()
     assert game.monsters == [] and game.hero is None
 

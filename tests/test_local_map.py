@@ -237,6 +237,27 @@ def test_the_screen_shows_the_local_map_after_pressing_enter():
         assert MAP_AREA.contains(x, y)
 
 
+def test_the_location_panel_names_the_crown_overhead_with_the_right_article():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    screen.game.player_x, screen.game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    local = screen.game.local
+    seen = set()
+    for tree in local.trees:
+        for x, y, _ in tree.crown_cells():
+            if not local.inside(x, y) or local.tree_at(x, y) is not None:
+                continue
+            crown = local.crown_over(x, y)
+            if crown is None or crown.name in seen:
+                continue
+            seen.add(crown.name)
+            screen.look = (x, y)
+            article = "an" if crown.name[0] in "AEIOU" else "a"
+            assert screen._location_lines()[1] == f"Under {article} {crown.name.lower()}"
+    assert any(name[0] in "AEIOU" for name in seen), "no tree in this forest starts with a vowel"
+
+
 def test_crowns_turn_see_through_around_the_player(world):
     from pyreheart.render.local_view import SEE_THROUGH_OUTER, draw_local, local_cells
 

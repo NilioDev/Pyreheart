@@ -18,6 +18,11 @@ A pack keeps together. Its leader wanders where it likes and the others
 pick their spots near the leader. What one of them finds, it calls the
 others to (see ``Game.monster_noticed``).
 
+A monster with a weapon to shoot with hunts from afar. With a line of fire
+to the player it shoots; without one it goes where it has one. After every
+shot it has to make its weapon ready again, and before it does, it steps
+back once when the player has come close.
+
 ``take_turn`` does one action and returns how many ticks it took. The
 timeline (see timeline.py) then knows when the monster is next.
 """
@@ -26,7 +31,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from pyreheart.game.creatures import Creature, Mood
+from pyreheart.game.creatures import Creature, Mood, Speed
 from pyreheart.game.timeline import TICKS_PER_BEAT
 from pyreheart.local.sight import line_of_sight
 
@@ -40,6 +45,7 @@ STROLL = 2  # a wandering monster takes this many times longer over a step
 REST_BEATS = (2, 5)  # how long it rests between two strolls: at least, at most
 WANDER_REACH = 8  # how many cells away it picks its next spot, at most
 PACK_WANDERS_WITHIN = 3  # ... and how many cells from where its leader is going, in a pack
+KEEPS_AWAY = 3  # an archer that has shot steps back once when the player is closer than this
 GIVE_UP_TICKS = 150  # how long it looks around where it lost the player
 
 # The eight cells around a cell, straight ones first: of two equally good
@@ -85,6 +91,8 @@ def sees(game: "Game", monster: Creature, other: Creature) -> bool:
 def _hunt(game: "Game", monster: Creature) -> int:
     """Strike the player from close by, or take one step towards them, around the other monsters if need be."""
     hero = game.hero
+    if monster.kind.shot is not None:
+        return _hunt_from_afar(game, monster)
     if monster.next_to(hero.x, hero.y):
         if monster.kind.heavy_blow is not None:
             return game.raise_blow(monster, hero.place)
@@ -100,6 +108,55 @@ def _hunt(game: "Game", monster: Creature) -> int:
     if step is not None:
         monster.x, monster.y = step
     return monster.step_ticks
+
+
+def _hunt_from_afar(game: "Game", monster: Creature) -> int:
+    """Shoot the player, make the weapon ready again, or go where there is a line of fire."""
+    hero, shot = game.hero, monster.kind.shot
+    if not monster.loaded:
+        close = max(abs(hero.x - monster.x), abs(hero.y - monster.y)) < KEEPS_AWAY
+        step = _away_from(game, monster, hero.place) if close and not monster.stepped_back else None
+        if step is not None:
+            monster.x, monster.y = step
+            monster.stepped_back = True
+            return monster.step_ticks
+        monster.loaded, monster.stepped_back = True, False
+        game.reloaded(monster)
+        return monster.ticks_for(shot.reload_ticks, Speed.ATTACK)
+    if game.line_of_fire(shot, monster.place, hero.place) is not None:
+        game.shoot(monster, hero.place)
+        return monster.ticks_for(shot.shoot_ticks, Speed.ATTACK)
+    step = _to_a_line_of_fire(game, monster)
+    if step is None:
+        steps = game.steps_to_hero()
+        if steps[monster.place] == NO_WAY:
+            steps = game.steps_to_hero(through_the_ring=True)
+        step = _downhill(game, monster, steps)
+    if step is not None:
+        monster.x, monster.y = step
+    return monster.step_ticks
+
+
+def _free_cells_around(game: "Game", monster: Creature) -> list[tuple[int, int]]:
+    cells = [(monster.x + step_x, monster.y + step_y) for step_x, step_y in AROUND]
+    return [cell for cell in cells if game.local.can_stand(*cell) and game.creature_at(*cell) is None]
+
+
+def _away_from(game: "Game", monster: Creature, place: tuple[int, int]) -> tuple[int, int] | None:
+    """The free cell around the monster that is furthest from a place, if it is further than the monster is now."""
+    def far(cell: tuple[int, int]) -> float:
+        return float(np.hypot(cell[0] - place[0], cell[1] - place[1]))
+
+    cells = _free_cells_around(game, monster)
+    best = max(cells, key=far, default=None)
+    return best if best is not None and far(best) > far(monster.place) else None
+
+
+def _to_a_line_of_fire(game: "Game", monster: Creature) -> tuple[int, int] | None:
+    """A free cell around the monster from which it can shoot the player: the one furthest from the player."""
+    hero, shot = game.hero, monster.kind.shot
+    cells = [cell for cell in _free_cells_around(game, monster) if game.line_of_fire(shot, cell, hero.place) is not None]
+    return max(cells, key=lambda cell: float(np.hypot(cell[0] - hero.x, cell[1] - hero.y)), default=None)
 
 
 def _downhill(game: "Game", monster: Creature, steps: np.ndarray) -> tuple[int, int] | None:

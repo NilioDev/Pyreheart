@@ -7,7 +7,7 @@ import tcod.event
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood
 from pyreheart.game.events import ArrivedOnLocalMap, BlowLanded, EventBus, HeavyBlowLanded
 from pyreheart.local import Ground, LocalMap
-from pyreheart.render.combat_look import GLOW_SECONDS, STEEL, Canvas, CombatLook, blood, stroke
+from pyreheart.render.combat_look import ARROW_SPEED, GLOW_SECONDS, STEEL, WOOD, Canvas, CombatLook, blood, stroke
 from pyreheart.ui.map_screen import GLOW_OFF, MAP_AREA, NUMBERS_ON, MapScreen
 from pyreheart.ui.panels import new_console
 
@@ -37,9 +37,9 @@ class Stage:
         # The heavy blows on their way: the cells, the actions left, where whoever raised it stands.
         self.warnings: list[tuple] = []
 
-    def blow(self, attacker: Creature, target: Creature, damage=5, killed=False) -> None:
+    def blow(self, attacker: Creature, target: Creature, damage=5, killed=False, shot=False) -> None:
         self.figures = {attacker.place} | (set() if killed else {target.place})
-        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed))
+        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed, shot))
 
     def at(self, seconds: float) -> tcod.console.Console:
         """The piece of map as it looks this many seconds after the clock started."""
@@ -217,6 +217,50 @@ def test_numbers_of_two_who_hit_each_other_do_not_read_as_one_number():
     shown = stage.at(0.1)
     assert character(shown, 11, 9) == "8" and character(shown, 21, 9) == "3"
     assert character(shown, 12, 12) == "4"  # beside the wolf that stands above the place
+
+
+def test_an_arrow_flies_and_whoever_is_hit_flashes_when_it_arrives():
+    stage = Stage()
+    hero, troll = Creature(PLAYER, 10, 10), Creature(TROLL, 20, 10)
+    stage.blow(hero, troll, shot=True)
+    flight = 10 / ARROW_SPEED
+    # In flight: a white point, a shaft of wood behind it, and nothing on the troll yet.
+    flying = stage.at(0.1)
+    head = 10 + 1 + int(0.1 * ARROW_SPEED)
+    assert character(flying, head, 10) == "►" and text(flying, head, 10) == (255, 255, 255)
+    assert character(flying, head - 1, 10) == "─" and text(flying, head - 1, 10) == tuple(int(part) for part in WOOD)
+    assert text(flying, 20, 10) == GRASS and ground(flying, 20, 10) == GROUND
+    # A shot is no blow of the sword: no arc around the player.
+    assert {character(stage.at(0.02), 11, y) for y in (9, 11)} == {"."}
+    # It arrives: the troll flashes, and the arrow is gone.
+    flash = stage.at(flight + 0.06)
+    assert text(flash, 20, 10) == (255, 255, 255) and redder(ground(flash, 20, 10))
+    assert {character(flash, x, 10) for x in range(11, 20)} == {"."}
+    # The drops of blood land behind the troll, away from where the arrow came from.
+    assert character(stage.at(flight + 1.0), 21, 10) == "'"
+
+
+def test_an_arrow_points_the_way_it_flies():
+    for target, head in (((2, 10), "◄"), ((10, 2), "▲"), ((10, 18), "▼"), ((18, 12), "►")):
+        stage = Stage()
+        stage.blow(Creature(WOLF, 10, 10), Creature(PLAYER, *target), shot=True)
+        shown = stage.at(0.05)
+        assert head in {character(shown, x, y) for x in range(40) for y in range(20)}
+
+
+def test_a_monster_killed_by_a_shot_stands_until_the_arrow_arrives():
+    stage = Stage()
+    hero, wolf = Creature(PLAYER, 10, 10), Creature(WOLF, 20, 10)
+    stage.blow(hero, wolf, killed=True, shot=True)
+    flight = 10 / ARROW_SPEED
+    # By the rules it is dead already, but on the screen it stands there as it did while the arrow flies.
+    flying = stage.at(0.1)
+    assert character(flying, 20, 10) == "w" and text(flying, 20, 10) == WOLF.colour
+    assert stage.look.still_falling() == {(20, 10)}
+    # Then it dies as any monster does.
+    assert text(stage.at(flight + 0.05), 20, 10) == (255, 255, 255)
+    stage.at(flight + 0.35)
+    assert stage.look.still_falling() == set()
 
 
 BLOW_CELLS = ((10, 10), (10, 11), (10, 9))  # a troll at (11, 10) aims at the player at (10, 10)

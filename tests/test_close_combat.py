@@ -132,7 +132,8 @@ def test_the_player_falls_and_tries_again(world):
     assert not game.fallen and game.hero.life == PLAYER.life and game.hero.place == (50, 10)
     assert game.messages[-1] == BACK_WHERE_YOU_CAME_IN
     # The map is as it was when the player first came: its own monsters, no corpses.
-    assert sorted(monster.kind.name for monster in game.monsters) == ["Troll", "Wolf", "Wolf", "Wolf"]
+    names = sorted(monster.kind.name for monster in game.monsters)
+    assert names == ["Archer", "Archer", "Troll", "Wolf", "Wolf", "Wolf"]
     assert all(monster.mood is Mood.WANDERING for monster in game.monsters) and game.corpses == []
 
 
@@ -180,7 +181,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
 
     console = drawn()
     you = text_of(console, 0, 35, 20, 10)
-    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you and "Sword in hand" in you
+    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you and "Crossbow: loaded" in you
     full_bar = you.count("█")
 
     # A blow on a wolf: the last panel is about the monster the player struck.
