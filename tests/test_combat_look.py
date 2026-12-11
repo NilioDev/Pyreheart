@@ -195,6 +195,26 @@ def test_a_second_number_on_the_same_place_follows_the_first():
     assert character(shown, 11, 7) == "7" and character(shown, 11, 8) == "9"
 
 
+def test_numbers_of_two_who_hit_each_other_do_not_read_as_one_number():
+    # The player hits the troll for 8 and is hit for 6 in the same moment: never "68" on one row.
+    stage = numbered(8)
+    hero, troll = Creature(PLAYER, 10, 10), Creature(TROLL, 11, 10)
+    stage.blow(troll, hero, damage=6)
+    shown = stage.at(0.1)
+    assert character(shown, 11, 9) == "8" and character(shown, 10, 9) == "."
+    for seconds, row in ((0.32, 8), (0.54, 7), (0.76, 6)):
+        shown = stage.at(seconds)
+        assert character(shown, 11, row) == "8" and character(shown, 10, row) == "."
+        assert character(shown, 10, row + 1) == "6"
+    # Far apart, or on another row, nobody waits.
+    stage = numbered(8)
+    stage.blow(Creature(WOLF, 20, 10), Creature(TROLL, 21, 10), damage=3)
+    stage.blow(Creature(WOLF, 11, 12), Creature(TROLL, 11, 13), damage=4)
+    shown = stage.at(0.1)
+    assert character(shown, 11, 9) == "8" and character(shown, 21, 9) == "3"
+    assert character(shown, 12, 12) == "4"  # beside the wolf that stands above the place
+
+
 def test_stains_lie_on_open_ground_and_are_gone_on_a_fresh_map():
     stage = Stage()
     stage.local.ground[12, 10] = Ground.TRUNK  # a tree right behind the troll
