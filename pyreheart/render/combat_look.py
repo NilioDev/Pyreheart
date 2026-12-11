@@ -59,6 +59,7 @@ NUMBER_STEP_SECONDS = 0.22  # how long a number stays on one cell
 NUMBER_RISES = 4  # how many cells it climbs through
 NUMBER_SECONDS = NUMBER_STEP_SECONDS * NUMBER_RISES
 NUMBER_FADES_TO = 0.45  # how much of its colour is left on its last cell
+NUMBERS_APART = 2  # numbers on one row this many columns apart or closer never rise side by side
 # The moments of a death.
 DEATH_FLASH = 0.1  # white until here ...
 FALLS_AFTER = 0.3  # ... red until here; then the corpse lies there
@@ -220,7 +221,7 @@ class CombatLook:
         # Where a monster is dying, and the moment its corpse lies there.
         self._falling: list[tuple[tuple[int, int], float]] = []
         self._hurt_at: list[float] = []  # the moments the player was hurt
-        # Above each place, the moment from which the next number can start to rise.
+        # For each place where a number rose: the moment from which the next one can start.
         self._number_free_at: dict[tuple[int, int], float] = {}
 
     def listen_to(self, events: EventBus) -> None:
@@ -241,11 +242,9 @@ class CombatLook:
         at_x, at_y = event.at_place
         self._playing.append((now, BLOW_SECONDS, lambda canvas, seconds: _blow(canvas, seconds, event)))
         if self.numbers:
-            # Two blows on the same place at the same moment: the second number rises right behind the first.
-            starts = max(now + DROPS_AFTER, self._number_free_at.get(event.at_place, 0.0))
-            self._number_free_at[event.at_place] = starts + NUMBER_STEP_SECONDS
             colour = NUMBER_TAKEN if event.target.is_player else NUMBER_DEALT
-            self._playing.append((starts, NUMBER_SECONDS, _RisingNumber(str(event.damage), colour, event.at_place)))
+            number = _RisingNumber(str(event.damage), colour, event.at_place)
+            self._playing.append((self._number_starts(event.at_place, now), NUMBER_SECONDS, number))
         # Two drops of blood land behind whoever is hit.
         for number, (off_x, off_y) in enumerate(((step_x, step_y), (2 * step_x + side_x, 2 * step_y + side_y))):
             self._stain(Stain(at_x + off_x, at_y + off_y, "," if number % 2 else "'", blood(0.35), now + DROPS_AFTER))
@@ -268,6 +267,23 @@ class CombatLook:
             x, y = _piece_at(event.at_place, (step_x, step_y), side, reach)
             lands = now + DEATH_FLASH + PIECE_STEP_SECONDS * (reach - 1)
             self._stain(Stain(x, y, character, PIECE, lands))
+
+    def _number_starts(self, place: tuple[int, int], now: float) -> float:
+        """The moment the number of a blow on a place starts to rise.
+
+        The player and a monster often hit each other in the same moment.
+        Their numbers side by side would read as one number: a 6 beside an
+        8 as 68. So a number waits one step for a number that has just
+        started on the same place or right beside it, and rises a cell
+        behind it.
+        """
+        x, y = place
+        starts = now + DROPS_AFTER
+        for (other_x, other_y), free_at in self._number_free_at.items():
+            if other_y == y and abs(other_x - x) <= NUMBERS_APART:
+                starts = max(starts, free_at)
+        self._number_free_at[place] = starts + NUMBER_STEP_SECONDS
+        return starts
 
     def _stain(self, stain: Stain) -> None:
         """Lay a stain down. A cell holds one pool and one character at most.
