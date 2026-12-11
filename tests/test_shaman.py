@@ -291,22 +291,19 @@ def test_a_shaman_does_not_chant_for_wolves_that_only_wander(world):
 # ----- In the forest -----
 
 
-def test_the_wolves_of_the_forest_have_a_shaman_and_the_others_stand_where_they_stood(world):
+def test_the_wolves_of_the_forest_have_a_shaman_that_follows_them(world):
     from pyreheart.game.encounters import PACK_KEEPS_WITHIN, monsters_of
     from pyreheart.local import generate_forest
     from pyreheart.worldgen.noise import derive_seed
 
     local = generate_forest(world, 33, 73)
     monsters = monsters_of(local, np.random.default_rng(derive_seed(local.seed, "creatures")))
-    assert [monster.kind.name for monster in monsters] == ["Wolf", "Wolf", "Wolf", "Troll", "Archer", "Archer", "Shaman"]
-    # Where the wolves, the troll and the archers stood before there was a shaman.
-    assert [monster.place for monster in monsters[:6]] == [(74, 83), (72, 83), (74, 82), (82, 70), (38, 85), (39, 85)]
     *wolves, shaman = monsters[0].pack
-    assert shaman is monsters[-1] and wolves == monsters[:3]
+    assert shaman.kind is SHAMAN and [wolf.kind for wolf in wolves] == [WOLF] * 3
     assert shaman.leader is wolves[0] and wolves[0].leader is wolves[0]
     leader = wolves[0]
     assert max(abs(shaman.x - leader.x), abs(shaman.y - leader.y)) <= PACK_KEEPS_WITHIN
-    assert local.can_stand(*shaman.place) and shaman.place not in [monster.place for monster in monsters[:6]]
+    assert local.can_stand(*shaman.place) and shaman.place not in [wolf.place for wolf in wolves]
 
 
 # ----- On the screen -----

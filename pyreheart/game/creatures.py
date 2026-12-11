@@ -107,6 +107,15 @@ class Sweep:
 
 
 @dataclass(frozen=True)
+class Potions:
+    """The healing potions someone carries when they set out."""
+
+    carried: int  # how many
+    heals: int  # how much life one gives back
+    ticks: int  # how long drinking one takes
+
+
+@dataclass(frozen=True)
 class Spell:
     """A spell that makes creatures faster or slower for a while. It has to be chanted first."""
 
@@ -160,6 +169,8 @@ class Kind:
     sweep: Sweep | None = None
     # The spells it can chant, for a kind that can: the one it likes best first.
     spells: tuple[Spell, ...] = ()
+    # The healing potions it sets out with, for a kind that carries them.
+    potions: Potions | None = None
 
 
 # These numbers are a first guess. They are tuned later, with test bots,
@@ -173,11 +184,14 @@ class Kind:
 # The sweep takes half as long again as a blow and hits less hard, but it
 # hits everyone around the player and leaves them bleeding: against one
 # monster a plain blow does more, against two or more the sweep does.
+# Three potions are all the healing there is: each gives half of a whole
+# life back, and drinking one takes a beat in which the monsters go on.
 PLAYER = Kind(
     "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
     shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
     fireball=Fireball(cast_ticks=150, recover_ticks=800, damage=(3, 5), reach=8, burns_ticks=400),
     sweep=Sweep(ticks=150, damage=(4, 6), bleeds_for=4),
+    potions=Potions(carried=3, heals=20, ticks=TICKS_PER_BEAT),
 )  # fmt: skip
 # A wolf is fast and sees well in the dark; its bite is quick and light.
 # One wolf is no danger. A pack of three around the player is.
@@ -191,6 +205,7 @@ TROLL = Kind(
     "Troll", "T", (226, 186, 120), step_ticks=150, sight=14, night_sight=7,
     life=40, blow="hits", blow_ticks=150, damage=(4, 7),
     heavy_blow=HeavyBlow("club", "smashes", wind_up_ticks=200, recover_ticks=100, damage=(12, 16)),
+    call="roars. Its camp stirs.",
 )  # fmt: skip
 
 
@@ -239,6 +254,8 @@ class Creature:
     path: list[tuple[int, int]] = field(default_factory=list)  # the cells it means to walk
     # The pack it lives in: every member, itself too, the leader first. None for a loner.
     pack: list["Creature"] | None = field(default=None, repr=False)
+    # The place it keeps to while it has not seen the player, for one that has such a place: its camp.
+    home: tuple[int, int] | None = None
     # Its weapon for shooting is ready. After a shot it is not, until it is made ready again.
     loaded: bool = True
     # An archer that has just shot stepped back from the player already (see minds.py).
@@ -251,10 +268,14 @@ class Creature:
     bleeding: int = 0
     # The spells it is under, each with the tick of the timeline at which it wears off.
     under: dict[Spell, int] = field(default_factory=dict, repr=False)
+    # How many healing potions it has left. Left out: as many as its kind sets out with.
+    potions: int | None = None
 
     def __post_init__(self) -> None:
         if self.life is None:
             self.life = self.kind.life
+        if self.potions is None:
+            self.potions = self.kind.potions.carried if self.kind.potions else 0
 
     @property
     def is_player(self) -> bool:

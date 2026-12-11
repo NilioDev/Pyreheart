@@ -5,7 +5,8 @@ import pytest
 import tcod.event
 
 from pyreheart.game import Game
-from pyreheart.game.creatures import ARCHER, TROLL, WOLF, Creature, Mood
+from pyreheart.game.creatures import TROLL, WOLF, Creature, Mood
+from pyreheart.game.encounters import CAMP_KEEPS_WITHIN, GROUPS_APART
 from pyreheart.game.events import CombatEnded, CombatStarted
 from pyreheart.game.minds import NOTICE_TICKS
 from pyreheart.local import Ground, LocalMap
@@ -199,27 +200,33 @@ def test_the_same_game_played_the_same_way_goes_the_same_way(world):
     assert play() == play()
 
 
-def test_every_forest_has_wolves_with_a_shaman_a_troll_and_archers_that_have_not_seen_the_player(world):
+def test_every_forest_has_three_groups_that_have_not_seen_the_player(world):
     game = Game(world, 33, 73)
     game.enter_region()
-    names = sorted(monster.kind.name for monster in game.monsters)
-    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf"]
-    assert len({monster.place for monster in game.monsters}) == 7  # each on a cell of its own
+    names = [monster.kind.name for monster in game.monsters]
+    assert names == ["Wolf", "Wolf", "Wolf", "Shaman", "Troll", "Archer", "Archer", "Wolf", "Wolf"]
+    assert len({monster.place for monster in game.monsters}) == 9  # each on a cell of its own
     for monster in game.monsters:
         assert game.local.can_stand(*monster.place)
         assert np.hypot(monster.x - game.hero.x, monster.y - game.hero.y) > monster.kind.sight
         assert monster.mood is Mood.WANDERING
-    # The wolves and their shaman are one pack and start close together; the troll is on its own.
-    wolves = [monster for monster in game.monsters if monster.kind is WOLF]
-    shaman = next(monster for monster in game.monsters if monster.kind.name == "Shaman")
-    troll = next(monster for monster in game.monsters if monster.kind is TROLL)
-    leader = wolves[0]
-    pack = [*wolves, shaman]  # the wolves lead, the shaman follows
-    assert all(member.pack == pack and member.leader is leader for member in pack) and troll.pack is None
+    *pack, troll, first, second, loose, other = game.monsters
+    # The wolves and their shaman are one pack and start close together: the wolves lead, the shaman follows.
+    leader = pack[0]
+    assert all(member.pack == pack and member.leader is leader for member in pack)
     assert all(max(abs(member.x - leader.x), abs(member.y - leader.y)) <= 3 for member in pack)
-    # So are the two archers: they keep together too.
-    first, second = [monster for monster in game.monsters if monster.kind is ARCHER]
-    assert first.pack == [first, second] and max(abs(first.x - second.x), abs(first.y - second.y)) <= 3
+    # The troll and the two archers are of one camp: they stand around its fire, and keep to it.
+    camp = game.local.camp
+    for member in (troll, first, second):
+        assert member.pack == [troll, first, second] and member.home == camp
+        assert max(abs(member.x - camp[0]), abs(member.y - camp[1])) <= CAMP_KEEPS_WITHIN
+    # The two loose wolves are each on their own.
+    assert loose.pack is None and other.pack is None and loose.home is None
+    # The groups start apart, so the player can take them on one at a time.
+    starts = [leader.place, camp, loose.place, other.place]
+    for number, start in enumerate(starts):
+        for further in starts[number + 1 :]:
+            assert np.hypot(start[0] - further[0], start[1] - further[1]) >= GROUPS_APART
     game.leave_region()
     assert game.monsters == [] and game.hero is None
 

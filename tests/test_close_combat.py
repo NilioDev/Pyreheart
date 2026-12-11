@@ -7,7 +7,7 @@ import tcod.event
 from pyreheart.game import Game
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood, Speed
 from pyreheart.game.events import CombatEnded, CombatStarted
-from pyreheart.game.game import BACK_WHERE_YOU_CAME_IN, YOU_FALL
+from pyreheart.game.game import BACK_WHERE_YOU_CAME_IN, NO_MONSTER_LEFT, YOU_FALL
 from pyreheart.local import LocalMap
 from pyreheart.ui.map_screen import MAP_AREA, MapScreen
 from pyreheart.ui.panels import new_console
@@ -80,7 +80,7 @@ def test_a_monster_without_life_dies_and_its_corpse_stays(world):
         game.step(*EAST)
         blows += 1
     assert blows == 2  # 12 life, 6 to 9 a blow
-    assert game.messages[-1] == "You kill the wolf."
+    assert game.messages[-2:] == ["You kill the wolf.", NO_MONSTER_LEFT]
     assert game.timeline.ticks_until(wolf) is None  # it will never act again
     assert [(corpse.kind, corpse.place) for corpse in game.corpses] == [(WOLF, (51, 10))]
     assert game.target is None and not game.in_a_fight and len(ended) == 1
@@ -133,7 +133,7 @@ def test_the_player_falls_and_tries_again(world):
     assert game.messages[-1] == BACK_WHERE_YOU_CAME_IN
     # The map is as it was when the player first came: its own monsters, no corpses.
     names = sorted(monster.kind.name for monster in game.monsters)
-    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf"]
+    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf", "Wolf", "Wolf"]
     assert all(monster.mood is Mood.WANDERING for monster in game.monsters) and game.corpses == []
 
 

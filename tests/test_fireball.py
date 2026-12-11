@@ -133,7 +133,7 @@ def test_a_monster_that_dies_by_fire_leaves_a_burnt_corpse(world):
     wolf = resting(game, WOLF, 55, 10, life=3)
     game.throw_fireball()
     assert wolf not in game.monsters and game.target is None
-    assert game.messages[-2:] == ["Your fireball burns the wolf.", "The wolf burns to death."]
+    assert game.messages[-3:-1] == ["Your fireball burns the wolf.", "The wolf burns to death."]
     assert game.corpse_at(55, 10).burnt
 
 

@@ -85,6 +85,10 @@ LOOKS = {
     Ground.RUBBLE: (
         [(",", 0.4), (".", 0.3), ("'", 0.3)], _rgb(176, 168, 150), (_rgb(62, 58, 52), _rgb(76, 70, 62)), False,
     ),
+    # A campfire as it is remembered; while it is seen its flames move (see combat_look.py).
+    Ground.CAMPFIRE: (
+        [("▲", 1.0)], _rgb(255, 176, 72), (_rgb(96, 44, 24), _rgb(96, 44, 24)), True,
+    ),
 }  # fmt: skip
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).

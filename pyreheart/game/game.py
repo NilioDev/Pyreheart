@@ -45,6 +45,7 @@ from pyreheart.game.events import (
     HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
+    PotionDrunk,
     SpellWoreOff,
     SpellWorked,
     SweepMade,
@@ -110,14 +111,19 @@ YOU_GROW_HEAVY = "Your limbs grow heavy."
 YOU_ARE_LIGHT_AGAIN = "Your limbs are light again."
 YOU_QUICKEN = "You feel quick."
 YOU_SLOW_DOWN_AGAIN = "You slow down again."
+NO_POTIONS_LEFT = "You have no potions left."
+YOU_ARE_NOT_HURT = "You are not hurt."
+NO_MONSTER_LEFT = "No monster is left in this forest."
 # How many cells around it a fire lights up in the dark, and someone who is alight.
 FIRE_LIGHTS = 5.0
 BURNING_LIGHTS = 2.0
+CAMPFIRE_LIGHTS = 6.0
 BACK_WHERE_YOU_CAME_IN = "You are back where you came in."
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
     Ground.WALL: "A wall blocks the way.",
     Ground.PILLAR: "A pillar blocks the way.",
+    Ground.CAMPFIRE: "A campfire burns in the way.",
 }
 
 
@@ -496,6 +502,30 @@ class Game:
         around = [self.creature_at(hero.x + step_x, hero.y + step_y) for step_x, step_y in AROUND]
         return [monster for monster in around if monster is not None]
 
+    def drink(self) -> Step:
+        """The player drinks a healing potion: it gives life back at once, and drinking takes a beat.
+
+        There are only as many as the player set out with, and nothing
+        else heals. Whoever is not hurt keeps the potion: then no time
+        passes. A potion does not stop bleeding, and it puts out no fire.
+        """
+        hero, potions = self.hero, self.hero.kind.potions
+        if self.fallen:
+            return Step(moved=False, minutes=0, message=None)
+        if hero.potions == 0 or hero.life >= hero.kind.life:
+            message = NO_POTIONS_LEFT if hero.potions == 0 else YOU_ARE_NOT_HURT
+            self._tell(message)
+            return Step(moved=False, minutes=0, message=message)
+        healed = min(potions.heals, hero.kind.life - hero.life)
+        hero.life += healed
+        hero.potions -= 1
+        self.events.publish(PotionDrunk(hero, hero.place, healed))
+        left = "None left" if hero.potions == 0 else f"{hero.potions} left"
+        message = f"You drink a potion. {left}."
+        self._tell_again(message)
+        minutes = self._hero_acted(hero.ticks_for(potions.ticks, Speed.MOVE))
+        return Step(moved=False, minutes=minutes, message=message)
+
     def sweep(self) -> Step:
         """The player swings the sword all the way round: it hits every monster next to them.
 
@@ -722,6 +752,8 @@ class Game:
         if self.hero is None:
             return []
         lights = [(*fire.centre, FIRE_LIGHTS) for fire in self.fires]
+        if self.local.camp is not None:
+            lights.append((*self.local.camp, CAMPFIRE_LIGHTS))
         return lights + [(*creature.place, BURNING_LIGHTS) for creature in (self.hero, *self.monsters) if creature.burning]
 
     def _set_alight(self, creature: Creature, told: bool = True) -> None:
@@ -980,9 +1012,11 @@ class Game:
             self.target = None
         if fight_was_on and not self.in_a_fight:
             self.events.publish(CombatEnded())
+        if not self.monsters:
+            self._tell(NO_MONSTER_LEFT)
 
     def try_again(self) -> None:
-        """After the player fell: start again on the same map, unhurt, with every monster back in its place."""
+        """After the player fell: start again on the same map, unhurt, with every potion and every monster back."""
         if not self.fallen:
             return
         if self.in_a_fight:

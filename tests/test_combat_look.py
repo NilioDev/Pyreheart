@@ -4,7 +4,7 @@ import numpy as np
 import tcod.console
 import tcod.event
 
-from pyreheart.game.creatures import HASTE, PLAYER, SHAMAN, SLOW, TROLL, WOLF, Creature, Mood
+from pyreheart.game.creatures import AROUND, HASTE, PLAYER, SHAMAN, SLOW, TROLL, WOLF, Creature, Mood
 from pyreheart.game.creatures import cells_of_blast
 from pyreheart.game.events import (
     ArrivedOnLocalMap,
@@ -15,6 +15,7 @@ from pyreheart.game.events import (
     EventBus,
     FireballBurst,
     HeavyBlowLanded,
+    PotionDrunk,
     SpellWoreOff,
     SpellWorked,
     SweepMade,
@@ -24,6 +25,11 @@ from pyreheart.render.combat_look import (
     ARROW_SPEED,
     ASH_FALLS,
     BURNS_UP,
+    CAMPFIRE_LIGHT,
+    DROPS_AFTER,
+    NUMBER_HEALED,
+    POTION_SECONDS,
+    POTION_SPREADS,
     ECHO_SECONDS,
     FOOTPRINT_SECONDS,
     HASTE_BREATHES,
@@ -75,6 +81,7 @@ class Stage:
         self.fires: list[tuple] = []
         self.alight: list[tuple[int, int]] = []
         self.bleeding: list[tuple[int, int]] = []  # where whoever bleeds stands
+        self.campfires: list[tuple[int, int]] = []  # where the campfires of the map burn
         # The chants that go on: where the caster stands, the spell, how far the chant is, the actions left.
         self.chants: list[tuple] = []
         # Whoever is under a spell: the creature, the spell, the beats it still works.
@@ -94,7 +101,7 @@ class Stage:
         self.look.paint_stains(console, self.local, (10, 10), 0, 0, 0, 0, 40, 20)
         visible = np.ones((40, 20), dtype=bool)
         canvas = Canvas(console, visible, self.figures, 0, 0, 0, 0, 40, 20)
-        self.look.paint_fires(canvas, self.fires, self.alight)
+        self.look.paint_fires(canvas, self.fires, self.alight, self.campfires)
         self.look.paint_bleeding(canvas, self.bleeding)
         self.look.paint_warnings(canvas, self.warnings)
         self.look.paint_chants(canvas, self.chants)
@@ -823,3 +830,72 @@ def test_a_spell_that_wears_off_leaves_with_a_puff():
     assert all(character(start, 12 + x, 10 + y) == "·" for x, y in diagonals)
     assert all(character(late, 12 + 3 * x, 10 + 3 * y) == "·" for x, y in diagonals)
     assert all(character(after, 12 + far * x, 10 + far * y) == "." for x, y in diagonals for far in (1, 2, 3))
+
+
+# ----- A healing potion, and a campfire -----
+
+
+def greener(colour, than) -> bool:
+    return colour[1] - colour[0] > than[1] - than[0] + 20
+
+
+def test_whoever_drinks_a_potion_glows_green_and_fades_back():
+    stage = Stage()
+    hero = Creature(PLAYER, 10, 10)
+    stage.figures = {hero.place}
+    stage.events.publish(PotionDrunk(hero, hero.place, 20))
+    at_once = stage.at(0.02)
+    # The ground under the drinker and their letter turn green; for a moment the ground around them too.
+    assert greener(ground(at_once, 10, 10), than=GROUND)
+    red, green, blue = text(at_once, 10, 10)
+    assert green > GRASS[1] + 60 and green > red and green > blue  # a bright, pale green
+    assert all(ground(at_once, 10 + step_x, 10 + step_y)[1] > GROUND[1] for step_x, step_y in AROUND)
+    later = stage.at(POTION_SPREADS + 0.05)
+    assert greener(ground(later, 10, 10), than=GROUND) and ground(later, 11, 10) == GROUND
+    # A mote rises beside them, and none of it ever hides the drinker.
+    assert character(at_once, 9, 10) == "+" and character(at_once, 10, 10) == "."
+    # When it is over, nothing of it is left.
+    after, plain = stage.at(POTION_SECONDS + 0.01), Stage().at(0)
+    assert (after.rgb["ch"] == plain.rgb["ch"]).all()
+    assert all((after.rgb[layer][..., :3] == plain.rgb[layer][..., :3]).all() for layer in ("fg", "bg"))
+
+
+def test_the_glow_of_a_potion_goes_along_with_whoever_drank_it():
+    stage = Stage()
+    hero = Creature(PLAYER, 10, 10)
+    stage.events.publish(PotionDrunk(hero, hero.place, 20))
+    hero.x = 11
+    stage.figures = {hero.place}
+    moved = stage.at(0.1)
+    assert greener(ground(moved, 11, 10), than=GROUND) and ground(moved, 9, 10) == GROUND
+
+
+def test_the_life_a_potion_gave_rises_as_a_green_number_when_numbers_are_on():
+    stage = Stage()
+    hero = Creature(PLAYER, 10, 10)
+    stage.figures = {hero.place}
+    stage.events.publish(PotionDrunk(hero, hero.place, 20))
+    assert "".join(character(stage.at(DROPS_AFTER + 0.02), x, 9) for x in (9, 10, 11)) != "+20"
+    stage = Stage()
+    stage.look.numbers = True
+    stage.figures = {hero.place}
+    stage.events.publish(PotionDrunk(hero, hero.place, 20))
+    first = stage.at(DROPS_AFTER + 0.02)
+    assert "".join(character(first, x, 9) for x in (9, 10, 11)) == "+20"
+    assert text(first, 10, 9) == tuple(int(part) for part in NUMBER_HEALED)
+
+
+def test_a_campfire_burns_for_as_long_as_anyone_looks_and_lights_the_dark():
+    stage = Stage()
+    stage.campfires = [(10, 10)]
+    for seconds in (0.0, 0.4, 3.7, 120.3):
+        console = stage.at(seconds)
+        assert character(console, 10, 10) in "▲^" and redder(ground(console, 10, 10))
+        (x, y, reach, strength), = stage.look.lights([], [], stage.campfires)
+        assert (x, y, reach) == (10, 10, CAMPFIRE_LIGHT[0]) and 0.6 <= strength <= 1.0
+    # Its light wavers a little, and sparks rise from it.
+    strengths = {round(stage.look.lights([], [], stage.campfires)[0][3], 3) for stage.now in (0.0, 0.4, 0.9, 1.7)}
+    assert len(strengths) > 1
+    sparks = {character(stage.at(seconds / 10), 10, 9) for seconds in range(40)}
+    assert sparks & {"'", "·"}
+    assert stage.look.lights([], []) == []

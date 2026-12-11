@@ -143,6 +143,15 @@ class SweepMade:
 
 
 @dataclass(frozen=True)
+class PotionDrunk:
+    """Someone standing on ``at_place`` drank a healing potion, and got ``healed`` life back."""
+
+    drinker: object
+    at_place: tuple[int, int]
+    healed: int
+
+
+@dataclass(frozen=True)
 class Bled:
     """A creature that bleeds lost life, standing on ``at_place``. ``killed`` is True when it died of it."""
 

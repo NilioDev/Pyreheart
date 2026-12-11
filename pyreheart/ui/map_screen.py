@@ -105,9 +105,12 @@ KEY_HELP = [
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
     "F crossbow  1 fireball  2 sweep",
-    "Tab aim   G glow   H numbers",
-    "Backspace leave",
+    "Q potion   Tab aim   G glow",
+    "H numbers   Backspace leave",
 ]
+POTION = "δ"  # a potion the player still has, next to the bar of their life
+POTION_FULL = (150, 232, 132)
+POTION_DRUNK = (52, 70, 56)
 TARGET_TEXT = (255, 255, 255)
 TARGET_BACK = (140, 30, 36)  # the ground under the monster the player aims at
 GLOW_ON = "Red glow when you are hurt: on."
@@ -258,6 +261,14 @@ class MapScreen:
         self.game.sweep()
         self._follow_player()
 
+    def drink(self) -> None:
+        """Drink a healing potion, if there is one left and the player is hurt."""
+        if not self.game.on_local_map:
+            return
+        self.look = None
+        self.game.drink()
+        self._follow_player()
+
     def aim_next(self) -> None:
         """Aim at the next monster in sight. The last panel shows it, and the map marks it."""
         if not self.game.on_local_map:
@@ -362,6 +373,8 @@ class MapScreen:
                     self.throw_fireball()
                 elif event.sym == _KEY.N2:
                     self.sweep()
+                elif event.sym == _KEY.Q:
+                    self.drink()
                 elif event.sym == _KEY.G:
                     self.switch_glow()
                 elif event.sym == _KEY.H:
@@ -443,10 +456,11 @@ class MapScreen:
         # The fires that burn, and whoever in sight is alight: they light the dark, and get their flames below.
         fires = [(fire.centre, fire.cells) for fire in game.fires]
         alight = [creature.place for creature in (game.hero, *monsters) if creature.burning]
+        campfires = [local.camp] if local.camp is not None else []
         light_local(
             console, self.world, local, game.local_visible, (game.local_x, game.local_y),
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
-            game.clock, self.combat_look.lights(fires, alight),
+            game.clock, self.combat_look.lights(fires, alight, campfires),
         )  # fmt: skip
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
@@ -477,7 +491,7 @@ class MapScreen:
             console, game.local_visible, figures, self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height,
         )  # fmt: skip
-        self.combat_look.paint_fires(canvas, fires, alight)
+        self.combat_look.paint_fires(canvas, fires, alight, campfires)
         self.combat_look.paint_bleeding(
             canvas, [creature.place for creature in (game.hero, *monsters) if creature.bleeding]
         )
@@ -701,7 +715,14 @@ class MapScreen:
         console.print(x, y, state, fg=colour)
         console.print(x + width - len(amount), y, amount, fg=TEXT)
         colours = (ON_FIRE, ON_FIRE_LOST) if hero.burning else (LIFE, LIFE_LOST)
-        _draw_bar(console, x, y + 1, width, life / hero.kind.life, *colours)
+        # Next to the bar of their life stand the potions that can fill it again: one sign for each
+        # the player set out with, bright while it is still there.
+        carried = hero.kind.potions.carried if hero.kind.potions else 0
+        bar = width - carried - 1 if carried else width
+        _draw_bar(console, x, y + 1, bar, life / hero.kind.life, *colours)
+        for number in range(carried):
+            colour = POTION_FULL if number < hero.potions else POTION_DRUNK
+            console.print(x + bar + 1 + number, y + 1, POTION, fg=colour)
         crossbow = "Crossbow: loaded" if hero.loaded else "Crossbow: empty"
         ready_in = game.fireball_ready_in
         fireball = "Fireball: ready" if ready_in == 0 else f"Fireball: in {beats(ready_in):.1f}"

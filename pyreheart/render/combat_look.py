@@ -56,7 +56,7 @@ characters and colours change.
 """
 
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import numpy as np
@@ -72,6 +72,7 @@ from pyreheart.game.events import (
     EventBus,
     FireballBurst,
     HeavyBlowLanded,
+    PotionDrunk,
     SpellWoreOff,
     SpellWorked,
     SweepMade,
@@ -89,6 +90,7 @@ PIECE: Colour = (190.0, 176.0, 150.0)  # ... and how it lies there afterwards
 BREATH: Colour = (200.0, 210.0, 220.0)
 NUMBER_DEALT: Colour = (255.0, 255.0, 255.0)
 NUMBER_TAKEN: Colour = (255.0, 150.0, 130.0)
+NUMBER_HEALED: Colour = (160.0, 244.0, 140.0)
 # The colours of blood, from the bright core of a hit (0.0) to nearly black (1.0).
 _BLOOD = ((0.0, (255, 150, 130)), (0.25, (226, 40, 40)), (0.5, (160, 16, 26)), (0.75, (92, 8, 18)), (1.0, (36, 4, 10)))
 
@@ -98,6 +100,8 @@ _FIRE = ((0.0, (255, 250, 224)), (0.25, (255, 212, 104)), (0.5, (250, 138, 44)),
 # a spell that hastens has the colours of a storm, one that slows those of frost.
 _STORM = ((0.0, (255, 255, 255)), (0.25, (226, 232, 255)), (0.5, (168, 160, 255)), (0.75, (96, 84, 210)), (1.0, (34, 28, 84)))
 _FROST = ((0.0, (246, 253, 255)), (0.25, (176, 232, 255)), (0.5, (104, 172, 238)), (0.75, (52, 96, 170)), (1.0, (20, 34, 66)))
+# The colours of healing: the green of new leaves, from its bright core to the dark it dies out in.
+_BALM = ((0.0, (240, 255, 228)), (0.3, (168, 240, 140)), (0.6, (84, 190, 96)), (1.0, (22, 70, 40)))
 NUMB: Colour = (96.0, 128.0, 170.0)  # the dull blue the letter of whoever is slowed fades to
 SPENT: Colour = (150.0, 150.0, 150.0)  # a chant that is broken, or finds nobody
 SOOT: Colour = (16.0, 13.0, 12.0)  # ground that was burnt
@@ -163,6 +167,12 @@ SOOT_AFTER = 0.5  # the ground under a fire starts to blacken
 SOOT_SECONDS = 0.8
 # Whoever is alight.
 BURNING_LIGHT = (3.5, 0.55)
+# A campfire: it burns for as long as anyone looks, a little calmer than ground that was set on fire.
+CAMPFIRE_LIGHT = (8.0, 0.8)
+# A healing potion.
+POTION_SECONDS = 0.9  # how long whoever drank it glows
+POTION_SPREADS = 0.3  # for this long the glow also lies on the ground around them
+MOTE_RISES = 3  # how many cells a mote of the potion climbs
 BURNS_AFTER_BLAST = 0.3  # what the fire takes while the ball still flies shows this long after it landed
 # A death by fire, in seconds after the fire took the last life.
 BURNS_UP = 0.9  # for this long the monster burns bright
@@ -216,6 +226,11 @@ def storm(depth: float) -> Colour:
 def frost(depth: float) -> Colour:
     """A colour of frost, the colours of slowness: 0.0 is its white core, 1.0 its darkest blue."""
     return _ramp(_FROST, depth)
+
+
+def balm(depth: float) -> Colour:
+    """A colour of healing: 0.0 is its white core, 1.0 its darkest green."""
+    return _ramp(_BALM, depth)
 
 
 def spell_colours(spell_name: str) -> Callable[[float], Colour]:
@@ -452,6 +467,7 @@ class CombatLook:
         events.subscribe(ChantBroken, self.chant_broken)
         events.subscribe(SpellWorked, self.spell_worked)
         events.subscribe(SpellWoreOff, self.spell_wore_off)
+        events.subscribe(PotionDrunk, self.potion_drunk)
         events.subscribe(ArrivedOnLocalMap, lambda event: self.clear())
 
     @property
@@ -602,6 +618,16 @@ class CombatLook:
         place, colour = event.at_place, spell_colours(event.spell.name)(0.35)
         self._playing.append((now, PUFF_SECONDS, lambda canvas, seconds: _puff(canvas, seconds, place, colour)))
 
+    def potion_drunk(self, event: PotionDrunk) -> None:
+        """Someone drank a healing potion: they glow green for a moment, and motes rise around them."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        drinker = event.drinker
+        self._playing.append((now, POTION_SECONDS, lambda canvas, seconds: _potion(canvas, seconds, drinker.place)))
+        if self.numbers:
+            number = _RisingNumber(f"+{event.healed}", NUMBER_HEALED, event.at_place)
+            self._playing.append((self._number_starts(event.at_place, now), NUMBER_SECONDS, number))
+
     def paint_spelled(self, canvas: Canvas, spelled: list[tuple[object, str, float]]) -> None:
         """Draw everyone who is under a spell. Call this after the figures are drawn.
 
@@ -727,14 +753,18 @@ class CombatLook:
         return dict(self._held)
 
     def lights(
-        self, fires: list[tuple[tuple[int, int], tuple]], alight: list[tuple[int, int]]
+        self,
+        fires: list[tuple[tuple[int, int], tuple]],
+        alight: list[tuple[int, int]],
+        campfires: Sequence[tuple[int, int]] = (),
     ) -> list[tuple[float, float, float, float]]:
         """Everything that gives light like a fire at this moment, for ``light_local``.
 
         ``fires`` are the fires that burn on the ground, each as the cell
         in its middle and its cells; ``alight`` are the places of the
-        creatures in sight that show as alight (see ``held``). Every light
-        is where it is, how many cells far it shines, and how strong it is.
+        creatures in sight that show as alight (see ``held``);
+        ``campfires`` are the places of the campfires of the map. Every
+        light is where it is, how many cells far it shines, and how strong it is.
         """
         now = self._real_time()
         self._forget_what_is_over(now)
@@ -749,12 +779,19 @@ class CombatLook:
         reach, strength = BURNING_LIGHT
         for x, y in alight:
             lights.append((x, y, reach, strength * (0.75 + 0.5 * flicker(201, x, y, now * 6))))
+        reach, strength = CAMPFIRE_LIGHT
+        for x, y in campfires:
+            lights.append((x, y, reach, min(1.0, strength * (0.86 + 0.28 * flicker(21, x, y, now * 2.6)))))
         return lights
 
     def paint_fires(
-        self, canvas: Canvas, fires: list[tuple[tuple[int, int], tuple]], alight: list[tuple[int, int]]
+        self,
+        canvas: Canvas,
+        fires: list[tuple[tuple[int, int], tuple]],
+        alight: list[tuple[int, int]],
+        campfires: Sequence[tuple[int, int]] = (),
     ) -> None:
-        """Draw the flames on the ground that burns, and on whoever is alight.
+        """Draw the flames on the ground that burns, on whoever is alight, and of the campfires.
 
         The arguments are those of ``lights``. Call this after the figures are drawn.
         """
@@ -764,6 +801,8 @@ class CombatLook:
             _fire_on_the_ground(canvas, now - flames.born, flames.cells, flames.live(now))
         for place in alight:
             _alight(canvas, now, place)
+        for place in campfires:
+            _campfire(canvas, now, place)
 
     def _keep_flames(self, fires: list[tuple[tuple[int, int], tuple]], now: float) -> None:
         """Bring the flames in line with the fires that burn: a fire that is gone dies down, and is forgotten."""
@@ -1060,6 +1099,46 @@ def _fire_on_the_ground(canvas: Canvas, seconds: float, cells: tuple, live: floa
             rise = (seconds * 1.6 + first * 3) % 3.0
             if rise < 2.0 * live:
                 canvas.put(x, y - 1 - int(rise), "'" if rise < 1 else "·", fire(0.3 + 0.25 * rise))
+
+
+def _campfire(canvas: Canvas, now: float, place: tuple[int, int]) -> None:
+    """Draw a campfire: flames that leap over its wood, and sparks that rise from it."""
+    x, y = place
+    heat = flicker(41, x * 0.7, y * 0.7 + now * 1.5, now * 1.4)
+    canvas.wash(x, y, fire(0.8 - 0.4 * heat), 0.5 + 0.4 * heat)
+    # The flame leaps and sinks back; it is never gone.
+    phase = (now * 1.3 + _chance(32, x, y)) % 1.0
+    canvas.put(x, y, "▲" if phase < 0.55 else "^", fire(0.08 + 0.34 * phase + 0.2 * (1.0 - heat)))
+    # Two sparks, each in its own time, drift up and go out.
+    for number, sideways in enumerate((0, 1)):
+        rise = (now * (1.1 + 0.5 * number) + number * 1.7 + _chance(31, x, y) * 3) % 4.0
+        if rise < 3.0:
+            drift = sideways if rise >= 1.5 else 0
+            canvas.put(x + drift, y - 1 - int(rise), "'" if rise < 1.2 else "·", fire(0.3 + 0.2 * rise))
+
+
+def _potion(canvas: Canvas, seconds: float, place: tuple[int, int]) -> None:
+    """Draw whoever drank a healing potion, ``seconds`` after they did.
+
+    They glow in the green of new leaves and fade back to themselves. For
+    a moment the glow lies on the ground around them too. Motes rise
+    beside them, one after the other, and go out.
+    """
+    x, y = place
+    part = min(max(seconds / POTION_SECONDS, 0.0), 1.0)
+    canvas.wash(x, y, balm(0.55), 0.7 * (1.0 - part))
+    canvas.tint(x, y, balm(0.15), 0.95 * (1.0 - part) ** 0.6)
+    if seconds < POTION_SPREADS:
+        around = 0.32 * (1.0 - seconds / POTION_SPREADS)
+        for step_x, step_y in AROUND:
+            canvas.wash(x + step_x, y + step_y, balm(0.6), around)
+    # Three motes: beside them to the west, over their head, beside them to the east.
+    for number, column in enumerate((-1, 0, 1)):
+        began = number * 0.16
+        rise = (seconds - began) / (POTION_SECONDS - 0.32) * MOTE_RISES
+        if 0 <= rise < MOTE_RISES:
+            row = y - int(rise) - (1 if column == 0 else 0)
+            canvas.put(x + column, row, "+" if rise < 1 else ("'" if rise < 2 else "·"), balm(0.1 + 0.2 * rise))
 
 
 def _alight(canvas: Canvas, now: float, place: tuple[int, int]) -> None:

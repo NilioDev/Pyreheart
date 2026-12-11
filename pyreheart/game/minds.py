@@ -18,6 +18,9 @@ A pack keeps together. Its leader wanders where it likes and the others
 pick their spots near the leader. What one of them finds, it calls the
 others to (see ``Game.monster_noticed``).
 
+Those of a camp keep to their camp: they stroll around its fire, and walk
+back there when they have lost the player.
+
 A monster with a weapon to shoot with hunts from afar. With a line of fire
 to the player it shoots; without one it goes where it has one. After every
 shot it has to make its weapon ready again, and before it does, it steps
@@ -56,6 +59,7 @@ STROLL = 2  # a wandering monster takes this many times longer over a step
 REST_BEATS = (2, 5)  # how long it rests between two strolls: at least, at most
 WANDER_REACH = 8  # how many cells away it picks its next spot, at most
 PACK_WANDERS_WITHIN = 3  # ... and how many cells from where its leader is going, in a pack
+HOME_WANDERS_WITHIN = 3  # ... and how many cells from its home, for one that has a home
 KEEPS_AWAY = 3  # an archer that has shot steps back once when the player is closer than this
 GIVE_UP_TICKS = 150  # how long it looks around where it lost the player
 
@@ -285,11 +289,15 @@ def _walk_on(game: "Game", monster: Creature) -> bool:
 def _somewhere_near(game: "Game", monster: Creature) -> tuple[int, int]:
     """Pick a cell near the monster that it can stand on (or else the cell it is on).
 
-    A monster that follows a leader picks a cell near where its leader is going.
+    A monster with a home picks a cell near its home: it strolls around
+    its camp, and walks back there when it has lost the player. A monster
+    that follows a leader picks a cell near where its leader is going.
     """
     leader = monster.leader
     around, reach = monster.place, WANDER_REACH
-    if leader is not monster:
+    if monster.home is not None:
+        around, reach = monster.home, HOME_WANDERS_WITHIN
+    elif leader is not monster:
         around, reach = (leader.path[-1] if leader.path else leader.place), PACK_WANDERS_WITHIN
     for _ in range(8):
         step_x, step_y = (int(step) for step in game.dice.integers(-reach, reach + 1, 2))

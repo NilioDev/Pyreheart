@@ -7,11 +7,13 @@ A forest region becomes, step by step:
    closest to the middle.
 3. A brook that runs through the region from the north edge to the south edge.
 4. A small ruin in a clearing of its own: broken walls, pillars and rubble.
-5. The trees. Each one is a trunk with a crown around it (see trees.py).
+5. A camp in a clearing of its own: a campfire with two logs to sit on.
+   It lies out of sight of the place where the player arrives.
+6. The trees. Each one is a trunk with a crown around it (see trees.py).
    They stand a few cells apart, so there is always a way between the
    trunks. Oaks, beeches and birches grow together, and so do pines and
    spruces.
-6. Fallen trees and bushes.
+7. Fallen trees and bushes.
 
 Everything follows from the seed of the world and the place of the region,
 so the same region always looks the same, on every computer.
@@ -48,6 +50,17 @@ RUIN_WIDTH, RUIN_HEIGHT = 15, 11
 RUIN_BROOK_DISTANCE = 16
 # A wall piece of the ruin is still standing at this share; the rest is rubble.
 WALL_STANDING = 0.72
+CAMP_RADIUS = 6  # how wide the clearing around the campfire is
+# No trunk stands closer to the campfire than this. The widest crown reaches three cells
+# from its trunk: so no crown hangs over the fire, or over those who stand around it.
+CAMP_NO_TRUNK_WITHIN = 6
+# The camp lies this far from where the player arrives: at least, at most.
+# Whoever lives there does not see the player come.
+CAMP_FROM_ARRIVAL = (30, 46)
+CAMP_BROOK_DISTANCE = 10
+CAMP_RUIN_DISTANCE = 22  # from the middle of the ruin
+# The two logs to sit on, as steps from the campfire: one to the west, one to the east.
+CAMP_SEATS = ((-2, -1), (-2, 0), (2, 0), (2, 1))
 FALLEN_TREES = 12  # how many are tried; some find no room
 BUSH_SHARE = 0.012  # the share of the forest floor that has a bush
 
@@ -98,6 +111,11 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     _build_ruin(ground, ruin, seed)
     keep_open[ruin_x - 2 : ruin_x + RUIN_WIDTH + 2, ruin_y - 2 : ruin_y + RUIN_HEIGHT + 2] = True
 
+    camp = _place_camp(seed, size, brook_x, arrival_centre, ruin_centre)
+    _clear(ground, keep_open, xs, ys, camp, CAMP_RADIUS, seed + 199)
+    keep_open[np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_NO_TRUNK_WITHIN] = True
+    _build_camp(ground, camp)
+
     trees = _plant_trees(ground, keep_open, thickness, biome, seed)
     _fell_trees(ground, keep_open, seed)
     _grow_bushes(ground, keep_open, xs, ys, seed)
@@ -106,7 +124,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     arrival = _nearest_open(ground, arrival_centre)
     return LocalMap(
         region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
-        trees, _canopy(trees, size),
+        trees, _canopy(trees, size), camp=camp,
     )  # fmt: skip
 
 
@@ -284,6 +302,38 @@ def _build_ruin(ground: np.ndarray, ruin: tuple[int, int, int, int], seed: int) 
     for row in (y0 + 3, y1 - 3):
         for column in (x0 + 4, door_x, x1 - 4):
             ground[column, row] = Ground.PILLAR
+
+
+def _place_camp(
+    seed: int, size: int, brook_x: np.ndarray, arrival: tuple[int, int], ruin_centre: tuple[int, int]
+) -> tuple[int, int]:
+    """Pick the place of the campfire: out of sight of the arrival clearing, away from the brook and the ruin."""
+    nearest, furthest = CAMP_FROM_ARRIVAL
+    best, best_score = None, -1e9
+    for attempt in range(60):
+        x = 14 + int(hash01(seed, 50, attempt)[0] * (size - 28))
+        y = 14 + int(hash01(seed, 51, attempt)[0] * (size - 28))
+        from_brook = float(np.min(np.abs(brook_x[y - CAMP_RADIUS : y + CAMP_RADIUS + 1] - x)))
+        from_ruin = float(np.hypot(x - ruin_centre[0], y - ruin_centre[1]))
+        from_arrival = float(np.hypot(x - arrival[0], y - arrival[1]))
+        if from_brook >= CAMP_BROOK_DISTANCE and from_ruin >= CAMP_RUIN_DISTANCE and nearest <= from_arrival <= furthest:
+            return x, y
+        # No spot has it all: then being out of sight of the arrival counts most.
+        score = (
+            min(from_brook, CAMP_BROOK_DISTANCE) + min(from_ruin, CAMP_RUIN_DISTANCE)
+            + 3 * min(from_arrival, nearest) - max(0.0, from_arrival - furthest)
+        )  # fmt: skip
+        if score > best_score:
+            best, best_score = (x, y), score
+    return best
+
+
+def _build_camp(ground: np.ndarray, camp: tuple[int, int]) -> None:
+    """Lay the camp: the campfire, and a log to sit on at either side of it."""
+    x, y = camp
+    ground[x, y] = Ground.CAMPFIRE
+    for step_x, step_y in CAMP_SEATS:
+        ground[x + step_x, y + step_y] = Ground.LOG
 
 
 def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:
