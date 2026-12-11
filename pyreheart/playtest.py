@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 40"
-FILE_NAME = "playtest-40"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 41"
+FILE_NAME = "playtest-41"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,108 +37,57 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Crossbow",
+        "Aim the crossbow",
         (
-            "Walk into a forest and find a monster.",
-            "F shoots, and reloads when the crossbow is empty. Tab aims at another monster.",
+            "Find a monster and press F: a crosshair appears on the nearest monster, with a line to it.",
+            "Move the crosshair with the arrow keys or the mouse. Tab jumps to the next monster.",
+            "F again, Enter or a click shoots at the crosshair. So F twice shoots at once.",
             (
-                "Shoot at a monster behind a tree trunk and at one behind a bush: the trunk should "
-                "stop the bolt, the bush should not."
+                "Put the crosshair behind a tree trunk: it turns red and the shot is refused. "
+                "Esc or Backspace lowers the aim."
             ),
-            "Is the bolt in flight too quiet, too loud or good?",
+            "Does aiming feel good? Is the crosshair with its line too quiet, too loud or good?",
         ),
     ),
     PlayTest(
-        "Fireball",
+        "Aim the fireball",
         (
-            "Key 1 throws a ball of fire at the monster you aim at.",
+            "Press 1: the crosshair shows in orange the nine cells the ball of fire will burst on.",
+            "Move it so the burst takes two monsters at once, then press 1 again, Enter or click.",
+            "Throw one at empty ground next to a monster too.",
+            "Are the orange cells too quiet, too loud or good?",
+        ),
+    ),
+    PlayTest(
+        "Reach of a chant",
+        (
+            "Find the violet s with the three wolves and let it begin a chant.",
+            "A thin circle on the ground shows how far the chant carries.",
+            "Step outside the circle before the chant is done: its slowness should not reach you.",
+            "Is the circle too quiet, too loud or good?",
+        ),
+    ),
+    PlayTest(
+        "Sun and shadows",
+        (
+            "Walk into a forest in the morning (the game starts at 08:00) and look at the shadows of the trees.",
             (
-                "It hits nine cells and the ground burns for four beats. Stand in the fire once: "
-                "you should burn too."
+                "Leave with Backspace, wait on the world map with the . key until about noon, and go "
+                "in again. Do the same for the evening."
             ),
-            "After a throw it takes a while before the next one is ready.",
-            "Are the ball and the burning ground too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "Sweep",
-        (
-            "Let two or three wolves come next to you and press 2.",
-            "The sweep should hit all of them and make them bleed for a few beats.",
-            "Are the sweep and the bleeding too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "Shaman",
-        (
-            "The violet s walks with the wolves. When it chants, a ring fills around it in three beats.",
-            "Hit or shoot it before the ring is full: the chant should break.",
-            "Let one chant finish too: the wolves get faster or you get slower.",
-            "Are the ring, the haste and the slowness too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "Potions",
-        (
-            "Get hurt and press Q. A potion gives 20 life and you carry three.",
-            "The bottles next to your life bar should go dim one by one.",
-            "With full life you should keep the potion.",
-            "Is the glow of a potion too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "The camp",
-        (
-            "Find the campfire with the troll and the two archers.",
-            "The troll raises its club and the ground under the blow turns red. Step aside before it lands.",
-            "The archers shoot from afar and step back when you come close.",
-            "Are the campfire and the warning for the club too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "Fall and try again",
-        (
-            "Let the monsters win once. The screen should say that you have fallen.",
             (
-                "Press Enter: you start again in the same forest, with full life, three potions "
-                "and all monsters back."
+                "The shadows should point west in the morning, north and short at noon, and east in the "
+                "evening. The light side of a crown turns along."
             ),
+            "Are the shadows too dark, too light or good? Does the game stutter when they move?",
         ),
     ),
     PlayTest(
-        "Clear the forest",
+        "Cursor in notes",
         (
-            (
-                "Beat all nine monsters of one forest: the three wolves with their shaman, the camp, "
-                "and the two loose wolves."
-            ),
-            "After the last one the game should say: No monster is left in this forest.",
-        ),
-    ),
-    PlayTest(
-        "A night",
-        (
-            "On the world map the . key waits an hour. The game starts at 08:00.",
-            "Walk into a forest after dark. You should see the campfire and burning ground from afar.",
-            "After this night: should monsters see your lantern from afar?",
-        ),
-    ),
-    PlayTest(
-        "Tree crowns",
-        (
-            (
-                "Look at the crowns of the trees. The game starts on the first day of spring, so oaks, "
-                "beeches and birches are still bare."
-            ),
-            "Pines and spruces show the new look at once.",
-            "Do the crowns look good, also with a monster or yourself under them?",
-        ),
-    ),
-    PlayTest(
-        "Messages",
-        (
-            "Read the messages while you play. Every message should fit on its row.",
-            "Write down any text that is cut off, unclear or reads strangely.",
+            "Type a few words here on the right.",
+            "Left and Right move the cursor through your text. Home and End jump to its ends.",
+            "Type in the middle of a word, and take a letter away with Backspace and with Delete.",
         ),
     ),
     PlayTest(
