@@ -97,12 +97,13 @@ KEY_HELP = [
 ]
 LOCAL_KEY_HELP = [
     "Arrows walk and strike   . wait",
-    "G glow   H hit numbers   Mouse",
+    "Backspace leave  G glow  H numbers",
 ]
 GLOW_ON = "The red glow when you are hurt: on."
 GLOW_OFF = "The red glow when you are hurt: off."
 NUMBERS_ON = "Numbers at every blow: on."
 NUMBERS_OFF = "Numbers at every blow: off."
+NO_LEAVING_IN_A_FIGHT = "You cannot leave in the middle of a fight."
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -116,6 +117,7 @@ MOVE_KEYS = {
 }  # fmt: skip
 WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
 ENTER_KEYS = (_KEY.RETURN, _KEY.KP_ENTER)
+LEAVE_KEYS = (_KEY.BACKSPACE,)  # from a local map back to the world map
 
 
 class MapScreen:
@@ -204,6 +206,23 @@ class MapScreen:
             self.local_camera_x = camera_for(local.width, MAP_AREA.width, self.game.local_x)
             self.local_camera_y = camera_for(local.height, MAP_AREA.height, self.game.local_y)
 
+    def leave(self) -> None:
+        """Go from the local map back to the world map, from wherever the player stands.
+
+        It is the same as walking off the edge of the local map, without the
+        walk. So it does not work in a fight: whoever wants to get away from
+        a monster has to walk away from it.
+        """
+        if not self.game.on_local_map:
+            return
+        if self.game.in_a_fight:
+            self.game.tell(NO_LEAVING_IN_A_FIGHT)
+            return
+        self.game.leave_region()
+        self.look = None
+        self._back_on_world_map()
+        self._follow_player()
+
     def try_again(self) -> None:
         """After the player fell: start again on the same local map."""
         self.game.try_again()
@@ -290,8 +309,10 @@ class MapScreen:
             elif event.sym in ENTER_KEYS:
                 self.enter()
             elif self.game.on_local_map:
-                # The two switches of the combat trial; the other keys below belong to the world map.
-                if event.sym == _KEY.G:
+                # Leaving, and the two switches of the combat trial; the other keys below belong to the world map.
+                if event.sym in LEAVE_KEYS:
+                    self.leave()
+                elif event.sym == _KEY.G:
                     self.switch_glow()
                 elif event.sym == _KEY.H:
                     self.switch_numbers()

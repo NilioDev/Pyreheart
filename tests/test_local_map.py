@@ -5,11 +5,12 @@ import pytest
 import tcod.event
 
 from pyreheart.game import Game
+from pyreheart.game.creatures import Mood
 from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID
-from pyreheart.ui.map_screen import MAP_AREA, MapScreen
+from pyreheart.ui.map_screen import MAP_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -162,6 +163,48 @@ def test_walking_off_the_edge_leads_back_to_the_world_map():
 
 def key(sym):
     return tcod.event.KeyDown(scancode=tcod.event.Scancode.UNKNOWN, sym=sym, mod=tcod.event.Modifier.NONE)
+
+
+def test_backspace_leaves_the_region_from_wherever_the_player_stands():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    game = screen.game
+    game.player_x, game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.BACKSPACE))  # on the world map it does nothing
+    assert not game.on_local_map and "You leave the forest." not in game.messages
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    for _ in range(3):
+        screen.walk(1, 0)
+    assert game.on_local_map
+    screen.handle_event(key(tcod.event.KeySym.BACKSPACE))
+    # The player is back on the world map, in the region they walked into.
+    assert not game.on_local_map and game.messages[-1] == "You leave the forest."
+    assert (game.player_x, game.player_y) == (forest.player_x, forest.player_y)
+    console = new_console()
+    screen.draw(console)
+    text = "".join(chr(code) for row in range(36, 44) for code in console.rgb["ch"][:20, row])
+    assert "Seed" in text  # the bar of the world map is back
+    # While the player lies fallen, only trying again works.
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    game.fallen = True
+    screen.handle_event(key(tcod.event.KeySym.BACKSPACE))
+    assert game.on_local_map
+
+
+def test_backspace_does_not_leave_in_the_middle_of_a_fight():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    game = screen.game
+    game.player_x, game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    wolf = game.monsters[0]
+    for mood in (Mood.HUNTING, Mood.SEARCHING):  # a monster is after the player
+        wolf.mood = mood
+        screen.handle_event(key(tcod.event.KeySym.BACKSPACE))
+        assert game.on_local_map and game.messages[-1] == NO_LEAVING_IN_A_FIGHT
+    wolf.mood = Mood.WANDERING  # it has given up: the fight is over
+    screen.handle_event(key(tcod.event.KeySym.BACKSPACE))
+    assert not game.on_local_map and game.messages[-1] == "You leave the forest."
 
 
 def test_the_screen_shows_the_local_map_after_pressing_enter():
