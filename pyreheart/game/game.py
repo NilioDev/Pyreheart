@@ -9,6 +9,8 @@ from pyreheart.game.clock import MINUTES_PER_HOUR, Clock
 from pyreheart.game.creatures import PLAYER, Corpse, Creature, Mood
 from pyreheart.game.encounters import monsters_of
 from pyreheart.game.events import (
+    ArrivedOnLocalMap,
+    BlowLanded,
     CombatEnded,
     CombatStarted,
     DayBroke,
@@ -300,6 +302,7 @@ class Game:
         for monster in monsters_of(local, self.dice) if monsters is None else monsters:
             self.add_monster(monster)
         self._look_around()
+        self.events.publish(ArrivedOnLocalMap())
 
     def add_monster(self, monster: Creature, ticks_from_now: int | None = None) -> None:
         """Put a monster on the local map; it acts for the first time ``ticks_from_now`` from now.
@@ -359,6 +362,9 @@ class Game:
         least, most = attacker.kind.damage
         damage = int(self.dice.integers(least, most + 1))
         target.life -= damage
+        killed = not target.is_alive and not target.is_player
+        # Told before anything else changes: whoever shows the blow sees both where they stood.
+        self.events.publish(BlowLanded(attacker, target, attacker.place, target.place, damage, killed))
         if target.is_player:
             self._tell_again(f"The {attacker.kind.name.lower()} {attacker.kind.blow} you.")
             if not target.is_alive:
