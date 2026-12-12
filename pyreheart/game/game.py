@@ -71,7 +71,7 @@ from pyreheart.game.weather import (
 )
 from pyreheart.game.wetness import wetness_at
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
-from pyreheart.local.local_map import Ground
+from pyreheart.local.local_map import WATER, Ground
 from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
@@ -341,7 +341,8 @@ class Game:
             return self._strike(monster)
         self.local_x, self.local_y = x, y
         self._steps_to_hero = {}  # the player moved: the ways to them are others now
-        minutes = self._hero_acted(self.hero.step_ticks)
+        # Wading through water takes longer than a step on dry ground.
+        minutes = self._hero_acted(round(self.hero.step_ticks * local.step_cost_at(x, y)))
         return Step(moved=True, minutes=minutes, message=None)
 
     # ----- Who is next on the local map (see timeline.py) -----
@@ -399,6 +400,14 @@ class Game:
         self.monsters.append(monster)
         self.timeline.put(monster, ticks_from_now, Rank.MONSTER)
 
+    def _monster_turn(self, monster: Creature) -> int:
+        """Let a monster do one thing; returns how many ticks it takes. A step into water takes longer."""
+        was = monster.place
+        ticks = take_turn(self, monster)
+        if monster.place != was:
+            ticks = round(ticks * self.local.step_cost_at(*monster.place))
+        return ticks
+
     def _hero_acted(self, ticks: int) -> int:
         """The player did something that takes ``ticks`` ticks: now the others act.
 
@@ -418,7 +427,7 @@ class Game:
             if next_up is hero:
                 break
             if isinstance(next_up, Creature):
-                timeline.put(next_up, take_turn(self, next_up), Rank.MONSTER)
+                timeline.put(next_up, self._monster_turn(next_up), Rank.MONSTER)
                 if self.burns_at(next_up.place):
                     self._set_alight(next_up)
             else:
@@ -749,7 +758,7 @@ class Game:
                 centre = cell
                 break
         cells = tuple(cell for cell in cells_of_blast(centre) if self.local.can_stand(*cell))
-        burning = tuple(cell for cell in cells if self.local.ground_at(*cell) is not Ground.BROOK)
+        burning = tuple(cell for cell in cells if self.local.ground_at(*cell) not in WATER)
         self.events.publish(FireballBurst(thrower, thrower.place, centre, cells, burning))
         if burning:
             self.fires.append(Fire(centre, burning, self.timeline.now + fireball.burns_ticks))
@@ -1198,7 +1207,7 @@ class Game:
         if key not in self._steps_to_hero:
             steps = np.full(self.local.ground.shape, NO_WAY, dtype=np.int32)
             steps[self.hero.place] = 0
-            cost = self.local.walkable.astype(np.int8)
+            cost = self.local.step_costs
             for place in closed:
                 cost[place] = 0
             tcod.path.dijkstra2d(steps, cost, cardinal=2, diagonal=3, out=steps)
@@ -1212,7 +1221,7 @@ class Game:
         leads around ground that burns, unless ``start`` burns itself:
         whoever stands in a fire may walk out through it.
         """
-        cost = self.local.walkable.astype(np.int8)
+        cost = self.local.step_costs
         if not self.burns_at(tuple(start)):
             for place in self.burning_cells:
                 cost[place] = 0

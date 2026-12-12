@@ -63,6 +63,9 @@ class Landscape:
     drops_from: float | None
     # The share of the forest floor that is open grass in place of undergrowth.
     grass: float = 0.0
+    # Water stands in a hollow that lies this much lower than the land around it
+    # (a negative height, see water.py); None means the landscape has no pools.
+    pools: float | None = None
 
 
 _OAKS_AND_BIRCHES = ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8))
@@ -83,7 +86,7 @@ FOREST = {
         spacing=4, tree_share=0.8,
         broadleaved=((TreeKind.BIRCH, 45), (TreeKind.OAK, 25), (TreeKind.BEECH, 30)),
         needles=((TreeKind.SPRUCE, 100),),
-        needle_patches=0.4, clearings=4, relief=0.5, rocks=0.04, drops_from=None,
+        needle_patches=0.4, clearings=4, relief=0.5, rocks=0.04, drops_from=None, pools=-0.025,
     ),
     Character.OPEN_WOOD: Landscape(
         spacing=8, tree_share=0.6,

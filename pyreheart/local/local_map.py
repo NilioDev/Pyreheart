@@ -34,6 +34,11 @@ class Ground(IntEnum):
     CAMPFIRE = 10  # a fire that is kept burning: it lights the dark around it
     BOULDER = 11  # a loose rock, as high as a man: you walk around it and hide behind it
     DROP = 12  # the edge of a steep drop, where the ground falls away to a lower level
+    SHALLOWS = 13  # still or slow water, knee deep: you wade through it, slowly
+    DEEP_WATER = 14  # water too deep to wade: nobody crosses it
+    STEPPING_STONES = 15  # flat stones in a row across water: a ford
+    BANK = 16  # wet mud along the water
+    REEDS = 17  # tall reeds where the water stands still
 
 
 @dataclass(frozen=True)
@@ -53,7 +58,7 @@ GROUND_RULES = {
     Ground.TRUNK: GroundRule(walk=False, sight=False, shot=False),
     Ground.BUSH: GroundRule(walk=True, sight=True, shot=True),
     Ground.LOG: GroundRule(walk=False, sight=True, shot=True),  # a shot flies over a fallen tree
-    Ground.BROOK: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BROOK: GroundRule(walk=True, sight=True, shot=True, step=2.0),  # wading takes twice as long
     Ground.FLAGSTONE: GroundRule(walk=True, sight=True, shot=True),
     Ground.WALL: GroundRule(walk=False, sight=False, shot=False),
     Ground.PILLAR: GroundRule(walk=False, sight=False, shot=False),
@@ -62,7 +67,15 @@ GROUND_RULES = {
     Ground.BOULDER: GroundRule(walk=False, sight=True, shot=False),
     # The map is seen from above: you look over a drop, but a shot along the edge hits the rock.
     Ground.DROP: GroundRule(walk=False, sight=True, shot=False),
+    Ground.SHALLOWS: GroundRule(walk=True, sight=True, shot=True, step=2.0),
+    Ground.DEEP_WATER: GroundRule(walk=False, sight=True, shot=True),
+    Ground.STEPPING_STONES: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BANK: GroundRule(walk=True, sight=True, shot=True),
+    Ground.REEDS: GroundRule(walk=True, sight=True, shot=True),
 }
+
+# Water of every kind: it does not burn, and it freezes in a hard winter.
+WATER = frozenset({Ground.BROOK, Ground.SHALLOWS, Ground.DEEP_WATER})
 
 # Ground that nobody can walk through.
 SOLID = frozenset(ground for ground, rule in GROUND_RULES.items() if not rule.walk)
@@ -81,7 +94,17 @@ GROUND_NAMES = {
     Ground.CAMPFIRE: "Campfire",
     Ground.BOULDER: "Rock",
     Ground.DROP: "Steep drop",
+    Ground.SHALLOWS: "Shallow water",
+    Ground.DEEP_WATER: "Deep water",
+    Ground.STEPPING_STONES: "Stepping stones",
+    Ground.BANK: "Muddy bank",
+    Ground.REEDS: "Reeds",
 }
+
+# How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.
+_STEP_COSTS = np.zeros(max(GROUND_RULES) + 1, dtype=np.float32)
+for _ground, _rule in GROUND_RULES.items():
+    _STEP_COSTS[_ground] = _rule.step if _rule.walk else 0.0
 
 
 @dataclass
@@ -131,6 +154,18 @@ class LocalMap:
     def walkable(self) -> np.ndarray:
         """A grid that is True for every cell the player can stand on."""
         return ~np.isin(self.ground, [int(ground) for ground in SOLID])
+
+    @property
+    def step_costs(self) -> np.ndarray:
+        """How long a step onto every cell takes, against a step on open ground; 0 where nobody can stand.
+
+        Whole numbers, so routes can be worked out with them: 1 on dry ground, 2 in water.
+        """
+        return np.round(_STEP_COSTS[self.ground]).astype(np.int8)
+
+    def step_cost_at(self, x: int, y: int) -> float:
+        """How long a step onto (x, y) takes, against a step on open ground."""
+        return GROUND_RULES[Ground(int(self.ground[x, y]))].step
 
     def inside(self, x: int, y: int) -> bool:
         """True when (x, y) is a cell of this map."""

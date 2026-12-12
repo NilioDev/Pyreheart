@@ -132,8 +132,12 @@ def season_the_ground(
     ground: np.ndarray,
     grass_kinds,
     water_kinds,
+    open_water_kinds=(),
 ) -> None:
-    """Change the colours of the ground for the season, in place: plants, snow and ice."""
+    """Change the colours of the ground for the season, in place: plants, snow and ice.
+
+    ``water_kinds`` freeze in a hard winter; ``open_water_kinds`` never freeze. No snow lies on either.
+    """
     weights = (season.spring, season.summer, season.autumn, season.winter)
     year = GROUND_YEAR
     text_now = sum(weight * np.array(look[0]) for weight, look in zip(weights, year))
@@ -156,7 +160,7 @@ def season_the_ground(
     if season.snow > 0.0:
         cover = season.snow
         shade = (0.94 + 0.08 * variety)[..., np.newaxis]
-        white = ~water
+        white = ~water & ~np.isin(kinds, open_water_kinds)
         ground[white] += (SNOW * shade[white] - ground[white]) * cover * 0.9
         text[white] += (SNOW_TEXT - text[white]) * cover * 0.7
         # Most of the grass disappears under the snow.

@@ -21,7 +21,7 @@ same seed makes the same land on every computer.
 import numpy as np
 
 from pyreheart.local.landscape import Landscape
-from pyreheart.local.local_map import SOLID, Ground
+from pyreheart.local.local_map import SOLID, WATER, Ground
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
 
@@ -99,10 +99,10 @@ def drops(height: np.ndarray, landscape: Landscape) -> np.ndarray:
     higher[:-1, :] |= level[:-1, :] > level[1:, :]
     higher[:, 1:] |= level[:, 1:] > level[:, :-1]
     higher[:, :-1] |= level[:, :-1] > level[:, 1:]
-    return _without_short_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
+    return without_small_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
 
 
-def _without_short_pieces(cells: np.ndarray, shortest: int) -> np.ndarray:
+def without_small_pieces(cells: np.ndarray, shortest: int) -> np.ndarray:
     """Leave out every piece of touching True cells that has fewer than ``shortest`` cells."""
     kept = cells.copy()
     unvisited = cells.copy()
@@ -155,13 +155,14 @@ def _near(cells: np.ndarray, reach: int) -> np.ndarray:
 
 
 def open_the_way(ground: np.ndarray, start: tuple[int, int]) -> None:
-    """Make every open cell reachable from ``start``, by breaking through drops and rocks.
+    """Make every open cell reachable from ``start``, by breaking through drops, rocks and deep water.
 
     Where a pocket of ground is closed in, the shortest way to it through
-    drops and rocks is opened: those cells become forest floor, a way down.
+    drops, rocks and deep water is opened: a drop or a rock becomes forest
+    floor, a way down; deep water gets stepping stones, a ford.
     """
     walkable = ~np.isin(ground, _SOLID_NUMBERS)
-    breakable = np.isin(ground, [Ground.DROP, Ground.BOULDER])
+    breakable = np.isin(ground, [Ground.DROP, Ground.BOULDER, Ground.DEEP_WATER])
     while True:
         reached = _flood(walkable, start)
         closed_in = walkable & ~reached
@@ -170,12 +171,15 @@ def open_the_way(ground: np.ndarray, start: tuple[int, int]) -> None:
         path = _shortest_way(reached, walkable | breakable, closed_in)
         if not path:
             # Nothing to break through: the pocket is closed in by trees or walls. Fill it.
-            ground[closed_in & np.isin(ground, [Ground.GRASS, Ground.UNDERGROWTH])] = Ground.BOULDER
+            wet = np.isin(ground, [*WATER, Ground.STEPPING_STONES])
+            ground[closed_in & wet] = Ground.DEEP_WATER
+            ground[closed_in & ~wet] = Ground.BOULDER
             walkable = ~np.isin(ground, _SOLID_NUMBERS)
+            breakable &= ~closed_in
             continue
         for x, y in path:
             if breakable[x, y]:
-                ground[x, y] = Ground.UNDERGROWTH
+                ground[x, y] = Ground.STEPPING_STONES if ground[x, y] == Ground.DEEP_WATER else Ground.UNDERGROWTH
                 breakable[x, y] = False
                 walkable[x, y] = True
 

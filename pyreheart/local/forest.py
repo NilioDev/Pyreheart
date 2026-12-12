@@ -6,9 +6,11 @@ ingredients of its landscape (see landscape.py), and what the layers before
 it made:
 
 1. Height: hills and slopes, with drops where the land is steep and loose
-   rocks on steep slopes (see height.py).
-2. Water: a brook that runs through the region from the north edge to the
-   south edge.
+   rocks on steep slopes (see height.py). The drops and rocks follow the
+   land after the water has dug into it.
+2. Water: the river of the world map where one runs through the region,
+   or a brook; pools in a wet hollow; fords, banks and reeds (see water.py).
+   The water digs its valley before the drops and rocks are laid.
 3. What people built: nothing yet. Villages and roads come here later.
 4. Places: the clearing where the player arrives, a small ruin and a camp
    with a campfire, each in a clearing of its own, and a few more clearings.
@@ -35,10 +37,11 @@ from dataclasses import replace
 import numpy as np
 
 from pyreheart.local.brief import brief_of
-from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way
+from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
 from pyreheart.local.trees import CROWNS, Tree, TreeKind
+from pyreheart.local.water import lay_water
 from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
@@ -49,8 +52,10 @@ ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
 DEEPER = 1
 ARRIVAL_CLEARING_RADIUS = 9
 RUIN_WIDTH, RUIN_HEIGHT = 15, 11
-# The ruin keeps at least this many cells between itself and the brook.
+# The ruin keeps at least this many cells between itself and the water.
 RUIN_BROOK_DISTANCE = 16
+FAR_FROM_WATER = 20  # how far the distance to the water is counted
+SHORTEST_STUMP = 3  # a piece of a drop shorter than this, left over at the end, goes
 # A wall piece of the ruin is still standing at this share; the rest is rubble.
 WALL_STANDING = 0.72
 CAMP_RADIUS = 6  # how wide the clearing around the campfire is
@@ -95,15 +100,12 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     # No tree, bush or fallen tree stands where this is True.
     keep_open = np.zeros((size, size), dtype=bool)
 
-    # 1. Height.
+    # 1. Height, and 2. water. The water digs its valley into the land before
+    # the drops and rocks are laid, so they follow the land as the water left it.
     height = lay_height(world, region_x, region_y, size, landscape)
+    water = lay_water(world, brief, landscape, height, ground)
     lay_drops_and_rocks(ground, height, landscape, seed)
-
-    # 2. Water.
-    brook_x = _brook_course(seed, size)
-    for y in range(size):
-        for x in _brook_cells(brook_x, y, seed):
-            ground[x, y] = Ground.BROOK
+    from_water = _distance_to(water, FAR_FROM_WATER)
 
     # 3. What people built: nothing yet.
 
@@ -122,14 +124,14 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
         radius = 5 + int(hash01(seed, 12, number)[0] * 5)
         _clear(ground, keep_open, xs, ys, spot, radius, seed + number + 1, keep_rocks=True)
 
-    ruin = _place_ruin(seed, size, brook_x, arrival_centre)
+    ruin = _place_ruin(seed, size, from_water, arrival_centre)
     ruin_x, ruin_y, _, _ = ruin
     ruin_centre = (ruin_x + RUIN_WIDTH // 2, ruin_y + RUIN_HEIGHT // 2)
     _clear(ground, keep_open, xs, ys, ruin_centre, RUIN_WIDTH // 2 + 4, seed + 99)
     _build_ruin(ground, ruin, seed)
     keep_open[ruin_x - 2 : ruin_x + RUIN_WIDTH + 2, ruin_y - 2 : ruin_y + RUIN_HEIGHT + 2] = True
 
-    camp = _place_camp(seed, size, brook_x, arrival_centre, ruin_centre)
+    camp = _place_camp(seed, size, from_water, arrival_centre, ruin_centre)
     _clear(ground, keep_open, xs, ys, camp, CAMP_RADIUS, seed + 199)
     keep_open[np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_NO_TRUNK_WITHIN] = True
     _build_camp(ground, camp)
@@ -144,6 +146,9 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
     open_the_way(ground, arrival)
+    # Where a way was broken through a drop, or a clearing took a bite out of it, a stump may be left: it goes.
+    drop = ground == Ground.DROP
+    ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
     return LocalMap(
         region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
         trees, _canopy(trees, size), camp=camp, elevation=height, character=int(brief.character),
@@ -271,42 +276,32 @@ def _clear(
         ground[inside & np.isin(ground, [Ground.DROP, Ground.BOULDER])] = Ground.GRASS
 
 
-def _brook_course(seed: int, size: int) -> np.ndarray:
-    """Return, for every row, the column where the brook runs.
-
-    It winds gently from the north edge to the south edge.
-    """
-    start = 20 + hash01(seed, 20)[0] * (size - 40)
-    rows = np.arange(size)
-    wander = fractal_noise(rows / 34.0, np.full(size, 0.5), derive_seed(seed, "brook"), octaves=3)
-    return np.clip(np.round(start + 22.0 * wander), 2, size - 3).astype(int)
-
-
-def _brook_cells(brook_x: np.ndarray, y: int, seed: int) -> range:
-    """The columns of water in one row: the brook is one or two cells wide.
-
-    Where the course jumps sideways from one row to the next, the water
-    fills the cells in between, so the brook never breaks into pieces.
-    """
-    here = int(brook_x[y])
-    before = int(brook_x[y - 1]) if y > 0 else here
-    low, high = min(here, before), max(here, before)
-    wide = hash01(seed, 21, y // 6)[0] < 0.5  # wider and narrower stretches
-    return range(low, high + (2 if wide else 1))
+def _distance_to(cells: np.ndarray, furthest: int) -> np.ndarray:
+    """For every cell, how many steps (of eight ways) it lies from a True cell; ``furthest`` at most."""
+    distance = np.full(cells.shape, furthest, dtype=np.int32)
+    reached = cells.copy()
+    distance[reached] = 0
+    for step in range(1, furthest):
+        grown = reached.copy()
+        grown[1:, :] |= reached[:-1, :]
+        grown[:-1, :] |= reached[1:, :]
+        rows = grown.copy()
+        grown[:, 1:] |= rows[:, :-1]
+        grown[:, :-1] |= rows[:, 1:]
+        distance[grown & ~reached] = step
+        reached = grown
+    return distance
 
 
 def _place_ruin(
-    seed: int, size: int, brook_x: np.ndarray, arrival: tuple[int, int]
+    seed: int, size: int, from_water: np.ndarray, arrival: tuple[int, int]
 ) -> tuple[int, int, int, int]:
-    """Pick the place of the ruin: away from the brook and the arrival clearing."""
+    """Pick the place of the ruin: away from the water and the arrival clearing."""
     best, best_score = None, -1.0
     for attempt in range(40):
         x = 8 + int(hash01(seed, 30, attempt)[0] * (size - RUIN_WIDTH - 16))
         y = 8 + int(hash01(seed, 31, attempt)[0] * (size - RUIN_HEIGHT - 16))
-        rows = brook_x[y : y + RUIN_HEIGHT]
-        from_brook = float(min(np.min(np.abs(rows - x)), np.min(np.abs(rows - (x + RUIN_WIDTH)))))
-        if np.any((rows >= x) & (rows <= x + RUIN_WIDTH)):
-            from_brook = 0.0  # the brook would run through the ruin
+        from_brook = float(from_water[x : x + RUIN_WIDTH + 1, y : y + RUIN_HEIGHT].min())
         centre = (x + RUIN_WIDTH / 2, y + RUIN_HEIGHT / 2)
         from_arrival = float(np.hypot(centre[0] - arrival[0], centre[1] - arrival[1]))
         if from_brook >= RUIN_BROOK_DISTANCE and 26 <= from_arrival <= 52:
@@ -340,15 +335,15 @@ def _build_ruin(ground: np.ndarray, ruin: tuple[int, int, int, int], seed: int) 
 
 
 def _place_camp(
-    seed: int, size: int, brook_x: np.ndarray, arrival: tuple[int, int], ruin_centre: tuple[int, int]
+    seed: int, size: int, from_water: np.ndarray, arrival: tuple[int, int], ruin_centre: tuple[int, int]
 ) -> tuple[int, int]:
-    """Pick the place of the campfire: out of sight of the arrival clearing, away from the brook and the ruin."""
+    """Pick the place of the campfire: out of sight of the arrival clearing, away from the water and the ruin."""
     nearest, furthest = CAMP_FROM_ARRIVAL
     best, best_score = None, -1e9
     for attempt in range(60):
         x = 14 + int(hash01(seed, 50, attempt)[0] * (size - 28))
         y = 14 + int(hash01(seed, 51, attempt)[0] * (size - 28))
-        from_brook = float(np.min(np.abs(brook_x[y - CAMP_RADIUS : y + CAMP_RADIUS + 1] - x)))
+        from_brook = float(from_water[x, y - CAMP_RADIUS : y + CAMP_RADIUS + 1].min())
         from_ruin = float(np.hypot(x - ruin_centre[0], y - ruin_centre[1]))
         from_arrival = float(np.hypot(x - arrival[0], y - arrival[1]))
         far_enough = from_brook >= CAMP_BROOK_DISTANCE and from_ruin >= CAMP_RUIN_DISTANCE

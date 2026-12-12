@@ -94,6 +94,22 @@ LOOKS = {
     Ground.BOULDER: ([("●", 0.3), ("•", 0.5), ("▪", 0.2)], _rgb(112, 108, 100), _FOREST_FLOOR, True),
     # The edge of a drop: its character and colours are worked out in _draw_drops.
     Ground.DROP: ([], _rgb(0, 0, 0), _FOREST_FLOOR, True),
+    Ground.SHALLOWS: (
+        [("~", 0.22), ("≈", 0.06)], _rgb(124, 172, 210), (_rgb(48, 86, 116), _rgb(56, 96, 126)), False,
+    ),
+    Ground.DEEP_WATER: (
+        [("≈", 0.22), ("~", 0.10)], _rgb(84, 126, 182), (_rgb(18, 38, 74), _rgb(24, 46, 84)), True,
+    ),
+    Ground.STEPPING_STONES: (
+        [("•", 0.6), ("●", 0.4)], _rgb(158, 150, 134), (_rgb(30, 58, 92), _rgb(38, 68, 102)), True,
+    ),
+    Ground.BANK: (
+        [(".", 0.22), (",", 0.14), ("~", 0.04)], _rgb(128, 106, 72), (_rgb(50, 44, 30), _rgb(60, 52, 36)), False,
+    ),
+    Ground.REEDS: (
+        [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
+        (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
+    ),
 }  # fmt: skip
 
 # Hills: the slopes towards the light are lighter, the slopes away from it darker.
@@ -111,7 +127,9 @@ DROP_CHARACTERS = {(0, -1): "▀", (1, 0): "▐", (0, 1): "▄", (-1, 0): "▌"}
 ROCK_LIT = (1.1, 0.8)  # a rock on a slope towards the light, and away from it
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
-GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH)
+GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH, Ground.REEDS)
+# Water that freezes in a hard winter. Deep water keeps flowing under the cold.
+FREEZES = (Ground.BROOK, Ground.SHALLOWS)
 
 
 @dataclass(frozen=True)
@@ -254,7 +272,7 @@ def _cells(
         crisp[here] = sharp
     season_the_ground(
         season, local.biome, local.ground, variety, characters, text, ground_colour,
-        GROWS_WITH_THE_YEAR, (Ground.BROOK,),
+        GROWS_WITH_THE_YEAR, FREEZES, (Ground.DEEP_WATER,),
     )  # fmt: skip
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)
@@ -312,6 +330,13 @@ def _light_the_hills(
     shade = 1.0 + HILL_LIGHT * strength * np.clip(towards, -1.0, 1.0)
     high = np.clip(HIGH_AND_LOW * (height - height.mean()), -HIGH_AND_LOW_MOST, HIGH_AND_LOW_MOST)
     shade = shade * (1.0 + high)
+    # A crown is one thing: all of it takes the light of the ground at its trunk.
+    under = local.canopy >= 0
+    if under.any() and local.trees:
+        trunk_x = np.array([tree.x for tree in local.trees])
+        trunk_y = np.array([tree.y for tree in local.trees])
+        number = local.canopy[under]
+        shade[under] = shade[trunk_x[number], trunk_y[number]]
     rock = local.ground == Ground.BOULDER
     text[rock] *= np.where(towards[rock] > 0, ROCK_LIT[0], ROCK_LIT[1])[..., np.newaxis]
     if low_side is not None:

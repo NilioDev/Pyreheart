@@ -6,7 +6,7 @@ import pytest
 from pyreheart.local import Ground, generate_forest
 from pyreheart.local.brief import brief_of, characters_of_world
 from pyreheart.local.forest import reachable_from
-from pyreheart.local.height import SHORTEST_DROP, lay_height, open_the_way
+from pyreheart.local.height import lay_height, open_the_way
 from pyreheart.local.landscape import CHARACTER_NAMES, Character, landscape_of
 from pyreheart.local.local_map import GROUND_RULES, LOCAL_SIZE, SOLID, LocalMap
 from pyreheart.local.sight import field_of_view, line_of_fire
