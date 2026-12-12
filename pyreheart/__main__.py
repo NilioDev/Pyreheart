@@ -77,20 +77,25 @@ def main() -> None:
     with_sound = args.sound and not (args.screenshot or args.test_screen)
     soundscape = open_soundscape() if with_sound else SilentSoundscape()
 
+    writing = None
     if args.test_screen:
         from pyreheart.ui.test_screen import draw_test_screen
 
         draw, handle_event = draw_test_screen, None
     else:
+        from pyreheart.ui.clipboard import copy_to_clipboard
         from pyreheart.ui.map_screen import MapScreen
 
         # In the window the light glides; a screenshot shows the moment itself.
         weather_number = 1 if args.screenshot and args.weather is None else args.weather
+
         screen = MapScreen(
             seed=args.seed, view=args.view, soundscape=soundscape,
             animate=not args.screenshot, weather_number=weather_number,
+            copy_text=copy_to_clipboard,
         )  # fmt: skip
         draw, handle_event = screen.draw, screen.handle_event
+        writing = screen.is_written_in
 
     if args.screenshot:
         # Imported here so that taking a screenshot never needs a display.
@@ -106,7 +111,7 @@ def main() -> None:
     from pyreheart.ui.window import run_window
 
     try:
-        run_window(draw, handle_event)
+        run_window(draw, handle_event, writing=writing)
     finally:
         soundscape.close()  # the sound stops with the game, also after an error
 

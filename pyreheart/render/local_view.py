@@ -5,11 +5,17 @@ small characters, running water as ≈ and ~, and the grey stone of a ruin.
 
 Then the trees. A tree is a trunk with a crown around it (see local/trees.py).
 The crown is built from block characters of the font: full cells in the
-green of the tree, and half blocks (▄ ▀ ▌ ▐) that round its corners. A few
-leaf characters sit in the crown, each crown is lighter on the side of the
-light (the north-west, as on the world map) and throws a shadow on the
-ground to the south-east. Every kind of tree has its own shape, colours and
-leaves. The trunk is a brown dot: that is the only cell that stops you.
+green of the tree, and half blocks (▄ ▀ ▌ ▐) that round its corners. Each
+crown is lighter on the side of the sun and throws a shadow on the ground
+away from it, long in the morning and evening and short at noon (see
+local_sun.py). Every kind of tree has its own shape, colours and leaves. The trunk is a brown dot: that is the
+only cell that stops you.
+
+A crown in leaf is not one flat green. Its leaves hang in soft balls, and
+those are drawn by dithering: fine patterns of dots (░ ▒ ▓) that mix a
+darker and a lighter green inside one cell. The two greens lie close
+together, so the dots are a hint of leaves and not a pattern that shouts.
+Here and there a leaf character sits in place of the dots.
 
 When the player walks under the trees, the crowns near them turn see-through
 in a circle that fades towards its edge, so that a fallen tree, a bush or a
@@ -23,6 +29,7 @@ For now the whole region has the daylight of the moment, as on the world
 map. Light of its own, sight and shadow come in the next step.
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import NamedTuple
 
@@ -34,6 +41,7 @@ from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
+from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
 from pyreheart.render.local_season import (
     SUMMER, TWIGS, LocalSeason, crown_colours, season_the_ground, snow_on_crown,
 )
@@ -78,6 +86,10 @@ LOOKS = {
     Ground.RUBBLE: (
         [(",", 0.4), (".", 0.3), ("'", 0.3)], _rgb(176, 168, 150), (_rgb(62, 58, 52), _rgb(76, 70, 62)), False,
     ),
+    # A campfire as it is remembered; while it is seen its flames move (see combat_look.py).
+    Ground.CAMPFIRE: (
+        [("▲", 1.0)], _rgb(255, 176, 72), (_rgb(96, 44, 24), _rgb(96, 44, 24)), True,
+    ),
 }  # fmt: skip
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
@@ -90,35 +102,46 @@ class TreeLook:
 
     light: np.ndarray  # the colour of the crown on the side of the light
     dark: np.ndarray  # the colour of the crown on the side of the shadow
-    # The characters in the crown: (character, the share of full cells that
-    # gets it, its own colour or None for a lighter shade of the crown).
-    leaves: tuple
+    leaves: str  # the leaf characters in the crown: the first is the most common
+    leafy: float = 0.12  # the share of the full cells of the crown that shows a leaf character
     trunk: str = "●"
     trunk_colour: tuple = (150, 104, 62)
     shadow: float = 0.8  # how dark the ground is in the shadow of the crown; 1.0 is no shadow
 
 
-_OAK_LEAVES = (("♣", 0.20, None), ('"', 0.14, None))
-_NEEDLES = (("▲", 0.6, _rgb(84, 140, 110)),)
+_NEEDLES = 0.5  # a spruce is half needles: that is how it differs from a tree with leaves
 TREE_LOOKS = {
-    TreeKind.OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES, trunk="•"),
-    TreeKind.OLD_OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), _OAK_LEAVES),
-    TreeKind.BEECH: TreeLook(
-        _rgb(84, 136, 58), _rgb(48, 96, 46), (("♣", 0.12, None), ("•", 0.08, None))
-    ),
+    TreeKind.OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), '♣"', trunk="•"),
+    TreeKind.OLD_OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), '♣"'),
+    TreeKind.BEECH: TreeLook(_rgb(84, 136, 58), _rgb(48, 96, 46), "♣•"),
     TreeKind.BIRCH: TreeLook(
-        _rgb(158, 188, 86), _rgb(112, 148, 68), (("'", 0.3, None),),
+        _rgb(158, 188, 86), _rgb(112, 148, 68), "'",
         trunk="○", trunk_colour=(226, 220, 206), shadow=0.9,
     ),
-    TreeKind.PINE: TreeLook(
-        _rgb(52, 104, 72), _rgb(30, 70, 52), (("♠", 0.20, None), ("'", 0.14, None))
-    ),
-    TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES, trunk="•"),
-    TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), _NEEDLES),
+    TreeKind.PINE: TreeLook(_rgb(52, 104, 72), _rgb(30, 70, 52), "♠'"),
+    TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES, trunk="•"),
+    TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES),
 }  # fmt: skip
 # No two trees of a kind have exactly the same green: each is this much lighter or darker.
 TREE_SHADES = 0.24
-LEAF_BRIGHTER = 1.28  # the leaf characters are this much lighter than their crown
+
+# The texture of a crown in leaf. Its light and shadow are in the colour of
+# its cells, its balls of leaves are in the patterns of dots (see _leafy_cell).
+CROWN_DEPTH = 0.26  # the side of the light is this much lighter, the side of the shadow this much darker
+CROWN_FLECK = 0.04  # every cell is this much lighter or darker, by chance
+CROWN_RIM = 0.14  # the last cells on the side of the shadow are this much darker
+RIM_IN_THE_LIGHT = 0.6  # the first cells on the side of the light are lighter, by this share of CROWN_RIM
+CROWN_STAYS = (0.6, 1.3)  # however these add up, a cell stays within these shares of its plain green
+BALL_OF_LEAVES = 3.0  # how many cells one ball of leaves is wide
+# Dithering: a cell mixes a darker and a lighter green with a pattern of dots.
+# From a gap between the leaves (all dark) to the top of a ball (all light).
+DITHER = " ░▒▓ "
+DITHER_FROM = (0.2, 0.4, 0.6, 0.8)  # where one pattern changes into the next
+DITHER_CONTRAST = 0.09  # how far the two greens lie apart: little, so the dots stay a hint
+DITHER_CHANCE = 0.06  # how much chance stirs the patterns
+MAIN_LEAF = 0.7  # this share of the leaf characters of a tree is its first one
+LEAF_LIGHTER = 1.1  # a leaf character in a dark gap is this much lighter than the light green
+LEAF_DARKER = 0.9  # a leaf character on a light ball is this much darker than the dark green
 
 
 # The circle of see-through crowns around the player, in cells: inside the
@@ -156,13 +179,14 @@ class LocalLook(NamedTuple):
     crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
 
 
-def local_cells(local: LocalMap, season: LocalSeason = SUMMER) -> LocalLook:
+def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
     """Return the look of a whole local map, with and without the crowns of its trees.
 
-    ``season`` is the time of year in the region (see local_season.py).
+    ``season`` is the time of year in the region (see local_season.py), and
+    ``sun`` is where the light comes from (see local_sun.py).
     """
-    with_crowns = _cells(local, True, season)
-    bare = _cells(local, False, season)
+    with_crowns = _cells(local, True, season, sun)
+    bare = _cells(local, False, season, sun)
     crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
     if KEEP_CROWN_EDGE:
         # Only the cells that are all crown fade; the half blocks at the edge stay.
@@ -182,7 +206,7 @@ def _full_crown_cells(local: LocalMap) -> np.ndarray:
 
 
 def _cells(
-    local: LocalMap, crowns: bool, season: LocalSeason = SUMMER
+    local: LocalMap, crowns: bool, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Return the characters, text colours and ground colours of a whole local map.
 
@@ -216,7 +240,7 @@ def _cells(
     )  # fmt: skip
     _turn_logs(local, characters)
     under_characters, under_text = characters.copy(), text.copy()
-    _draw_trees(local, characters, text, ground_colour, crisp, crowns, season)
+    _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     if crowns and SHOWS_THROUGH:
         through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
         characters[through] = under_characters[through]
@@ -243,10 +267,12 @@ def _draw_trees(
     crisp: np.ndarray,
     crowns: bool = True,
     season: LocalSeason = SUMMER,
+    sun: Sun = FIXED_LIGHT,
 ) -> None:
     """Draw every tree over the ground: first all shadows, then all crowns, then all trunks.
 
-    With ``crowns`` False only the shadows and the trunks are drawn.
+    With ``crowns`` False only the shadows and the trunks are drawn. The
+    shadows point away from ``sun`` and the crowns are lighter on its side.
 
     The trees of a local map are in order from small to big, so where two
     crowns overlap the bigger tree is on top. The trunks come last: a small
@@ -264,45 +290,79 @@ def _draw_trees(
         crown_colours(tree.kind, TREE_LOOKS[tree.kind].light, TREE_LOOKS[tree.kind].dark, pick, season)
         for tree, pick in zip(trees, picks)
     ]
-    snow_seed = derive_seed(local.seed, "snow on crowns")
+    # A fixed number from 0.0 to 1.0 for every cell, one for each thing that is left to chance.
+    xs, ys = np.meshgrid(np.arange(local.width), np.arange(local.height), indexing="ij")
+    snow_chance = hash01(derive_seed(local.seed, "snow on crowns"), xs, ys)
+    fleck_chance = hash01(derive_seed(local.seed, "flecks in crowns"), xs, ys)
+    leaf_chance = hash01(derive_seed(local.seed, "leaves in crowns"), xs, ys)
+    ball_seed = derive_seed(local.seed, "clumps in crowns")
 
+    # Where the crowns hang, for every kind of shadow: how dark it is and how wide its tree.
+    hanging: dict[tuple[float, int], np.ndarray] = {}
     for tree, (_, _, bare) in zip(trees, seasoned):
         shadow = TREE_LOOKS[tree.kind].shadow
         if bare:
             shadow = 1.0 - (1.0 - shadow) * BARE_SHADOW
+        mask = hanging.setdefault((shadow, tree.reach), np.zeros(local.ground.shape))
         for x, y, block in tree.crown_cells():
-            # The light comes from the north-west, so the shadow falls one cell to the south-east.
-            if block in FULL_BLOCKS and local.inside(x + 1, y + 1):
-                ground_colour[x + 1, y + 1] *= shadow
+            if block in FULL_BLOCKS and local.inside(x, y):
+                mask[x, y] = 1.0
+    ground_colour *= shade_of_crowns(hanging, sun)[..., np.newaxis]
+    light_x, light_y = sun.light
 
-    for tree, shade, (light, dark, bare) in zip(trees if crowns else [], own_shade, seasoned):
+    # The balls of leaves of every tree: soft noise from 0.0 (a gap) to 1.0 (the top of a ball).
+    # Every tree has its own piece of the noise, so two trees side by side do not share one pattern.
+    # All trees are worked out in one go: that is many times faster than tree by tree.
+    crowns_of = [tree.crown_cells() for tree in (trees if crowns else [])]
+    noise_xs = [x / BALL_OF_LEAVES + number * 7.3 for number, cells in enumerate(crowns_of) for x, _, _ in cells]
+    noise_ys = [y / BALL_OF_LEAVES - number * 3.1 for number, cells in enumerate(crowns_of) for _, y, _ in cells]
+    all_balls = np.clip(0.5 + 1.1 * fractal_noise(np.array(noise_xs), np.array(noise_ys), ball_seed, 2), 0.0, 1.0)
+    first = 0
+
+    for tree, cells, shade, (light, dark, bare) in zip(trees, crowns_of, own_shade, seasoned):
         look = TREE_LOOKS[tree.kind]
         half_reach = tree.reach / 2.0
-        for x, y, block in tree.crown_cells():
+        whole = {(x, y) for x, y, _ in cells}
+        balls = all_balls[first : first + len(cells)]
+        first += len(cells)
+        for (x, y, block), ball in zip(cells, balls):
             if not local.inside(x, y):
                 continue
             # From 1.0 on the side of the light to 0.0 on the side of the shadow.
-            towards_light = float(np.clip(0.5 - 0.25 * ((x - tree.x) + (y - tree.y)) / half_reach, 0.0, 1.0))
-            green = (dark + (light - dark) * towards_light) * shade
+            lit = light_x * (x - tree.x) + light_y * (y - tree.y)
+            towards_light = min(max(0.5 + 0.25 * 1.4142 * lit / half_reach, 0.0), 1.0)
+            plain = (dark + (light - dark) * towards_light) * shade
             crisp[x, y] = True
             if bare:
                 # Only twigs are left: the ground shows through them.
                 characters[x, y] = ord(TWIGS if block in FULL_BLOCKS else block)
-                text[x, y] = green
-            elif block in FULL_BLOCKS:
-                green = snow_on_crown(green, tree.kind, float(hash01(snow_seed, x, y)[0]), towards_light, season)
-                ground_colour[x, y] = green
-                characters[x, y] = ord(" ")
-                start = 0.0
-                for leaf, share, colour in look.leaves:
-                    if start <= variety_of(local, x, y) < start + share:
-                        characters[x, y] = ord(leaf)
-                        text[x, y] = green * LEAF_BRIGHTER if colour is None else colour
-                    start += share
-            else:
+                text[x, y] = plain
+                continue
+            green = plain * (1.0 + CROWN_DEPTH * (towards_light - 0.5) * 2.0)
+            if block not in FULL_BLOCKS:
                 # A half block or thin crown: the green is the ink, the ground shows beside it.
                 characters[x, y] = ord(block)
                 text[x, y] = green
+                continue
+            green *= 1.0 + CROWN_FLECK * (fleck_chance[x, y] - 0.5) * 2.0
+            # The edge of the crown: darker where it faces away from the light, lighter where it faces it.
+            faces = [
+                (step_x * light_x + step_y * light_y) * 1.4142
+                for step_x, step_y in ((1, 0), (0, 1), (-1, 0), (0, -1))
+                if (x + step_x, y + step_y) not in whole
+            ]
+            away = min(max(-min(faces, default=0.0), 0.0), 1.0)
+            facing = min(max(max(faces, default=0.0), 0.0), 1.0)
+            if away > 0.0:
+                green *= 1.0 - CROWN_RIM * away
+            elif facing > 0.0:
+                green *= 1.0 + CROWN_RIM * RIM_IN_THE_LIGHT * facing
+            green = np.clip(green, plain * CROWN_STAYS[0], plain * CROWN_STAYS[1])
+            green = snow_on_crown(green, tree.kind, float(snow_chance[x, y]), towards_light, season)
+            stir = float(fleck_chance[x, y])
+            characters[x, y], text[x, y], ground_colour[x, y] = _leafy_cell(
+                green, float(ball), stir, look, float(leaf_chance[x, y])
+            )
 
     for tree in trees:
         look = TREE_LOOKS[tree.kind]
@@ -311,9 +371,31 @@ def _draw_trees(
         crisp[tree.x, tree.y] = True
 
 
-def variety_of(local: LocalMap, x: int, y: int) -> float:
-    """The variety of one cell: a number from 0.0 to 1.0 that never changes."""
-    return float(local.variety[x, y])
+def _leafy_cell(
+    green: np.ndarray, ball: float, stir: float, look: TreeLook, leaf: float
+) -> tuple[int, np.ndarray, np.ndarray]:
+    """Return the character, the text colour and the ground colour of one full cell of a crown in leaf.
+
+    ``green`` is the colour of the cell with the light and shadow of its tree
+    in it. ``ball`` says where the cell lies in a ball of leaves: 0.0 in a gap,
+    1.0 on top. ``stir`` and ``leaf`` are the fixed numbers of chance of the cell.
+
+    The cell is drawn in two greens, one a little darker and one a little
+    lighter than ``green``. The pattern of dots says how much of each: all
+    dark in a gap, ever more light dots towards the top of a ball.
+    """
+    low = green * (1.0 - DITHER_CONTRAST)
+    high = green * (1.0 + DITHER_CONTRAST * 0.9)
+    value = 0.5 + 1.15 * (ball - 0.5) + DITHER_CHANCE * (stir - 0.5)
+    level = sum(value >= start for start in DITHER_FROM)  # 0 all dark ... 4 all light
+    lightest = len(DITHER) - 1
+    if leaf >= look.leafy:
+        return ord(DITHER[level]), high, (high if level == lightest else low)
+    # A leaf in place of the dots, on the green the dots would have mixed:
+    # a light leaf in a dark gap, a dark leaf on a light ball.
+    character = look.leaves[0] if leaf < look.leafy * MAIN_LEAF else look.leaves[-1]
+    ground = low + (high - low) * level / lightest
+    return ord(character), (high * LEAF_LIGHTER if level < 2 else low * LEAF_DARKER), ground
 
 
 def draw_local(
@@ -373,6 +455,13 @@ MEMORY_BRIGHTNESS = 0.42
 # Over how many cells the edge of sight fades into memory.
 SIGHT_EDGE = 2.5
 UNSEEN = (6, 6, 10)  # what the player has never seen: almost black
+# A fire lights the dark like the lantern does, and colours what it lights:
+# more red, less blue. By day its light is lost in the daylight, but for a
+# little of that colour on the ground around it.
+FIRE_TINT = np.array((1.6, 1.0, 0.45))
+FIRE_WARMS_THE_DAY = 0.3
+# What a fire lights is seen sharply, also beyond the edge of sight: from this much light on.
+FIRE_SHOWS_FROM = 0.25
 
 
 def light_local(
@@ -388,6 +477,7 @@ def light_local(
     width: int,
     height: int,
     clock: Clock,
+    lights: Sequence[tuple[float, float, float, float]] = (),
 ) -> None:
     """Give a drawn piece of local map its light and its darkness.
 
@@ -398,6 +488,8 @@ def light_local(
 
     The arguments are those of ``draw_local``, plus what the player sees
     (``visible``, see local/sight.py) and where the player stands.
+    ``lights`` are the fires that burn: for each where it is, how many
+    cells far it shines and how strong it is (1.0 is as light as day).
     """
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
@@ -418,10 +510,21 @@ def light_local(
     sharp = np.clip((sight_radius(daylight) + 0.5 - distance) / SIGHT_EDGE, 0.0, 1.0)[..., np.newaxis]
     light = np.maximum(daylight, LANTERN_STRENGTH * lantern)
     warm = np.maximum(glow, LANTERN_WARMTH * lantern * (1.0 - daylight))
+    firelight = None
+    if lights:
+        fire = np.zeros(light.shape)
+        for light_x, light_y, reach, strength in lights:
+            near = np.clip(1.0 - np.hypot(xs - light_x, ys - light_y) / reach, 0.0, 1.0)
+            fire = np.maximum(fire, strength * near * near * (3.0 - 2.0 * near))
+        light = np.maximum(light, fire)
+        sharp = np.maximum(sharp, np.clip(fire / FIRE_SHOWS_FROM, 0.0, 1.0)[..., np.newaxis])
+        firelight = 1.0 + (FIRE_TINT - 1.0) * (fire * (1.0 - (1.0 - FIRE_WARMS_THE_DAY) * daylight))[..., np.newaxis]
 
     for layer in ("fg", "bg"):
         colours = cells[layer][..., :3]
         lit_now = lit(colours, light, warm)
+        if firelight is not None:
+            lit_now = np.clip(lit_now * firelight, 0, 255)
         dim = lit(colours, np.full(light.shape, daylight), np.full(light.shape, glow)).astype(np.float64)
         grey = (dim * np.array((0.30, 0.59, 0.11))).sum(axis=-1, keepdims=True)
         memory = (dim + (grey - dim) * MEMORY_GREY) * MEMORY_BRIGHTNESS
@@ -475,6 +578,7 @@ def draw_creatures(
 # What is left of a dead monster. Out of sight it is remembered, like the ground it lies on.
 CORPSE = (150, 110, 100)
 CORPSE_REMEMBERED = (58, 52, 54)
+ASH = (124, 116, 110)  # what is left of a monster that died by fire: a heap of ash
 CORPSE_SHOWS = 0.5  # in the dark a corpse in sight keeps at least this much of its colour
 
 
@@ -492,6 +596,8 @@ def draw_corpses(
 ) -> None:
     """Put a "%" for every corpse the player knows of on a drawn and lit piece of local map.
 
+    Of a monster that died by fire a heap of ash is left: a ",".
+
     The arguments are those of ``draw_local``; call this after ``light_local``
     and before ``draw_creatures``, so that whoever stands on a corpse shows.
     """
@@ -502,8 +608,8 @@ def draw_corpses(
         if visible[corpse.x, corpse.y]:
             ground = float(console.rgb["bg"][cell_x, cell_y, :3].max())
             lit = min(1.0, max(CORPSE_SHOWS, ground / FULLY_LIT_GROUND))
-            colour = tuple(round(part * lit) for part in CORPSE)
+            colour = tuple(round(part * lit) for part in (ASH if corpse.burnt else CORPSE))
         else:
             colour = CORPSE_REMEMBERED
-        console.rgb["ch"][cell_x, cell_y] = ord("%")
+        console.rgb["ch"][cell_x, cell_y] = ord("," if corpse.burnt else "%")
         console.rgb["fg"][cell_x, cell_y, :3] = colour

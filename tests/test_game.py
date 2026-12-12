@@ -191,7 +191,7 @@ def test_journey_starts_in_the_warm_south_and_can_reach_the_pole():
 def test_a_step_is_one_turn_and_costs_time():
     game = Game.new(1)
     assert game.turn == 0 and game.clock.describe() == "Spring, day 1, 08:00"
-    assert game.messages == ["Your journey begins in the jungle."]
+    assert game.messages == ["Your journey begins."]
     x, y = game.player_x, game.player_y
     step = game.step(0, -1)  # north
     assert step.moved and (game.player_x, game.player_y) == (x, y - 1)

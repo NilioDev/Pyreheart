@@ -10,7 +10,7 @@ from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID
-from pyreheart.ui.map_screen import MAP_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
+from pyreheart.ui.map_screen import MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -237,6 +237,27 @@ def test_the_screen_shows_the_local_map_after_pressing_enter():
         assert MAP_AREA.contains(x, y)
 
 
+def test_the_location_panel_names_the_crown_overhead_with_the_right_article():
+    screen = MapScreen(seed=1, weather_number=1)
+    forest = game_in_a_forest()
+    screen.game.player_x, screen.game.player_y = forest.player_x, forest.player_y
+    screen.handle_event(key(tcod.event.KeySym.RETURN))
+    local = screen.game.local
+    seen = set()
+    for tree in local.trees:
+        for x, y, _ in tree.crown_cells():
+            if not local.inside(x, y) or local.tree_at(x, y) is not None:
+                continue
+            crown = local.crown_over(x, y)
+            if crown is None or crown.name in seen:
+                continue
+            seen.add(crown.name)
+            screen.look = (x, y)
+            article = "an" if crown.name[0] in "AEIOU" else "a"
+            assert screen._location_lines()[1] == f"Under {article} {crown.name.lower()}"
+    assert any(name[0] in "AEIOU" for name in seen), "no tree in this forest starts with a vowel"
+
+
 def test_crowns_turn_see_through_around_the_player(world):
     from pyreheart.render.local_view import SEE_THROUGH_OUTER, draw_local, local_cells
 
@@ -327,8 +348,9 @@ def test_cells_never_seen_stay_black():
     console = new_console()
     screen.draw(console)
     never = ~game.local.explored
+    # The messages stand over the top rows of the map: look below them.
     for x in range(MAP_AREA.width):
-        for y in range(MAP_AREA.height):
+        for y in range(MESSAGES_AREA.height, MAP_AREA.height):
             mx, my = x + screen.local_camera_x, y + screen.local_camera_y
             if game.local.inside(mx, my) and never[mx, my]:
                 assert console.rgb["ch"][x, y] == ord(" ")

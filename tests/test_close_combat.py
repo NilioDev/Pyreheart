@@ -7,7 +7,7 @@ import tcod.event
 from pyreheart.game import Game
 from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood, Speed
 from pyreheart.game.events import CombatEnded, CombatStarted
-from pyreheart.game.game import BACK_WHERE_YOU_CAME_IN, YOU_FALL
+from pyreheart.game.game import BACK_WHERE_YOU_CAME_IN, NO_MONSTER_LEFT, YOU_FALL
 from pyreheart.local import LocalMap
 from pyreheart.ui.map_screen import MAP_AREA, MapScreen
 from pyreheart.ui.panels import new_console
@@ -80,7 +80,7 @@ def test_a_monster_without_life_dies_and_its_corpse_stays(world):
         game.step(*EAST)
         blows += 1
     assert blows == 2  # 12 life, 6 to 9 a blow
-    assert game.messages[-1] == "You kill the wolf."
+    assert game.messages[-2:] == ["You kill the wolf.", NO_MONSTER_LEFT]
     assert game.timeline.ticks_until(wolf) is None  # it will never act again
     assert [(corpse.kind, corpse.place) for corpse in game.corpses] == [(WOLF, (51, 10))]
     assert game.target is None and not game.in_a_fight and len(ended) == 1
@@ -104,13 +104,13 @@ def test_a_monster_struck_unawares_turns_on_the_player_after_half_a_beat(world):
     game = game_on(world, field())
     started = []
     game.events.subscribe(CombatStarted, started.append)
-    troll = next_to_the_player(game, TROLL)  # it rests, and will for ten beats more
-    troll.life = 1_000
+    wolf = next_to_the_player(game, WOLF)  # it rests, and will for ten beats more
+    wolf.life = 1_000
     game.step(*EAST)
-    assert troll.mood is Mood.HUNTING and len(started) == 1
-    # Half a beat after the blow it struck back, and after a beat and a half it is next.
-    assert game.messages[-1] == "The troll hits you."
-    assert game.timeline.ticks_until(troll) == 50 + TROLL.blow_ticks - 100
+    assert wolf.mood is Mood.HUNTING and len(started) == 1
+    # Half a beat after the blow it bit back, and it is next when that bite is over.
+    assert game.messages[-1] == "The wolf bites you."
+    assert game.timeline.ticks_until(wolf) == 50 + WOLF.blow_ticks - 100
 
 
 def test_the_player_falls_and_tries_again(world):
@@ -132,7 +132,8 @@ def test_the_player_falls_and_tries_again(world):
     assert not game.fallen and game.hero.life == PLAYER.life and game.hero.place == (50, 10)
     assert game.messages[-1] == BACK_WHERE_YOU_CAME_IN
     # The map is as it was when the player first came: its own monsters, no corpses.
-    assert sorted(monster.kind.name for monster in game.monsters) == ["Troll", "Wolf"]
+    names = sorted(monster.kind.name for monster in game.monsters)
+    assert names == ["Archer", "Archer", "Shaman", "Troll", "Wolf", "Wolf", "Wolf", "Wolf", "Wolf"]
     assert all(monster.mood is Mood.WANDERING for monster in game.monsters) and game.corpses == []
 
 
@@ -180,22 +181,22 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
 
     console = drawn()
     you = text_of(console, 0, 35, 20, 10)
-    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you and "Sword in hand" in you
+    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you and "Crossbow: loaded" in you
     full_bar = you.count("█")
 
-    # A blow on a troll: the last panel is about the monster the player struck.
-    troll = Creature(TROLL, *east, mood=Mood.HUNTING)
-    game.add_monster(troll, ticks_from_now=1)
+    # A blow on a wolf: the last panel is about the monster the player struck.
+    wolf = Creature(WOLF, *east, mood=Mood.HUNTING)
+    game.add_monster(wolf, ticks_from_now=1)
     screen.walk(*EAST)
     console = drawn()
     target = text_of(console, 58, 35, 22, 10)
-    assert "TARGET" in target and "Troll" in target and "Hunts you" in target and "A blow: 1.5 beats" in target
+    assert "TARGET" in target and "Wolf" in target and "Hunts you" in target and "A blow: 0.8 beats" in target
     assert 0 < target.count("█") < 18  # its bar is no longer full
-    assert text_of(console, 0, 35, 20, 10).count("█") < full_bar  # and neither is the player's: it struck back
-    assert "The troll hits you." in text_of(console, 20, 35, 38, 10)
+    assert text_of(console, 0, 35, 20, 10).count("█") < full_bar  # and neither is the player's: it bit back
+    assert "The wolf bites you." in text_of(console, 0, 0, 80, 4)
 
     # A dead monster leaves a "%" where it fell.
-    troll.life = 1
+    wolf.life = 1
     screen.walk(*EAST)
     now[0] += 3.0  # when the look of its death has played
     console = drawn()
@@ -203,7 +204,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     assert MAP_AREA.contains(*cell) and console.rgb["ch"][cell] == ord("%")
     assert "TARGET" not in text_of(console, 58, 35, 22, 10)
     screen.look = east
-    assert screen._location_lines()[0] == "Dead troll"
+    assert screen._location_lines()[0] == "Dead wolf"
 
     # The player falls: the screen says so, and only Enter does something.
     wolf = Creature(WOLF, game.hero.x - 1, game.hero.y, mood=Mood.HUNTING)

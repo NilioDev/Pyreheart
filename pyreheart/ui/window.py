@@ -31,6 +31,7 @@ def run_window(
     draw: Callable[[tcod.console.Console], None],
     handle_event: Callable[[tcod.event.Event], None] | None = None,
     max_frames: int | None = None,
+    writing: Callable[[], bool] | None = None,
 ) -> None:
     """Open the window and keep drawing until the player quits.
 
@@ -39,6 +40,9 @@ def run_window(
     the window does not use itself. Mouse positions are given in grid cells.
     ``max_frames`` closes the window by itself after that many frames. Only
     automated checks use it; the game leaves it at None (run until quit).
+    ``writing`` tells whether the screen has a place to write in open (see
+    ui/playtest_screen.py). While it has, what is typed arrives as text and
+    Esc goes to the screen, so it closes that place and not the game.
     """
     console = tcod.console.Console(config.GRID_WIDTH, config.GRID_HEIGHT, order="F")
     with tcod.context.new(
@@ -55,6 +59,7 @@ def run_window(
     ) as context:
         _fit_window_to_real_pixels(context)
         frames = 0
+        typing = False  # whether the window passes on typed text right now
         while max_frames is None or frames < max_frames:
             draw(console)
             # keep_aspect + integer_scaling: never stretch, only whole-number zoom.
@@ -63,7 +68,7 @@ def run_window(
             )
             frames += 1
             for event in tcod.event.wait(timeout=1 / FRAMES_PER_SECOND):
-                if _wants_to_quit(event):
+                if _wants_to_quit(event, typing):
                     return
                 if _wants_fullscreen_toggle(event):
                     window = context.sdl_window
@@ -73,6 +78,10 @@ def run_window(
                 if handle_event is not None:
                     # convert_event turns mouse positions from pixels into grid cells.
                     handle_event(context.convert_event(event))
+                # Right after the key that opens or closes a place to write in, so no typed character is lost.
+                is_written_in = writing is not None and writing()
+                if is_written_in != typing:
+                    typing = _pass_on_typed_text(context, is_written_in)
 
 
 def window_size_for_density(density: float) -> tuple[int, int]:
@@ -105,11 +114,32 @@ def _fit_window_to_real_pixels(context: tcod.context.Context) -> None:
         window.size = wanted
 
 
-def _wants_to_quit(event: tcod.event.Event) -> bool:
-    """True when the window is closed or Esc is pressed."""
+def _wants_to_quit(event: tcod.event.Event, is_written_in: bool = False) -> bool:
+    """True when the window is closed or Esc is pressed.
+
+    While the screen is written in, Esc belongs to the screen.
+    """
     if isinstance(event, tcod.event.Quit):
         return True
+    if is_written_in:
+        return False
     return isinstance(event, tcod.event.KeyDown) and event.sym == tcod.event.KeySym.ESCAPE
+
+
+def _pass_on_typed_text(context: tcod.context.Context, wanted: bool) -> bool:
+    """Ask the window to pass on what is typed as text, or to stop that. Returns what it does now.
+
+    A key press only says which key went down. Typed text says which
+    character that makes on this keyboard: a capital, an accent, a comma.
+    """
+    window = context.sdl_window
+    if window is None:
+        return False
+    if wanted:
+        window.start_text_input()
+    else:
+        window.stop_text_input()
+    return wanted
 
 
 def _wants_fullscreen_toggle(event: tcod.event.Event) -> bool:

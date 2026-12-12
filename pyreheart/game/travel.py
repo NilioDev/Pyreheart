@@ -40,7 +40,7 @@ ROUND_TO_MINUTES = 10  # travel times are rounded to neat numbers
 # Why a region cannot be entered, for the biomes that are missing above.
 BLOCKED_BECAUSE = {
     Biome.OCEAN: "The sea blocks the way.",
-    Biome.PACK_ICE: "The pack ice is too broken to cross.",
+    Biome.PACK_ICE: "Broken pack ice blocks the way.",
     Biome.LAKE: "The lake blocks the way.",
 }
 OFF_THE_MAP = "Only open sea lies that way."

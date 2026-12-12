@@ -31,10 +31,11 @@ class Ground(IntEnum):
     WALL = 7  # a wall of a ruin that still stands
     PILLAR = 8  # a stone pillar
     RUBBLE = 9  # stones of a wall that fell down
+    CAMPFIRE = 10  # a fire that is kept burning: it lights the dark around it
 
 
-# Ground that nobody can walk through.
-SOLID = frozenset({Ground.TRUNK, Ground.LOG, Ground.WALL, Ground.PILLAR})
+# Ground that nobody can walk through. A campfire is seen across and shot across.
+SOLID = frozenset({Ground.TRUNK, Ground.LOG, Ground.WALL, Ground.PILLAR, Ground.CAMPFIRE})
 
 GROUND_NAMES = {
     Ground.GRASS: "Grass",
@@ -47,6 +48,7 @@ GROUND_NAMES = {
     Ground.WALL: "Ruined wall",
     Ground.PILLAR: "Stone pillar",
     Ground.RUBBLE: "Rubble",
+    Ground.CAMPFIRE: "Campfire",
 }
 
 
@@ -71,6 +73,8 @@ class LocalMap:
     canopy: np.ndarray
     # True for every cell the player has seen at least once on this visit.
     explored: np.ndarray = field(default=None, repr=False)
+    # Where the campfire of the camp burns, on a map that has a camp.
+    camp: tuple[int, int] | None = None
 
     def __post_init__(self) -> None:
         if self.explored is None:

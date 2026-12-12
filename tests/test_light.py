@@ -6,7 +6,12 @@ import pytest
 from pyreheart.game.clock import MINUTES_PER_DAY, MINUTES_PER_HOUR, MINUTES_PER_YEAR, Clock
 from pyreheart.game.sun import sunlight
 from pyreheart.render.light import light_of_cells, lit
-from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, PLAYER_TEXT, MapScreen
+from pyreheart.ui.map_screen import JOURNEY_PANEL, MESSAGES_AREA, PLAYER_TEXT, MapScreen
+from pyreheart.ui.map_screen import MAP_AREA as WHOLE_MAP
+from pyreheart.ui.panels import Rect
+
+# The light of the map is measured below the messages, which stand over its top rows.
+MAP_AREA = Rect(WHOLE_MAP.x, MESSAGES_AREA.height, WHOLE_MAP.width, WHOLE_MAP.height - MESSAGES_AREA.height)
 from pyreheart.ui.panels import new_console
 
 MIDSUMMER, MIDWINTER = 0.375, 0.875
@@ -99,8 +104,8 @@ def test_the_map_is_dark_at_night_and_the_bar_is_not(screen):
     assert brightness(night, JOURNEY_PANEL) == brightness(day, JOURNEY_PANEL)
     # The player stays as bright as by day.
     cell = (
-        MAP_AREA.x + screen.game.player_x - screen.camera_x,
-        MAP_AREA.y + screen.game.player_y - screen.camera_y,
+        WHOLE_MAP.x + screen.game.player_x - screen.camera_x,
+        WHOLE_MAP.y + screen.game.player_y - screen.camera_y,
     )
     assert tuple(night.rgb["fg"][cell]) == PLAYER_TEXT
 

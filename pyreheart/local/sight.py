@@ -106,3 +106,33 @@ def line_of_sight(local: LocalMap, eye: tuple[int, int], target: tuple[int, int]
         if ground is Ground.TRUNK and np.hypot(target[0] - x, target[1] - y) <= TRUNK_SHADOW:
             return False
     return True
+
+
+STOPS_A_SHOT = (Ground.TRUNK, Ground.WALL, Ground.PILLAR)
+
+
+def cells_between(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int]]:
+    """The cells on the straight line from ``start`` to ``end``: without ``start``, with ``end``.
+
+    The line from A to B runs through the same cells as the line from B to
+    A, so whoever can shoot the other can be shot back.
+    """
+    if start == end:
+        return []
+    first, last = sorted((start, end))
+    cells = [tuple(cell) for cell in tcod.los.bresenham(first, last).tolist()]
+    if first != start:
+        cells.reverse()
+    return cells[1:]
+
+
+def line_of_fire(local: LocalMap, start: tuple[int, int], target: tuple[int, int]) -> list[tuple[int, int]] | None:
+    """The cells a shot flies through from ``start`` to ``target``, the target last.
+
+    None when a trunk, a wall or a pillar stands on the line: those give
+    cover. A shot flies over low things, such as a bush or a fallen tree.
+    """
+    cells = cells_between(start, target)
+    if any(local.ground_at(x, y) in STOPS_A_SHOT for x, y in cells[:-1]):
+        return None
+    return cells
