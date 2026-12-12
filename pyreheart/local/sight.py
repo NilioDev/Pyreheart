@@ -25,10 +25,12 @@ import tcod.los
 import tcod.map
 from tcod import libtcodpy
 
-from pyreheart.local.local_map import Ground, LocalMap
+from pyreheart.local.local_map import GROUND_RULES, Ground, LocalMap
 
-# Ground that blocks sight.
-OPAQUE = (Ground.TRUNK, Ground.WALL, Ground.PILLAR)
+# Ground that blocks sight (see GROUND_RULES in local_map.py).
+OPAQUE = tuple(ground for ground, rule in GROUND_RULES.items() if not rule.sight)
+# Of those, all but the trunk hide everything behind them.
+HIDES_ALL = tuple(ground for ground in OPAQUE if ground is not Ground.TRUNK)
 # How far the player sees, in cells: in full day, and in the darkest night.
 # In twilight it lies in between.
 DAY_SIGHT = 60
@@ -55,7 +57,7 @@ def field_of_view(local: LocalMap, x: int, y: int, radius: int) -> np.ndarray:
     that throws the shadow. A trunk hides only the cells close behind it.
     """
     everything = _fov(transparency(local), x, y, radius)
-    past_trunks = _fov(transparency(local, (Ground.WALL, Ground.PILLAR)), x, y, radius)
+    past_trunks = _fov(transparency(local, HIDES_ALL), x, y, radius)
     behind = np.argwhere(past_trunks & ~everything)
     trunks = np.argwhere(everything & (local.ground == int(Ground.TRUNK)))
     if len(behind) and len(trunks):
@@ -101,14 +103,15 @@ def line_of_sight(local: LocalMap, eye: tuple[int, int], target: tuple[int, int]
     between = tcod.los.bresenham(eye, target)[1:-1]
     for x, y in between.tolist():
         ground = Ground(int(local.ground[x, y]))
-        if ground in (Ground.WALL, Ground.PILLAR):
+        if ground in HIDES_ALL:
             return False
         if ground is Ground.TRUNK and np.hypot(target[0] - x, target[1] - y) <= TRUNK_SHADOW:
             return False
     return True
 
 
-STOPS_A_SHOT = (Ground.TRUNK, Ground.WALL, Ground.PILLAR)
+# Ground that gives cover: a shot does not fly past it.
+STOPS_A_SHOT = tuple(ground for ground, rule in GROUND_RULES.items() if not rule.shot)
 
 
 def cells_between(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[int, int]]:
@@ -129,8 +132,9 @@ def cells_between(start: tuple[int, int], end: tuple[int, int]) -> list[tuple[in
 def line_of_fire(local: LocalMap, start: tuple[int, int], target: tuple[int, int]) -> list[tuple[int, int]] | None:
     """The cells a shot flies through from ``start`` to ``target``, the target last.
 
-    None when a trunk, a wall or a pillar stands on the line: those give
-    cover. A shot flies over low things, such as a bush or a fallen tree.
+    None when ground that gives cover stands on the line: a trunk, a wall,
+    a pillar, a rock or the edge of a drop. A shot flies over low things,
+    such as a bush or a fallen tree.
     """
     cells = cells_between(start, target)
     if any(local.ground_at(x, y) in STOPS_A_SHOT for x, y in cells[:-1]):

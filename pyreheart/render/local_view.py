@@ -37,6 +37,7 @@ import numpy as np
 import tcod.console
 
 from pyreheart.game.clock import Clock
+from pyreheart.local.height import slopes
 from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
@@ -90,10 +91,45 @@ LOOKS = {
     Ground.CAMPFIRE: (
         [("▲", 1.0)], _rgb(255, 176, 72), (_rgb(96, 44, 24), _rgb(96, 44, 24)), True,
     ),
+    Ground.BOULDER: ([("●", 0.3), ("•", 0.5), ("▪", 0.2)], _rgb(112, 108, 100), _FOREST_FLOOR, True),
+    # The edge of a drop: its character and colours are worked out in _draw_drops.
+    Ground.DROP: ([], _rgb(0, 0, 0), _FOREST_FLOOR, True),
+    Ground.SHALLOWS: (
+        [("~", 0.22), ("≈", 0.06)], _rgb(124, 172, 210), (_rgb(48, 86, 116), _rgb(56, 96, 126)), False,
+    ),
+    Ground.DEEP_WATER: (
+        [("≈", 0.22), ("~", 0.10)], _rgb(84, 126, 182), (_rgb(18, 38, 74), _rgb(24, 46, 84)), True,
+    ),
+    Ground.STEPPING_STONES: (
+        [("•", 0.6), ("●", 0.4)], _rgb(158, 150, 134), (_rgb(30, 58, 92), _rgb(38, 68, 102)), True,
+    ),
+    Ground.BANK: (
+        [(".", 0.22), (",", 0.14), ("~", 0.04)], _rgb(128, 106, 72), (_rgb(50, 44, 30), _rgb(60, 52, 36)), False,
+    ),
+    Ground.REEDS: (
+        [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
+        (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
+    ),
 }  # fmt: skip
+
+# Hills: the slopes towards the light are lighter, the slopes away from it darker.
+HILL_LIGHT = 0.30  # how much lighter or darker a slope gets at most
+FULL_SLOPE = 0.018  # a slope this steep (height per cell) gets the full light or shadow
+HIGH_AND_LOW = 0.6  # high ground is lighter and low ground darker, by this much per unit of height
+HIGH_AND_LOW_MOST = 0.25  # but never more than this
+HILLS_AT_NIGHT = 0.35  # in the dark the hills keep this share of their light and shadow
+# The edge of a drop: a dark half-cell on its low side, and the ground below it in shadow.
+DROP_EDGE = _rgb(10, 14, 10)
+DROP_TOP = 1.25  # the high ground right at the edge is this much lighter
+UNDER_THE_DROP = (0.58, 0.8)  # how dark the ground one and two cells below the edge is
+# The character of an edge that drops away to the north, east, south or west.
+DROP_CHARACTERS = {(0, -1): "▀", (1, 0): "▐", (0, 1): "▄", (-1, 0): "▌"}
+ROCK_LIT = (1.1, 0.8)  # a rock on a slope towards the light, and away from it
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
-GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH)
+GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH, Ground.REEDS)
+# Water that freezes in a hard winter. Deep water keeps flowing under the cold.
+FREEZES = (Ground.BROOK, Ground.SHALLOWS)
 
 
 @dataclass(frozen=True)
@@ -236,11 +272,13 @@ def _cells(
         crisp[here] = sharp
     season_the_ground(
         season, local.biome, local.ground, variety, characters, text, ground_colour,
-        GROWS_WITH_THE_YEAR, (Ground.BROOK,),
+        GROWS_WITH_THE_YEAR, FREEZES, (Ground.DEEP_WATER,),
     )  # fmt: skip
     _turn_logs(local, characters)
+    low_side = _draw_drops(local, characters, text, ground_colour)
     under_characters, under_text = characters.copy(), text.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
+    _light_the_hills(local, text, ground_colour, sun, low_side)
     if crowns and SHOWS_THROUGH:
         through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
         characters[through] = under_characters[through]
@@ -248,6 +286,75 @@ def _cells(
         text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
+
+
+def _low_side(local: LocalMap) -> tuple[np.ndarray, np.ndarray]:
+    """For every cell, the step (east, south) towards the lower side of its slope: one of four ways."""
+    east, south = slopes(local.elevation)
+    north_south = np.abs(south) >= np.abs(east)
+    step_x = np.where(north_south, 0, np.where(east < 0, 1, -1))
+    step_y = np.where(north_south, np.where(south < 0, 1, -1), 0)
+    return step_x, step_y
+
+
+def _draw_drops(
+    local: LocalMap, characters: np.ndarray, text: np.ndarray, ground_colour: np.ndarray
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """Draw the edges of the drops: no stone, only a dark edge on the side where the ground falls away.
+
+    Returns the low side of every cell, for the shadow below the edges (see _light_the_hills).
+    """
+    edge = local.ground == Ground.DROP
+    if not edge.any():
+        return None
+    step_x, step_y = _low_side(local)
+    for (way_x, way_y), character in DROP_CHARACTERS.items():
+        here = edge & (step_x == way_x) & (step_y == way_y)
+        characters[here] = ord(character)
+    text[edge] = DROP_EDGE
+    ground_colour[edge] = np.clip(ground_colour[edge] * DROP_TOP, 0, 255)
+    return step_x, step_y
+
+
+def _light_the_hills(
+    local: LocalMap, text: np.ndarray, ground_colour: np.ndarray, sun: Sun, low_side
+) -> None:
+    """Light the slopes from the side of the sun, make high ground lighter, and shade the foot of a drop."""
+    height = local.elevation
+    if not height.any():
+        return
+    east, south = slopes(height)
+    # A slope that rises away from the sun faces it.
+    towards = (east * sun.away[0] + south * sun.away[1]) / FULL_SLOPE
+    strength = HILLS_AT_NIGHT + (1.0 - HILLS_AT_NIGHT) * sun.strength
+    shade = 1.0 + HILL_LIGHT * strength * np.clip(towards, -1.0, 1.0)
+    high = np.clip(HIGH_AND_LOW * (height - height.mean()), -HIGH_AND_LOW_MOST, HIGH_AND_LOW_MOST)
+    shade = shade * (1.0 + high)
+    # A crown is one thing: all of it takes the light of the ground at its trunk.
+    under = local.canopy >= 0
+    if under.any() and local.trees:
+        trunk_x = np.array([tree.x for tree in local.trees])
+        trunk_y = np.array([tree.y for tree in local.trees])
+        number = local.canopy[under]
+        shade[under] = shade[trunk_x[number], trunk_y[number]]
+    rock = local.ground == Ground.BOULDER
+    text[rock] *= np.where(towards[rock] > 0, ROCK_LIT[0], ROCK_LIT[1])[..., np.newaxis]
+    if low_side is not None:
+        step_x, step_y = low_side
+        edge = local.ground == Ground.DROP
+        for distance, darkness in enumerate(UNDER_THE_DROP, start=1):
+            xs, ys = np.nonzero(edge)
+            below_x = xs + step_x[xs, ys] * distance
+            below_y = ys + step_y[xs, ys] * distance
+            inside = (below_x >= 0) & (below_x < local.width) & (below_y >= 0) & (below_y < local.height)
+            below_x, below_y = below_x[inside], below_y[inside]
+            # The shadow lies on the ground: a crown above it stays in the light.
+            keep = ~edge[below_x, below_y] & (local.canopy[below_x, below_y] < 0)
+            shade[below_x[keep], below_y[keep]] *= darkness
+    ground_colour *= shade[..., np.newaxis]
+    text *= shade[..., np.newaxis]
+    np.clip(ground_colour, 0, 255, out=ground_colour)
+    np.clip(text, 0, 255, out=text)
 
 
 def _turn_logs(local: LocalMap, characters: np.ndarray) -> None:

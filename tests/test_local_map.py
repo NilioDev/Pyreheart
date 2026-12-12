@@ -9,7 +9,7 @@ from pyreheart.game.creatures import Mood
 from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
-from pyreheart.local.local_map import LOCAL_SIZE, SOLID
+from pyreheart.local.local_map import LOCAL_SIZE, SOLID, WATER
 from pyreheart.ui.map_screen import MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
@@ -46,13 +46,13 @@ def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
     local = generate_forest(world, x, y)
     assert (local.width, local.height) == (LOCAL_SIZE, LOCAL_SIZE)
     kinds = set(np.unique(local.ground).tolist())
-    for needed in (Ground.GRASS, Ground.TRUNK, Ground.BROOK, Ground.WALL, Ground.PILLAR):
+    for needed in (Ground.GRASS, Ground.TRUNK, Ground.WALL, Ground.PILLAR):
         assert needed in kinds, f"no {needed.name} in the forest of region {x}, {y}"
-    # Broad-leaved trees and needle trees, more than one kind of each.
-    assert len({tree.kind for tree in local.trees}) >= 5
+    # More than one kind of tree. Which ones, and how many kinds, comes with the character.
+    assert len({tree.kind for tree in local.trees}) >= 3
     # The player arrives on open ground.
     assert local.can_stand(*local.arrival)
-    assert local.ground_at(*local.arrival) not in (Ground.BROOK,)
+    assert local.ground_at(*local.arrival) not in WATER
     # From there every edge can be reached, and the inside of the ruin too.
     # In fact every cell where one can stand can be reached.
     reach = reachable_from(local.ground, local.arrival)
@@ -61,17 +61,16 @@ def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
     rx, ry, rw, rh = local.ruin
     inside = reach[rx + 1 : rx + rw - 1, ry + 1 : ry + rh - 1]
     assert inside.any(), "the ruin cannot be entered"
-    # The brook runs through the whole region, from the north edge to the south edge.
-    assert all((local.ground[:, row] == Ground.BROOK).any() for row in range(local.height))
-    # It never runs through the ruin.
-    assert not (local.ground[rx : rx + rw, ry : ry + rh] == Ground.BROOK).any()
+    # No water runs through the ruin.
+    assert not np.isin(local.ground[rx : rx + rw, ry : ry + rh], list(WATER)).any()
 
 
 def test_trunks_block_but_crowns_and_bushes_do_not(world):
     local = generate_forest(world, *forest_regions(world, 1)[0])
     for kind in SOLID:
         xs, ys = np.nonzero(local.ground == kind)
-        assert not local.can_stand(int(xs[0]), int(ys[0]))
+        if len(xs):  # not every kind of ground lies in every region
+            assert not local.can_stand(int(xs[0]), int(ys[0]))
     assert not local.can_stand(-1, 0) and not local.can_stand(0, LOCAL_SIZE)
     # Under a crown, away from its trunk, one can walk.
     under = [
@@ -287,10 +286,13 @@ def test_crowns_turn_see_through_around_the_player(world):
 def test_fallen_trees_show_through_the_crowns(world):
     from pyreheart.render.local_view import local_cells
 
-    local = generate_forest(world, *forest_regions(world, 1)[0])
-    look = local_cells(local)
-    under = (local.ground == Ground.LOG) & (local.canopy >= 0)
+    for region in forest_regions(world, 6):
+        local = generate_forest(world, *region)
+        under = (local.ground == Ground.LOG) & (local.canopy >= 0)
+        if under.any():
+            break
     assert under.any()
+    look = local_cells(local)
     assert np.isin(look.characters[under], [ord("═"), ord("║")]).all()
 
 

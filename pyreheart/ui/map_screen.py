@@ -37,12 +37,14 @@ from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
+from pyreheart.local.landscape import CHARACTER_NAMES, Character
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_sun import sun_at
+from pyreheart.render.local_water import paint_water
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
 from pyreheart.render.local_view import draw_corpses, draw_creatures, draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
@@ -612,6 +614,7 @@ class MapScreen:
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
         )  # fmt: skip
+        self._paint_water(console)
         # Blood belongs to the ground: it gets the weather and the light of the ground.
         self.combat_look.paint_stains(
             console, local, (game.local_x, game.local_y), self.local_camera_x, self.local_camera_y,
@@ -699,6 +702,21 @@ class MapScreen:
         self.combat_look.paint(canvas)
         self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
 
+    def _paint_water(self, console: tcod.console.Console) -> None:
+        """The water flows, foams and glints, and mist rises from it at dawn (see local_water.py)."""
+        game, area = self.game, MAP_AREA
+        local = game.local
+        weather = game.weather_here
+        day = daylight_now(self.world, local.region_x, local.region_y, game.clock)
+        paint_water(
+            console, local, self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
+            seconds=self._real_time(), moving=self.animate, frozen=self._local_season.frozen,
+            sun_strength=self._local_sun.strength * (1.0 - float(weather.cloud[0, 0])),
+            hours_after_sunrise=game.clock.hours - day.sunrise, weather_mist=float(weather.mist[0, 0]),
+            wind_speed=float(weather.wind_speed[0, 0]), raining=float(weather.rain[0, 0]) > 0.05,
+            wind_east=bool(weather.wind_east[0, 0]), visible=game.local_visible,
+        )  # fmt: skip
+
     def _local_cells(self) -> tuple:
         """The look of the whole local map in this season and this light, worked out once and kept.
 
@@ -717,6 +735,7 @@ class MapScreen:
             round(sun.away[0] * SUN_STEPS), round(sun.away[1] * SUN_STEPS), round(sun.length * 4.0),
             round(sun.strength * SUN_STEPS), round(sun.moon * SUN_STEPS),
         )  # fmt: skip
+        self._local_season, self._local_sun = season, sun  # the water needs them too (see _paint_water)
         kept = self._local_cells_of
         minutes = game.clock.minutes
         moved = kept is not None and kept[2] != light and abs(minutes - kept[3]) >= SUN_STAYS_MINUTES
@@ -1056,7 +1075,7 @@ class MapScreen:
             first,
             second,
             "You are here" if (x, y) == (game.local_x, game.local_y) else "",
-            describe_terrain(game.world_now, local.region_x, local.region_y),
+            CHARACTER_NAMES[Character(local.character)],
             f"Region {local.region_x}, {local.region_y}",
             f"Cell   {x}, {y}",
         ]

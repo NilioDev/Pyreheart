@@ -4,7 +4,8 @@ import numpy as np
 import pytest
 
 from pyreheart.local import Ground, generate_forest
-from pyreheart.local.forest import ENTERABLE_BIOMES
+from pyreheart.local.brief import characters_of_world
+from pyreheart.local.landscape import Character
 from pyreheart.local.trees import FULL_BLOCKS
 from pyreheart.render.local_season import BROADLEAVED, SUMMER, LocalSeason
 from pyreheart.render.local_view import (
@@ -19,8 +20,9 @@ OAK = TreeLook(GREEN, GREEN, '♣"', leafy=0.12)
 
 @pytest.fixture(scope="module")
 def forest():
+    """A mixed forest: it has oaks, beeches and birches as well as needle trees."""
     world = generate_world(1)
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(characters_of_world(world) == Character.MIXED)
     return generate_forest(world, int(xs[0]), int(ys[0]))
 
 

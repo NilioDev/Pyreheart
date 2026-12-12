@@ -58,7 +58,14 @@ and bots check it and how screenshots are made.
 - `pyreheart/worldgen/grid.py`: helpers for distances, connected areas and walking steps on a grid.
 - `pyreheart/worldgen/generator.py`: builds a world from a seed and checks that it is sound.
 - `pyreheart/render/world_view.py`: draws the world map in four views (biome, height, temperature, rainfall), with slope shading, a little colour variation per region, and a last step that softens the colours and lets the characters fade into their ground so the map stays calm.
+- `pyreheart/local/forest.py`: the recipe of a local map, layer by layer: height, water, (later: what people built), places, trees, fallen trees and bushes; last it opens a way to every open cell.
+- `pyreheart/local/brief.py`: what the world says about a region (height, rise above its neighbours, rain, river, the landscapes around it), and the character that follows from it.
+- `pyreheart/local/landscape.py`: the ingredients of every character of a forest (pine ridge, wet hollow, open wood, ancient forest, mixed forest): which trees, how close, how hilly and rocky.
+- `pyreheart/local/height.py`: the height of a local map, worked out at the place of a cell in the whole world so neighbouring regions run on; drops where the land is steep, loose rocks on steep slopes and at the foot of a drop.
+- `pyreheart/local/water.py`: the water of a local map. A river of the world map comes in where the river of the neighbour leaves (a crossing point from both regions), takes the lowest way and digs a valley; deep in its middle, with fords of stepping stones that wander from bank to bank; the way the water flows in every cell. Brooks where enough water flows, pools in a wet hollow, muddy banks and reeds.
+- `pyreheart/local/local_map.py`: the `LocalMap`, the kinds of ground and the one table of what each kind of ground does (walk, sight, cover, time of a step).
 - `pyreheart/render/local_sun.py`: where the sun stands over a local map and the shadows the trees throw: west in the morning, short and towards the pole at noon, east in the evening, faint under cloud and by the moon.
+- `pyreheart/render/local_water.py`: the life of the water on a local map: waves that drift with the current, foam around stepping stones and rocks, glints in the sun, and mist that rises from the water at dawn and lies in the low ground.
 - `pyreheart/ui/mockup.py`: outlines of the future interface, to judge the world inside it. Temporary.
 - `tools/world_previews.py`: makes the world pictures in `docs/screenshots/`.
 
