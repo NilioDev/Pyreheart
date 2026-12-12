@@ -33,7 +33,7 @@ TALL = {3: 0.5, 5: 0.75, 7: 1.0}
 SUN_IS_UP_FROM = 0.22  # below this height the shadow fades, to nothing on the horizon
 TIP_FADES = 0.5  # the far end of a shadow is this much lighter than its foot
 DARKEST = 0.6  # however many shadows fall on a cell, it keeps this much of its colour
-DEEPER = 1.6  # every shadow is this many times as dark as the look of its tree says
+DEEPER = 2.0  # every shadow is this many times as dark as the look of its tree says
 CLOUD_DIMS = 0.8  # under a closed sky this share of a shadow is gone
 # The moon: a faint light that stays in one place.
 MOON_TOWARDS = (-0.7071, -0.7071)  # the north-west
