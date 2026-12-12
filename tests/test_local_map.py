@@ -48,8 +48,8 @@ def test_a_forest_has_everything_and_it_can_all_be_reached(world, pick):
     kinds = set(np.unique(local.ground).tolist())
     for needed in (Ground.GRASS, Ground.TRUNK, Ground.BROOK, Ground.WALL, Ground.PILLAR):
         assert needed in kinds, f"no {needed.name} in the forest of region {x}, {y}"
-    # Broad-leaved trees and needle trees, more than one kind of each.
-    assert len({tree.kind for tree in local.trees}) >= 5
+    # More than one kind of tree. Which ones, and how many kinds, comes with the character.
+    assert len({tree.kind for tree in local.trees}) >= 3
     # The player arrives on open ground.
     assert local.can_stand(*local.arrival)
     assert local.ground_at(*local.arrival) not in (Ground.BROOK,)

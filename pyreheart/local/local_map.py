@@ -32,10 +32,40 @@ class Ground(IntEnum):
     PILLAR = 8  # a stone pillar
     RUBBLE = 9  # stones of a wall that fell down
     CAMPFIRE = 10  # a fire that is kept burning: it lights the dark around it
+    BOULDER = 11  # a loose rock, as high as a man: you walk around it and hide behind it
+    DROP = 12  # the edge of a steep drop, where the ground falls away to a lower level
 
 
-# Ground that nobody can walk through. A campfire is seen across and shot across.
-SOLID = frozenset({Ground.TRUNK, Ground.LOG, Ground.WALL, Ground.PILLAR, Ground.CAMPFIRE})
+@dataclass(frozen=True)
+class GroundRule:
+    """What a kind of ground does in the game. The player, the monsters and every route follow these."""
+
+    walk: bool  # True when you can stand on it and walk through it
+    sight: bool  # True when you can look past it (a trunk is special: see sight.py)
+    shot: bool  # True when a bolt or an arrow flies past it; False means it gives cover
+    step: float = 1.0  # how many times as long a step onto it takes as a step on open ground
+
+
+# The one table of what every kind of ground does.
+GROUND_RULES = {
+    Ground.GRASS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.UNDERGROWTH: GroundRule(walk=True, sight=True, shot=True),
+    Ground.TRUNK: GroundRule(walk=False, sight=False, shot=False),
+    Ground.BUSH: GroundRule(walk=True, sight=True, shot=True),
+    Ground.LOG: GroundRule(walk=False, sight=True, shot=True),  # a shot flies over a fallen tree
+    Ground.BROOK: GroundRule(walk=True, sight=True, shot=True),
+    Ground.FLAGSTONE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.WALL: GroundRule(walk=False, sight=False, shot=False),
+    Ground.PILLAR: GroundRule(walk=False, sight=False, shot=False),
+    Ground.RUBBLE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.CAMPFIRE: GroundRule(walk=False, sight=True, shot=True),
+    Ground.BOULDER: GroundRule(walk=False, sight=True, shot=False),
+    # The map is seen from above: you look over a drop, but a shot along the edge hits the rock.
+    Ground.DROP: GroundRule(walk=False, sight=True, shot=False),
+}
+
+# Ground that nobody can walk through.
+SOLID = frozenset(ground for ground, rule in GROUND_RULES.items() if not rule.walk)
 
 GROUND_NAMES = {
     Ground.GRASS: "Grass",
@@ -49,6 +79,8 @@ GROUND_NAMES = {
     Ground.PILLAR: "Stone pillar",
     Ground.RUBBLE: "Rubble",
     Ground.CAMPFIRE: "Campfire",
+    Ground.BOULDER: "Rock",
+    Ground.DROP: "Steep drop",
 }
 
 
@@ -75,10 +107,17 @@ class LocalMap:
     explored: np.ndarray = field(default=None, repr=False)
     # Where the campfire of the camp burns, on a map that has a camp.
     camp: tuple[int, int] | None = None
+    # How high every cell lies, [x, y]. Only the differences matter: they make
+    # the hills, slopes and drops. A map made without height is flat.
+    elevation: np.ndarray = field(default=None, repr=False)
+    # The character of the region: a number of Character in landscape.py.
+    character: int = 0
 
     def __post_init__(self) -> None:
         if self.explored is None:
             self.explored = np.zeros(self.ground.shape, dtype=bool)
+        if self.elevation is None:
+            self.elevation = np.zeros(self.ground.shape, dtype=np.float32)
 
     @property
     def width(self) -> int:

@@ -1,0 +1,235 @@
+"""The height of a local map: hills, slopes, drops and loose rocks.
+
+The land of a local map rises and falls. Its height is made of two parts:
+
+- the height of the world map, smoothly spread over the region, so the land
+  rises towards the higher neighbour and falls towards the lower one;
+- hills of its own, as big as a few dozen cells, and how big they are
+  depends on the character of the region (see landscape.py).
+
+Both are worked out at the place of a cell in the whole world, not in its own
+region. So the hills of two neighbouring regions run on over the border.
+
+Where the land is steep it steps down in an edge: a drop. You cannot walk
+over it; you go around. Loose rocks lie on steep slopes, and more of them at
+the foot of a drop, where they fell. The rocks are what tell that it is rock.
+
+Only + - * / and a square root are used, as in the world generator, so the
+same seed makes the same land on every computer.
+"""
+
+import numpy as np
+
+from pyreheart.local.landscape import Landscape
+from pyreheart.local.local_map import SOLID, Ground
+from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
+from pyreheart.worldgen.world import World
+
+# How much the height of the world map counts against the hills of the region.
+WORLD_TILT = 3.0
+# The hills: three layers of noise, wide, middle and ridges, with their sizes in cells.
+WIDE, MIDDLE, RIDGES = 40.0, 16.0, 26.0
+WIDE_PART, MIDDLE_PART, RIDGE_PART = 0.30, 0.14, 0.22
+# The land is cut in this many levels per unit of height; a drop runs along the edge of a level.
+LEVELS = 7.0
+# A drop shorter than this many cells is left out: a short one looks like a hole, not an edge.
+SHORTEST_DROP = 5
+# From how steep a slope loose rocks lie on it.
+ROCKS_FROM = 0.022
+# How many times as many rocks lie within two cells of a drop.
+ROCKS_AT_THE_FOOT = 2.5
+# Rocks lie in groups of about this many cells across.
+ROCK_GROUPS = 7.0
+
+
+def lay_height(world: World, region_x: int, region_y: int, size: int, landscape: Landscape) -> np.ndarray:
+    """Return the height of every cell of the region, [x, y]."""
+    xs, ys = np.meshgrid(np.arange(size), np.arange(size), indexing="ij")
+    world_x = region_x * size + xs
+    world_y = region_y * size + ys
+    seed = derive_seed(world.seed, "local height")
+    wide = fractal_noise(world_x / WIDE, world_y / WIDE, derive_seed(seed, "wide"), octaves=3)
+    middle = fractal_noise(world_x / MIDDLE, world_y / MIDDLE, derive_seed(seed, "middle"), octaves=2)
+    ridges = 1.0 - np.abs(fractal_noise(world_x / RIDGES, world_y / RIDGES, derive_seed(seed, "ridges"), octaves=3))
+    hills = WIDE_PART * wide + MIDDLE_PART * middle + RIDGE_PART * (ridges - 0.5)
+    spread = _world_height(world, (world_x + 0.5) / size - 0.5, (world_y + 0.5) / size - 0.5)
+    return (WORLD_TILT * spread + landscape.relief * hills).astype(np.float32)
+
+
+def _world_height(world: World, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """The height of the world map between the middles of the regions, blended smoothly."""
+    land = np.maximum(world.elevation, 0.0)
+    x = np.clip(x, 0.0, world.width - 1.0)
+    y = np.clip(y, 0.0, world.height - 1.0)
+    x0 = np.minimum(np.floor(x).astype(int), world.width - 2)
+    y0 = np.minimum(np.floor(y).astype(int), world.height - 2)
+    fx, fy = x - x0, y - y0
+    top = land[x0, y0] * (1.0 - fx) + land[x0 + 1, y0] * fx
+    bottom = land[x0, y0 + 1] * (1.0 - fx) + land[x0 + 1, y0 + 1] * fx
+    return top * (1.0 - fy) + bottom * fy
+
+
+def slopes(height: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """How fast the land rises towards the east and towards the south, per cell."""
+    east = np.zeros_like(height)
+    south = np.zeros_like(height)
+    east[1:-1, :] = (height[2:, :] - height[:-2, :]) / 2.0
+    south[:, 1:-1] = (height[:, 2:] - height[:, :-2]) / 2.0
+    east[0, :], east[-1, :] = height[1, :] - height[0, :], height[-1, :] - height[-2, :]
+    south[:, 0], south[:, -1] = height[:, 1] - height[:, 0], height[:, -1] - height[:, -2]
+    return east, south
+
+
+def steepness(height: np.ndarray) -> np.ndarray:
+    east, south = slopes(height)
+    return np.sqrt(east * east + south * south)
+
+
+def drops(height: np.ndarray, landscape: Landscape) -> np.ndarray:
+    """True for every cell at the edge of a drop: on the high side, where the land is steep.
+
+    The land is cut in levels; a drop lies where a cell is on a higher level
+    than a neighbour. So a drop is one cell wide and follows the slope.
+    """
+    if landscape.drops_from is None:
+        return np.zeros(height.shape, dtype=bool)
+    level = np.floor(height * LEVELS)
+    higher = np.zeros(height.shape, dtype=bool)
+    higher[1:, :] |= level[1:, :] > level[:-1, :]
+    higher[:-1, :] |= level[:-1, :] > level[1:, :]
+    higher[:, 1:] |= level[:, 1:] > level[:, :-1]
+    higher[:, :-1] |= level[:, :-1] > level[:, 1:]
+    return _without_short_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
+
+
+def _without_short_pieces(cells: np.ndarray, shortest: int) -> np.ndarray:
+    """Leave out every piece of touching True cells that has fewer than ``shortest`` cells."""
+    kept = cells.copy()
+    unvisited = cells.copy()
+    width, height = cells.shape
+    for start in np.argwhere(cells).tolist():
+        if not unvisited[start[0], start[1]]:
+            continue
+        piece = [tuple(start)]
+        unvisited[start[0], start[1]] = False
+        for x, y in piece:
+            for dx in (-1, 0, 1):
+                for dy in (-1, 0, 1):
+                    nx, ny = x + dx, y + dy
+                    if 0 <= nx < width and 0 <= ny < height and unvisited[nx, ny]:
+                        unvisited[nx, ny] = False
+                        piece.append((nx, ny))
+        if len(piece) < shortest:
+            for x, y in piece:
+                kept[x, y] = False
+    return kept
+
+
+def lay_drops_and_rocks(ground: np.ndarray, height: np.ndarray, landscape: Landscape, seed: int) -> None:
+    """Put the drops and the loose rocks on the open forest floor."""
+    floor = np.isin(ground, [Ground.GRASS, Ground.UNDERGROWTH])
+    edge = drops(height, landscape) & floor
+    ground[edge] = Ground.DROP
+    size_x, size_y = ground.shape
+    xs, ys = np.meshgrid(np.arange(size_x), np.arange(size_y), indexing="ij")
+    rock_seed = derive_seed(seed, "rocks")
+    groups = fractal_noise(xs / ROCK_GROUPS, ys / ROCK_GROUPS, derive_seed(rock_seed, "groups"), octaves=2)
+    chance = landscape.rocks * (0.4 + 0.9 * np.maximum(groups, 0.0))
+    chance = np.where(_near(edge, 2), chance * ROCKS_AT_THE_FOOT, chance)
+    steep = steepness(height) > ROCKS_FROM
+    rock = steep & floor & ~edge & (hash01(rock_seed, xs, ys) < chance)
+    ground[rock] = Ground.BOULDER
+
+
+def _near(cells: np.ndarray, reach: int) -> np.ndarray:
+    """True for every cell within ``reach`` steps of a True cell (a square around it)."""
+    near = cells.copy()
+    for _ in range(reach):
+        grown = near.copy()
+        grown[1:, :] |= near[:-1, :]
+        grown[:-1, :] |= near[1:, :]
+        grown[:, 1:] |= near[:, :-1]
+        grown[:, :-1] |= near[:, 1:]
+        near = grown
+    return near
+
+
+def open_the_way(ground: np.ndarray, start: tuple[int, int]) -> None:
+    """Make every open cell reachable from ``start``, by breaking through drops and rocks.
+
+    Where a pocket of ground is closed in, the shortest way to it through
+    drops and rocks is opened: those cells become forest floor, a way down.
+    """
+    walkable = ~np.isin(ground, _SOLID_NUMBERS)
+    breakable = np.isin(ground, [Ground.DROP, Ground.BOULDER])
+    while True:
+        reached = _flood(walkable, start)
+        closed_in = walkable & ~reached
+        if not closed_in.any():
+            return
+        path = _shortest_way(reached, walkable | breakable, closed_in)
+        if not path:
+            # Nothing to break through: the pocket is closed in by trees or walls. Fill it.
+            ground[closed_in & np.isin(ground, [Ground.GRASS, Ground.UNDERGROWTH])] = Ground.BOULDER
+            walkable = ~np.isin(ground, _SOLID_NUMBERS)
+            continue
+        for x, y in path:
+            if breakable[x, y]:
+                ground[x, y] = Ground.UNDERGROWTH
+                breakable[x, y] = False
+                walkable[x, y] = True
+
+
+def _flood(walkable: np.ndarray, start: tuple[int, int]) -> np.ndarray:
+    """Every cell that can be walked to from ``start``, in steps to all eight neighbours."""
+    reached = np.zeros(walkable.shape, dtype=bool)
+    reached[start] = True
+    while True:
+        grown = _step_out(reached) & walkable
+        if (grown == reached).all():
+            return reached
+        reached = grown
+
+
+def _step_out(cells: np.ndarray) -> np.ndarray:
+    """The cells, and every cell one step (of eight ways) from them."""
+    out = cells.copy()
+    out[1:, :] |= cells[:-1, :]
+    out[:-1, :] |= cells[1:, :]
+    rows = out.copy()
+    out[:, 1:] |= rows[:, :-1]
+    out[:, :-1] |= rows[:, 1:]
+    return out
+
+
+def _shortest_way(reached: np.ndarray, passable: np.ndarray, goal: np.ndarray) -> list[tuple[int, int]]:
+    """The cells of the shortest way from the reached cells to a goal cell, through passable cells."""
+    distance = np.full(reached.shape, -1, dtype=np.int32)
+    distance[reached] = 0
+    front = reached.copy()
+    step = 0
+    while True:
+        step += 1
+        grown = _step_out(front) & passable & (distance < 0)
+        if not grown.any():
+            return []
+        distance[grown] = step
+        hits = grown & goal
+        if hits.any():
+            x, y = (int(value) for value in np.argwhere(hits)[0])
+            break
+        front = grown
+    path = [(x, y)]
+    width, height = reached.shape
+    while distance[x, y] > 1:
+        before = distance[x, y] - 1
+        x, y = next(
+            (x + dx, y + dy)
+            for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+            if 0 <= x + dx < width and 0 <= y + dy < height and distance[x + dx, y + dy] == before
+        )
+        path.append((x, y))
+    return path
+
+
+_SOLID_NUMBERS = [int(ground) for ground in SOLID]

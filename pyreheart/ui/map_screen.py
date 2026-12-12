@@ -37,6 +37,7 @@ from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
+from pyreheart.local.landscape import CHARACTER_NAMES, Character
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
@@ -1056,7 +1057,7 @@ class MapScreen:
             first,
             second,
             "You are here" if (x, y) == (game.local_x, game.local_y) else "",
-            describe_terrain(game.world_now, local.region_x, local.region_y),
+            CHARACTER_NAMES[Character(local.character)],
             f"Region {local.region_x}, {local.region_y}",
             f"Cell   {x}, {y}",
         ]

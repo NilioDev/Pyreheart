@@ -125,6 +125,8 @@ BLOCKED_BY = {
     Ground.WALL: "A wall blocks the way.",
     Ground.PILLAR: "A pillar blocks the way.",
     Ground.CAMPFIRE: "A campfire burns in the way.",
+    Ground.BOULDER: "A rock blocks the way.",
+    Ground.DROP: "A steep drop blocks the way.",
 }
 
 
