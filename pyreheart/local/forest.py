@@ -103,7 +103,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     # 1. Height, and 2. water. The water digs its valley into the land before
     # the drops and rocks are laid, so they follow the land as the water left it.
     height = lay_height(world, region_x, region_y, size, landscape)
-    water = lay_water(world, brief, landscape, height, ground)
+    water, current = lay_water(world, brief, landscape, height, ground)
     lay_drops_and_rocks(ground, height, landscape, seed)
     from_water = _distance_to(water, FAR_FROM_WATER)
 
@@ -151,7 +151,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
     return LocalMap(
         region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
-        trees, _canopy(trees, size), camp=camp, elevation=height, character=int(brief.character),
+        trees, _canopy(trees, size), camp=camp, elevation=height, character=int(brief.character), current=current,
     )  # fmt: skip
 
 

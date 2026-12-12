@@ -44,6 +44,8 @@ VALLEY_REACH = 6
 CROSSING_MARGIN = 20
 # A deep river has a ford about every this many cells along its course.
 FORD_EVERY = 26
+FORD_WOBBLE = 5  # how much the way of the stones of a ford wanders
+CURRENT_LOOKS = 3  # the way the water flows is taken over this many cells of its course, ahead and behind
 # Pools: where the land lies this much lower than the land around it, water stands;
 # lower still, it is deep. ``landscape.pools`` tells how deep a hollow must be in each character.
 POOL_DEEP_BELOW = 0.035
@@ -78,8 +80,12 @@ def edge_cell(step: tuple[int, int], along: int, size: int) -> tuple[int, int]:
 
 def lay_water(
     world: World, brief: RegionBrief, landscape: Landscape, height: np.ndarray, ground: np.ndarray
-) -> np.ndarray:
-    """Put the water on the map, dig its valleys into ``height``, and return a grid of where water is."""
+) -> tuple[np.ndarray, np.ndarray]:
+    """Put the water on the map and dig its valleys into ``height``.
+
+    Returns a grid of where water is, and the current: for every cell the
+    step (east, south) the water flows in, [x, y, 2]; (0, 0) where it stands still.
+    """
     size = ground.shape[0]
     seed = derive_seed(brief.seed, "water")
     region = (brief.region_x, brief.region_y)
@@ -120,7 +126,30 @@ def lay_water(
         ground[still & (_sunk(height) < landscape.pools - POOL_DEEP_BELOW)] = Ground.DEEP_WATER
     all_water = water | still
     _lay_banks(ground, all_water, still, seed)
-    return all_water
+    current = _current(courses, water & np.isin(ground, list(WATER)))
+    return all_water, current
+
+
+def _current(courses: list[list[tuple[int, int]]], flowing: np.ndarray) -> np.ndarray:
+    """Which way the water flows in every cell of ``flowing``: the way of the nearest cell of its course."""
+    current = np.zeros(flowing.shape + (2,), dtype=np.int8)
+    known = np.zeros(flowing.shape, dtype=bool)
+    for course in courses:
+        for index, cell in enumerate(course):
+            ahead = course[min(index + CURRENT_LOOKS, len(course) - 1)]
+            behind = course[max(index - CURRENT_LOOKS, 0)]
+            current[cell] = (np.sign(ahead[0] - behind[0]), np.sign(ahead[1] - behind[1]))
+            known[cell] = True
+    # Spread the way of the middle to the sides, one ring of cells at a time.
+    for _ in range(WIDEST + 2):
+        for step_x, step_y in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            source = np.roll(known, (step_x, step_y), axis=(0, 1))
+            taken = np.roll(current, (step_x, step_y), axis=(0, 1))
+            new = flowing & ~known & source
+            current[new] = taken[new]
+            known |= new
+    current[~flowing] = 0
+    return current
 
 
 def _river_ends(world: World, region: tuple[int, int], size: int):
@@ -231,20 +260,38 @@ def _dig(height: np.ndarray, water: np.ndarray, depth: float) -> None:
 
 
 def _lay_fords(ground: np.ndarray, course: list[tuple[int, int]], half: int, seed: int) -> None:
-    """Make a row of stepping stones across a deep river, about every FORD_EVERY cells."""
+    """Lay stepping stones across a deep river, about every FORD_EVERY cells.
+
+    The stones do not lie in a straight row: each ford finds its own
+    wandering way from bank to bank, as stones that lay there by chance.
+    """
     size_x, size_y = ground.shape
     first = 10 + int(hash01(seed, 7)[0] * FORD_EVERY)
-    for index in range(first, len(course) - 10, FORD_EVERY):
-        (before_x, before_y), (after_x, after_y) = course[index - 1], course[index + 1]
+    reach = half + 2
+    for number, index in enumerate(range(first, len(course) - 10, FORD_EVERY)):
+        (before_x, before_y), (after_x, after_y) = course[index - 3], course[min(index + 3, len(course) - 1)]
         across = (after_y - before_y, before_x - after_x)  # at a right angle to the flow
         if across == (0, 0):
             continue
         across = (int(np.sign(across[0])), int(np.sign(across[1])))
         x, y = course[index]
-        for step in range(-half - 1, half + 2):
-            cell = (x + across[0] * step, y + across[1] * step)
-            if 0 <= cell[0] < size_x and 0 <= cell[1] < size_y and ground[cell] in WATER:
-                ground[cell] = Ground.STEPPING_STONES
+        low_x, low_y = max(x - reach, 0), max(y - reach, 0)
+        high_x, high_y = min(x + reach + 1, size_x), min(y + reach + 1, size_y)
+        window = ground[low_x:high_x, low_y:high_y]
+        # The stones go where it is cheap; the dice make every cell a little dearer or cheaper.
+        xs, ys = np.meshgrid(np.arange(low_x, high_x), np.arange(low_y, high_y), indexing="ij")
+        dice = hash01(derive_seed(seed, "ford", number), xs, ys)
+        cost = (1 + np.round(FORD_WOBBLE * dice)).astype(np.int32)
+        start = (x - across[0] * reach - low_x, y - across[1] * reach - low_y)
+        goal = (x + across[0] * reach - low_x, y + across[1] * reach - low_y)
+        if not all(0 <= a < b for a, b in zip(start + goal, window.shape * 2)):
+            continue
+        graph = tcod.path.SimpleGraph(cost=cost, cardinal=2, diagonal=3)
+        finder = tcod.path.Pathfinder(graph)
+        finder.add_root(start)
+        for cell_x, cell_y in finder.path_to(goal).tolist():
+            if window[cell_x, cell_y] in WATER:
+                window[cell_x, cell_y] = Ground.STEPPING_STONES
 
 
 def _sunk(height: np.ndarray) -> np.ndarray:

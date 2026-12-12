@@ -131,3 +131,77 @@ def test_the_water_digs_a_valley(world):
     local = generate_forest(world, *pairs[0][0])
     water = np.isin(local.ground, list(WATER))
     assert local.elevation[water].mean() < local.elevation[~water].mean()
+
+
+def test_the_stones_of_a_ford_do_not_lie_in_a_straight_row(world):
+    deep = [
+        (x, y) for x in range(world.width) for y in range(world.height)
+        if can_be_entered(world, x, y) and world.river[x, y] and world.flow[x, y] >= 14
+    ]  # fmt: skip
+    local = generate_forest(world, *deep[0])
+    stones = np.argwhere(local.ground == Ground.STEPPING_STONES)
+    rows, columns = len(set(stones[:, 1].tolist())), len(set(stones[:, 0].tolist()))
+    # A straight row across a river running east to west would use one column per ford.
+    assert min(rows, columns) > 4
+
+
+def test_the_water_flows_along_its_course(world):
+    pairs = river_regions(world)
+    here, there, step = pairs[0]
+    local = generate_forest(world, *here)
+    flowing = (local.current[..., 0] != 0) | (local.current[..., 1] != 0)
+    water = np.isin(local.ground, list(WATER))
+    assert flowing[water].mean() > 0.9
+    assert not flowing[~water].any()
+    # At the edge where it leaves, it flows out of the map.
+    out = edge_cell(step, crossing(world, here, there, 128), 128)
+    assert tuple(local.current[out]) != (-step[0], -step[1])
+
+
+def painted(local, seconds, moving=True, **weather):
+    from pyreheart.render.local_view import draw_local, local_cells
+    from pyreheart.render.local_water import paint_water
+    from pyreheart.ui.panels import new_console
+
+    console = new_console()
+    draw_local(console, local, local_cells(local), 0, 0, 0, 0, 80, 35)
+    settings = dict(
+        frozen=False, sun_strength=0.0, hours_after_sunrise=8.0, weather_mist=0.0, wind_speed=0.1, raining=False
+    )
+    settings.update(weather)
+    paint_water(console, local, 0, 0, 0, 0, 80, 35, seconds=seconds, moving=moving, **settings)
+    return console.rgb[:80, :35].copy()
+
+
+def river_in_view(world):
+    for here, _, _ in river_regions(world):
+        local = generate_forest(world, *here)
+        if (local.current[:80, :35] != 0).any():
+            return local
+    raise AssertionError("no river in the corner of a map")
+
+
+def test_the_waves_drift_and_the_still_picture_stands_still(world):
+    local = river_in_view(world)
+    flowing = (local.current[:80, :35] != 0).any(axis=-1)
+    first, later = painted(local, 10.0), painted(local, 11.0)
+    assert (first["ch"][flowing] != later["ch"][flowing]).any()
+    assert (first["ch"][~flowing] == later["ch"][~flowing]).all()
+    assert (painted(local, 10.0, moving=False)["ch"] == painted(local, 11.0, moving=False)["ch"]).all()
+
+
+def test_mist_rises_from_the_water_at_dawn_and_is_gone_by_mid_morning(world):
+    from pyreheart.render.local_water import dawn_mist
+
+    assert dawn_mist(-3.0) == 0.0 and dawn_mist(1.0) == 1.0 and dawn_mist(5.0) == 0.0
+    local = river_in_view(world)
+    local.explored[:] = True
+    water = np.isin(local.ground[:80, :35], list(WATER))
+    clear = painted(local, 0.0, moving=False)
+    misty = painted(local, 0.0, moving=False, hours_after_sunrise=1.0)
+    grey = np.abs(misty["bg"].astype(int) - clear["bg"].astype(int)).sum(axis=-1)
+    assert grey[water].mean() > 20
+    # No mist in wind or rain, and none on ground the player has not explored.
+    assert (painted(local, 0.0, moving=False, hours_after_sunrise=1.0, wind_speed=0.9)["bg"] == clear["bg"]).all()
+    local.explored[:] = False
+    assert (painted(local, 0.0, moving=False, hours_after_sunrise=1.0)["bg"] == clear["bg"]).all()

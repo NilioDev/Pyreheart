@@ -135,8 +135,12 @@ class LocalMap:
     elevation: np.ndarray = field(default=None, repr=False)
     # The character of the region: a number of Character in landscape.py.
     character: int = 0
+    # Which way the water flows in every cell: a step (east, south), [x, y, 2]; (0, 0) where it stands still.
+    current: np.ndarray = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
+        if self.current is None:
+            self.current = np.zeros(self.ground.shape + (2,), dtype=np.int8)
         if self.explored is None:
             self.explored = np.zeros(self.ground.shape, dtype=bool)
         if self.elevation is None:
