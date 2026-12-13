@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 42"
-FILE_NAME = "playtest-42"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 43"
+FILE_NAME = "playtest-43"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,70 +37,62 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Aim the crossbow",
+        "Forest characters",
         (
-            "Find a monster and press F: a crosshair appears on the nearest monster, with a line to it.",
-            "Move the crosshair with the arrow keys or the mouse. Tab jumps to the next monster.",
-            "F again, Enter or a click shoots at the crosshair. So F twice shoots at once.",
+            "Walk into four or five forests in different parts of the world.",
             (
-                "Put the crosshair behind a tree trunk: it turns red and the shot is refused. "
-                "Esc or Backspace lowers the aim."
+                "The panel at the bottom right names the kind of forest: Mixed forest, Pine ridge, "
+                "Wet hollow, Open wood or Ancient forest."
             ),
-            "Does aiming feel good? Is the crosshair with its line too quiet, too loud or good?",
+            "Do they feel like different places? Is one too dull, or too busy?",
         ),
     ),
     PlayTest(
-        "Aim the fireball",
+        "Hills and water",
         (
-            "Press 1: the crosshair shows in orange the nine cells the ball of fire will burst on.",
-            "Move it so the burst takes two monsters at once, then press 1 again, Enter or click.",
-            "Throw one at empty ground next to a monster too.",
-            "Are the orange cells too quiet, too loud or good?",
+            "Slopes are lighter on the side of the sun. Where the ground drops away there is a black edge.",
+            "Rocks lie at the foot of a drop. You cannot walk over a drop or a rock.",
+            "Wade through shallow water and a brook: a step takes longer. Deep water stops you.",
+            "Cross a river at the stepping stones. Does the water flow? Is there mist early in the morning?",
         ),
     ),
     PlayTest(
-        "Reach of a chant",
+        "Plants",
         (
-            "Find the violet s with the three wolves and let it begin a chant.",
-            "A soft haze over the ground shows how far the chant carries.",
-            "Step out of the haze before the chant is done: its slowness should not reach you.",
-            "Is the haze too quiet, too loud or good? Can you tell where it ends?",
+            "Look at the forest floor: ferns, moss, heather, tall grass and brambles.",
+            "Walk through brambles: a step takes twice as long. The other plants do not slow you.",
+            "Are the plants too quiet, too busy or good? Can you still see the monsters between them?",
         ),
     ),
     PlayTest(
-        "Sun and shadows",
+        "Trees",
         (
-            "Walk into a forest in the morning (the game starts at 08:00) and look at the shadows of the trees.",
             (
-                "Leave with Backspace, wait on the world map with the . key until about noon, and go "
-                "in again. Do the same for the evening."
+                "The game starts on the first day of spring: the oaks, beeches and birches are still bare. "
+                "Their boughs run out from the trunk in a haze of twigs."
             ),
-            (
-                "The shadows should point west in the morning, north and short at noon, and east in the "
-                "evening. The light side of a crown turns along."
-            ),
-            "Are the shadows too dark, too light or good? Does the game stutter when they move?",
+            "From the third day of spring they are in leaf: wait a few days on the world map with the . key.",
+            "Every crown has its own green and shape. Can you tell the trees apart in a dense forest?",
         ),
     ),
     PlayTest(
-        "Messages and log",
+        "Game trails",
         (
-            "The messages stand at the top of the map, in the middle, the newest lowest with an arrow.",
-            "Walk to the top edge of a forest: the messages should move to the bottom of the map.",
-            (
-                "Press M after a fight: the message log opens. Scroll back with Up, Page Up or the "
-                "mouse wheel. M or Esc closes it."
-            ),
-            "Words for fire, blood and chants have a colour of their own. C turns those colours off and on.",
-            "Can you read the messages on every ground? Do they hide something you wanted to see?",
+            "Find a trail: a band of brown, trodden earth. The panel says Game trail when you stand on it.",
+            "Follow one: it leads to the camp, the ruin, a place with a story, or over the edge of the map.",
+            "A step on a trail takes a little less time than on the forest floor.",
+            "Is a trail easy to follow? Too quiet, too loud or good?",
         ),
     ),
     PlayTest(
-        "Cursor in notes",
+        "Places of a story",
         (
-            "Type a few words here on the right.",
-            "Left and Right move the cursor through your text. Home and End jump to its ends.",
-            "Type in the middle of a word, and take a letter away with Backspace and with Delete.",
+            (
+                "Every forest has one to three: gallows tree, stone circle, old graves, burnt hut, cave mouth, "
+                "battlefield, drowned chapel, totems, plague pit, statue, well, struck tree or dolmen."
+            ),
+            "Bones lie near every camp, on the side you come from. Do they warn you in time?",
+            "Can you tell what a place is without the panel? Which one did you like most, or least?",
         ),
     ),
     PlayTest(

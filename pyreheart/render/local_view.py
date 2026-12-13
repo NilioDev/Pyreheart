@@ -122,6 +122,38 @@ LOOKS = {
     Ground.TALL_GRASS: (
         [('"', 0.34), ("'", 0.22), ("|", 0.08)], _rgb(166, 182, 96), (_rgb(62, 83, 40), _rgb(76, 97, 46)), False,
     ),
+    Ground.PATH: (
+        [("·", 0.26), (".", 0.18), (",", 0.04)], _rgb(146, 126, 90), (_rgb(66, 64, 42), _rgb(74, 70, 46)), False,
+    ),
+    Ground.DEAD_TREE: ([("¥", 1.0)], _rgb(150, 138, 120), _FOREST_FLOOR, True),
+    Ground.NOOSE: ([("δ", 1.0)], _rgb(176, 150, 104), _FOREST_FLOOR, True),
+    Ground.BONES: (
+        [("≡", 0.2), ("¬", 0.25), ("⌐", 0.2), ("°", 0.25), ("Θ", 0.1)], _rgb(206, 198, 176), _FOREST_FLOOR, True,
+    ),
+    Ground.STANDING_STONE: (
+        [("■", 1.0)], _rgb(150, 156, 140), (_rgb(70, 76, 64), _rgb(78, 84, 70)), True,
+    ),
+    Ground.ALTAR: ([("▬", 1.0)], _rgb(128, 70, 62), (_rgb(92, 90, 84), _rgb(100, 96, 90)), True),
+    Ground.GRAVE: ([("┼", 0.6), ("╥", 0.4)], _rgb(166, 156, 140), (_rgb(44, 54, 34), _rgb(50, 58, 38)), True),
+    Ground.OPEN_GRAVE: ([(" ", 1.0)], _rgb(0, 0, 0), (_rgb(18, 14, 10), _rgb(22, 18, 12)), True),
+    Ground.ASH: (
+        [(".", 0.25), ("·", 0.15), (",", 0.1)], _rgb(120, 116, 110), (_rgb(40, 38, 36), _rgb(48, 46, 42)), False,
+    ),
+    Ground.CHARRED_BEAM: (
+        [("═", 0.6), ("─", 0.25), ("╧", 0.15)], _rgb(70, 60, 54), (_rgb(30, 28, 26), _rgb(36, 32, 30)), True,
+    ),
+    Ground.CAVE_MOUTH: ([("∩", 1.0)], _rgb(118, 112, 104), (_rgb(4, 4, 6), _rgb(8, 8, 10)), True),  # dark arches
+    Ground.RUSTED_BLADE: ([("/", 0.4), ("\\", 0.3), ("○", 0.3)], _rgb(150, 92, 60), _FOREST_FLOOR, True),
+    Ground.BANNER: ([("¶", 1.0)], _rgb(140, 40, 36), _FOREST_FLOOR, True),
+    Ground.TOTEM: ([("╫", 1.0)], _rgb(206, 196, 170), _FOREST_FLOOR, True),
+    Ground.CAULDRON: ([("Ω", 1.0)], _rgb(96, 100, 104), (_rgb(28, 28, 30), _rgb(28, 28, 30)), True),
+    Ground.LIME: (
+        [("·", 0.3), (".", 0.2), (",", 0.1)], _rgb(196, 196, 186), (_rgb(92, 96, 84), _rgb(104, 108, 96)), False,
+    ),
+    Ground.STATUE: ([("▬", 0.6), ("■", 0.4)], _rgb(196, 192, 180), (_rgb(96, 96, 90), _rgb(104, 104, 98)), True),
+    Ground.WELL: ([("○", 1.0)], _rgb(150, 144, 132), (_rgb(6, 6, 8), _rgb(6, 6, 8)), True),
+    Ground.CHARRED_TRUNK: ([("¥", 1.0)], _rgb(104, 92, 80), (_rgb(30, 28, 26), _rgb(30, 28, 26)), True),
+    Ground.CAPSTONE: ([("▓", 1.0)], _rgb(132, 134, 124), (_rgb(84, 86, 78), _rgb(92, 94, 86)), True),
     Ground.REEDS: (
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
         (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
@@ -230,6 +262,7 @@ KEEP_CROWN_EDGE = True
 # shows through it, a little darker, wherever the player stands.
 SHOWS_THROUGH = (Ground.LOG,)
 SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
+TRAIL_UNDER_CROWNS = 0.6  # a trail under a crown shows this much of its own earth; the rest is the crown
 
 
 class LocalLook(NamedTuple):
@@ -314,7 +347,7 @@ def _cells(
     )  # fmt: skip
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)
-    under_characters, under_text = characters.copy(), text.copy()
+    under_characters, under_text, under_ground = characters.copy(), text.copy(), ground_colour.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     _light_the_hills(local, text, ground_colour, sun, low_side)
     if crowns and SHOWS_THROUGH:
@@ -322,6 +355,13 @@ def _cells(
         characters[through] = under_characters[through]
         strength = SHOW_THROUGH_STRENGTH
         text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
+    if crowns:
+        # A trail runs on under the crowns: its earth shows through the leaves, so you can follow it.
+        trail = (local.canopy >= 0) & (local.ground == Ground.PATH) & (local.ground != Ground.TRUNK)
+        mix = TRAIL_UNDER_CROWNS
+        ground_colour[trail] = under_ground[trail] * mix + ground_colour[trail] * (1.0 - mix)
+        characters[trail] = under_characters[trail]
+        text[trail] = under_text[trail] * mix + ground_colour[trail] * (1.0 - mix)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
 

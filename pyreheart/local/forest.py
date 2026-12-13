@@ -13,13 +13,16 @@ it made:
    The water digs its valley before the drops and rocks are laid.
 3. What people built: nothing yet. Villages and roads come here later.
 4. Places: the clearing where the player arrives, a small ruin and a camp
-   with a campfire, each in a clearing of its own, and a few more clearings.
+   with a campfire, each in a clearing of its own, and a few more clearings;
+   and one or two places with a story, with bones near the camp (see places.py).
    A place keeps its ground open: no drop or rock lies in its clearing.
-5. The trees. Each one is a trunk with a crown around it (see trees.py).
+5. Trails: narrow game trails join the places, cross the water at a ford
+   and run on over the edge into the next regions (see paths.py).
+6. The trees. Each one is a trunk with a crown around it (see trees.py).
    They stand a few cells apart, so there is always a way between the
    trunks. Which trees grow, and how close together, comes with the character.
-6. Fallen trees and bushes.
-7. Plants on the forest floor: moss, ferns, brambles, heather and tall
+7. Fallen trees and bushes.
+8. Plants on the forest floor: moss, ferns, brambles, heather and tall
    grass, by the shade of the crowns, the damp and the height (see plants.py).
 
 Last, every open cell is made reachable: where a drop closes off a pocket,
@@ -39,9 +42,11 @@ from dataclasses import replace
 import numpy as np
 
 from pyreheart.local.brief import brief_of
-from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
+from pyreheart.local.height import close_corners, lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
+from pyreheart.local.paths import lay_trails, trail_crossings
+from pyreheart.local.places import BONES, CROWN_REACH, ROOM, lay_places
 from pyreheart.local.plants import lay_plants
 from pyreheart.local.trees import CROWNS, Tree, TreeKind
 from pyreheart.local.water import lay_water
@@ -75,6 +80,8 @@ CAMP_RUIN_DISTANCE = 22  # from the middle of the ruin
 CAMP_SEATS = ((-2, -1), (-2, 0), (2, 0), (2, 1))
 FALLEN_TREES = 12  # how many are tried; some find no room
 BUSH_SHARE = 0.012  # the share of the forest floor that has a bush
+# Open forest floor, with nothing on it but plants.
+SOFT_FLOOR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS)
 
 
 def can_be_entered(world: World, x: int, y: int) -> bool:
@@ -140,18 +147,39 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     keep_open[np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_NO_TRUNK_WITHIN] = True
     _build_camp(ground, camp)
 
-    # 5. Trees.
+    # The places with a story; bones near the camp warn that it is close.
+    places = lay_places(
+        ground, height, from_water, [arrival_centre, ruin_centre, camp], camp, arrival_centre, landscape.places, seed
+    )
+    near_a_place = np.zeros((size, size), dtype=bool)
+    for place in places:
+        from_place = np.hypot(xs - place.x, ys - place.y)
+        near_a_place |= from_place <= ROOM[place.kind]
+        if place.kind != BONES:  # bones may lie under the trees
+            keep_open |= from_place <= ROOM[place.kind] + CROWN_REACH
+    keep_open |= near_a_place
+
+    # 5. Trails: from the arrival clearing to the camp, both doors of the ruin, and over the edge.
+    door_x = ruin_x + RUIN_WIDTH // 2
+    goals = [(camp[0], camp[1] + 2), (door_x, ruin_y - 1), (door_x, ruin_y + RUIN_HEIGHT)]
+    goals += [place.door for place in places if place.kind != BONES]
+    goals += trail_crossings(world, region_x, region_y, size)
+    trails = lay_trails(ground, height, arrival_centre, goals, world_x, world_y, world.seed)
+    keep_open |= trails
+
+    # 6. Trees.
     trees = _plant_trees(ground, keep_open, thickness, landscape, world_x, world_y, seed, thickness_seed)
 
-    # 6. Fallen trees and bushes.
+    # 7. Fallen trees and bushes.
     _fell_trees(ground, keep_open, seed)
     _grow_bushes(ground, keep_open, xs, ys, seed)
 
-    # 7. Plants on the forest floor, by the shade of the crowns, the damp and the height.
+    # 8. Plants on the forest floor, by the shade of the crowns, the damp and the height.
     # Where people walk, the ground is trodden bare: around the camp, in and around the ruin, where the player arrives.
     trodden = np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_RADIUS
     trodden[ruin_x - 2 : ruin_x + RUIN_WIDTH + 2, ruin_y - 2 : ruin_y + RUIN_HEIGHT + 2] = True
     trodden |= np.hypot(xs - arrival_centre[0], ys - arrival_centre[1]) <= TRODDEN_AT_ARRIVAL
+    trodden |= trails | near_a_place
     canopy = _canopy(trees, size)
     lay_plants(
         ground, keep_open | trodden, trodden, canopy, height, from_water, landscape, world_x, world_y, world.seed
@@ -159,13 +187,17 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
 
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
+    close_corners(ground, height, SOFT_FLOOR)
     open_the_way(ground, arrival)
+    # Breaking through may leave two drop cells touching by a corner: open that gap too (nothing gets closed now).
+    close_corners(ground, height, ())
     # Where a way was broken through a drop, or a clearing took a bite out of it, a stump may be left: it goes.
     drop = ground == Ground.DROP
     ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
     return LocalMap(
         region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
         trees, canopy, camp=camp, elevation=height, character=int(brief.character), current=current,
+        places=tuple(places),
     )  # fmt: skip
 
 
@@ -383,8 +415,7 @@ def _build_camp(ground: np.ndarray, camp: tuple[int, int]) -> None:
 
 def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:
     """The open cell of the forest floor closest to ``spot`` (not in water, brambles or a ruin)."""
-    soft = [Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS]
-    good = np.isin(ground, soft)
+    good = np.isin(ground, SOFT_FLOOR + (Ground.PATH,))
     xs, ys = np.nonzero(good)
     distance = (xs - spot[0]) ** 2 + (ys - spot[1]) ** 2
     nearest = int(distance.argmin())

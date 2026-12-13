@@ -128,11 +128,12 @@ def test_steps_in_the_forest_take_seconds_and_trees_stop_you():
     game.enter_region()
     local = game.local
     minutes, turn = game.clock.minutes, game.turn
-    # Walk six steps over open ground: a minute passes.
+    # Walk six steps over open ground (not a trail, which is quicker): a minute passes.
     walked = 0
     while walked < 60 // LOCAL_STEP_SECONDS:
         for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
-            if local.can_stand(game.local_x + step[0], game.local_y + step[1]):
+            x, y = game.local_x + step[0], game.local_y + step[1]
+            if local.can_stand(x, y) and local.step_cost_at(x, y) == 1.0:
                 assert game.step(*step).moved
                 walked += 1
                 break

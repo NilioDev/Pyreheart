@@ -43,7 +43,7 @@ def broadleaved_crown_cells(local):
         if tree.kind in BROADLEAVED:
             for x, y, block in tree.crown_cells():
                 if local.inside(x, y) and local.canopy[x, y] == number and block in FULL_BLOCKS:
-                    if local.ground[x, y] not in (Ground.TRUNK, Ground.LOG):
+                    if local.ground[x, y] not in (Ground.TRUNK, Ground.LOG, Ground.PATH):
                         cells.append((x, y))
     return cells
 

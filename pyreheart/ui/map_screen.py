@@ -37,6 +37,8 @@ from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
+from pyreheart.local import can_be_entered
+from pyreheart.local.brief import brief_of
 from pyreheart.local.landscape import CHARACTER_NAMES, Character
 from pyreheart.local.local_map import GROUND_NAMES
 from pyreheart.local.sight import cells_between
@@ -1038,8 +1040,12 @@ class MapScreen:
         sun = daylight_now(world, x, y, self.game.clock)
         # The temperature of this time of year, not the average of the region.
         temperature = float(temperature_now(world, self.game.clock.year_phase)[x, y])
+        terrain = describe_terrain(world, x, y)
+        if can_be_entered(self.game.world, x, y):
+            # A forest says what kind of forest it is.
+            terrain = CHARACTER_NAMES[brief_of(self.game.world, x, y).character]
         return [
-            describe_terrain(world, x, y),
+            terrain,
             f"Region {x}, {y}",
             f"Height {float(world.elevation[x, y]):+.2f}",
             f"Temp   {round(temperature)}°C",

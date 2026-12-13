@@ -184,7 +184,8 @@ def test_every_forest_has_a_camp_out_of_sight_of_where_the_player_arrives(world)
         # Two logs to sit on, and for the rest open ground around the fire: no tree, no bush, no water.
         around = local.ground[x - 3 : x + 4, y - 3 : y + 4]
         assert (around == Ground.CAMPFIRE).sum() == 1 and (around == Ground.LOG).sum() == len(CAMP_SEATS)
-        assert ((around == Ground.GRASS) | (around == Ground.CAMPFIRE) | (around == Ground.LOG)).all()
+        # The trail that leads to the camp may run into the open ground around the fire.
+        assert np.isin(around, [Ground.GRASS, Ground.CAMPFIRE, Ground.LOG, Ground.PATH]).all()
         assert local.canopy[x - 2 : x + 3, y - 2 : y + 3].max() == -1  # the sky is open above the fire
         # And the player can walk there.
         assert reachable_from(local.ground, local.arrival)[x + 1, y]

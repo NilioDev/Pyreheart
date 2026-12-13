@@ -129,7 +129,7 @@ def test_every_open_cell_of_every_character_can_be_reached(world, characters, ch
     reach = reachable_from(local.ground, local.arrival)
     assert not (local.walkable & ~reach).any()
     # Nothing stands in the arrival clearing, the ruin or the camp.
-    floor = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS)
+    floor = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS, Ground.PATH)
     assert local.ground_at(*local.arrival) in floor
     x, y, width, height = local.ruin
     assert not np.isin(local.ground[x : x + width, y : y + height], [Ground.DROP, Ground.BOULDER]).any()
@@ -190,3 +190,15 @@ def test_a_drop_is_a_dark_edge_with_shadow_below():
     assert chr(look.characters[8, 6]) == DROP_CHARACTERS[(0, 1)]
     above, below = look.ground[8, 5].mean(), look.ground[8, 7].mean()
     assert below < above * 0.7
+
+
+def test_no_one_steps_aslant_between_two_cells_of_a_drop(world):
+    """Two cells of a drop never touch only by a corner: that would be a way over the edge."""
+    characters = characters_of_world(world)
+    for character in range(5):
+        xs, ys = np.nonzero(characters == character)
+        local = generate_forest(world, int(xs[0]), int(ys[0]))
+        drop = local.ground == Ground.DROP
+        across = drop[:-1, :-1] & drop[1:, 1:] & ~drop[1:, :-1] & ~drop[:-1, 1:]
+        back = drop[1:, :-1] & drop[:-1, 1:] & ~drop[:-1, :-1] & ~drop[1:, 1:]
+        assert not across.any() and not back.any(), character
