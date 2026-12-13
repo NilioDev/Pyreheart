@@ -793,7 +793,8 @@ class MapScreen:
                 self._flights.append((flight, seconds if self.animate else seconds - STILL_AT))
         self._flights = [(flight, began) for flight, began in self._flights if seconds - began <= FLIGHT_SECONDS]
         paint_wildlife(
-            console, wild.animals, wild.circles, self._flights, game.local_visible,
+            console, wild.animals, wild.circles_now(game.part_of_day), wild.carcasses, game.part_of_day,
+            self._flights, game.local_visible,
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
         )  # fmt: skip
 
@@ -1322,9 +1323,14 @@ class MapScreen:
         monster = game.monster_in_sight_at(x, y)
         if monster is not None:
             return monster.kind.name, about.MONSTER_WORDS.get(monster.kind.name, ""), ""
-        animal = game.wildlife.animal_at(x, y) if game.wildlife is not None and in_sight else None
-        if animal is not None:
-            return animal.kind.name, about.ANIMAL_WORDS[animal.kind.name], ""
+        wild = game.wildlife if in_sight else None
+        animal = wild.animal_at(x, y) if wild is not None else None
+        if animal is not None and (animal.kind.name != "Owl" or game.part_of_day in animal.kind.about):
+            return f"{animal.kind.name}, {animal.doing}", about.ANIMAL_WORDS[animal.kind.name], ""
+        carcass = wild.carcass_at(x, y) if wild is not None else None
+        if carcass is not None:
+            words = about.CARCASS_WORDS.format(hunter=carcass.hunter.lower(), prey=carcass.prey.lower())
+            return "Remains", words, ""
         if (x, y) == (game.local_x, game.local_y):
             name, words = "You", "You stand on " + GROUND_NAMES[ground].lower() + "."
             return name, words, about.what_it_does(ground)

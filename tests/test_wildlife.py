@@ -8,8 +8,12 @@ from pyreheart.game.creatures import WOLF, Creature
 from pyreheart.game.wildlife import (
     BIRDS_FLY_UP,
     DEER,
+    FOX,
     HARE,
     KEEP_FROM_MONSTERS,
+    OWL,
+    RAT,
+    Moment,
     Animal,
     Circle,
     Wildlife,
@@ -18,6 +22,8 @@ from pyreheart.game.wildlife import (
 from pyreheart.local.local_map import Ground
 from pyreheart.ui.panels import new_console
 
+DAYTIME = Moment("day", 9.0, 1)
+
 
 def test_a_forest_has_animals_birds_and_crows_and_none_start_near_a_monster():
     screen = screen_in_the_forest()
@@ -25,7 +31,12 @@ def test_a_forest_has_animals_birds_and_crows_and_none_start_near_a_monster():
     wild = wildlife_of(game.local, game.monsters, 1, np.random.default_rng(3))
     assert wild.animals and wild.roosts
     for animal in wild.animals:
+        if animal.kind is OWL:
+            assert game.local.ground[animal.place] == Ground.TRUNK  # it sits in a tree
+            continue
         assert game.local.can_stand(*animal.place)
+        if animal.kind is RAT:
+            continue  # rats live among the bones, also those near the camp
         for monster in game.monsters:
             assert np.hypot(animal.x - monster.x, animal.y - monster.y) > KEEP_FROM_MONSTERS - 3
 
@@ -37,7 +48,7 @@ def test_an_animal_flees_from_the_player_and_a_hare_from_a_fox():
     x, y = game.hero.place
     deer = Animal(DEER, x + 3, y, home=(x + 3, y), group=1)
     wild = Wildlife(animals=[deer])
-    wild.pass_time(game.local, {1: game.hero.place}, 600, "day", np.random.default_rng(1))
+    wild.pass_time(game.local, {1: game.hero.place}, 600, DAYTIME, np.random.default_rng(1))
     assert np.hypot(deer.x - x, deer.y - y) > 4
 
 
@@ -47,11 +58,11 @@ def test_birds_fly_up_where_someone_walks_and_the_crows_leave_their_place():
     x, y = game.hero.place
     wild = Wildlife(roosts=[(x + 2, y)], circles=[Circle(x + 6, y, 4)])
     dice = np.random.default_rng(1)
-    assert wild.pass_time(game.local, {1: (x, y)}, 100, "day", dice)  # the player came: the birds fly up
+    assert wild.pass_time(game.local, {1: (x, y)}, 100, DAYTIME, dice)  # the player came: the birds fly up
     assert not wild.roosts and wild.circles[0].gone
     ways = {flight.way for flight in wild.flights}
     assert (1, 0) in ways  # away from the player
-    assert not wild.pass_time(game.local, {1: (x, y)}, 100, "day", dice)  # once flown, they are gone
+    assert not wild.pass_time(game.local, {1: (x, y)}, 100, DAYTIME, dice)  # once flown, they are gone
 
 
 def test_birds_that_fly_up_out_of_sight_warn_the_player():
@@ -83,7 +94,7 @@ def test_the_animals_are_drawn_where_the_player_sees_them():
     assert chr(console.rgb["ch"][cell]) == HARE.letter
     screen.start_looking()
     screen.move_look(2, 0)
-    assert screen._look_words(x + 2, y)[0] == "Hare"
+    assert screen._look_words(x + 2, y)[0].startswith("Hare")
 
 
 def test_animals_do_not_take_part_in_the_fight():
@@ -91,3 +102,52 @@ def test_animals_do_not_take_part_in_the_fight():
     game = screen.game
     assert all(not isinstance(animal, Creature) for animal in game.wildlife.animals)
     assert WOLF not in {animal.kind for animal in game.wildlife.animals}
+
+
+def test_a_herd_goes_down_to_the_water_at_dusk_and_drinks():
+    screen = screen_in_the_forest()
+    game = screen.game
+    local = game.local
+    water = np.argwhere(np.isin(local.ground, [Ground.BROOK, Ground.SHALLOWS]))
+    if not len(water):
+        return
+    wx, wy = (int(v) for v in water[0])
+    wild = Wildlife()
+    spot = wild._water_near(local, (wx, wy))
+    deer = Animal(DEER, *spot, home=spot, group=1)
+    wild.animals = [deer]
+    wild.pass_time(local, {}, 300, Moment("dusk", 19.0, 5), np.random.default_rng(2))
+    assert deer.doing == "drinking" and deer.drank_on == 5
+
+
+def test_a_hunter_runs_down_its_prey_and_the_crows_come_to_the_remains():
+    screen = screen_in_the_forest()
+    game = screen.game
+    alone_with(screen)
+    x, y = game.hero.place
+    for dx in range(15, 22):
+        game.local.ground[x + dx, y] = Ground.GRASS
+    fox = Animal(FOX, x + 15, y, home=(x + 15, y), group=1)
+    hare = Animal(HARE, x + 21, y, home=(x + 21, y), group=2)
+    hare.kind = HARE.__class__(**{**HARE.__dict__, "shy": 0})  # a hare that does not see it coming
+    wild = Wildlife(animals=[fox, hare])
+    dice = np.random.default_rng(4)
+    for _ in range(80):
+        wild.pass_time(game.local, {}, 100, Moment("dusk", 19.0, 5), dice)
+        if wild.carcasses:
+            break
+    assert wild.carcasses and wild.carcasses[0].prey == "Hare" and fox.doing == "eating"
+    assert wild.circles and wild.circles[0].arrives_in > 0  # the crows are on their way
+    wild.pass_time(game.local, {}, 2000, Moment("day", 9.0, 5), dice)
+    assert wild.circles_now("day")
+
+
+def test_one_deer_takes_fright_and_the_whole_herd_runs():
+    screen = screen_in_the_forest()
+    game = screen.game
+    alone_with(screen)
+    x, y = game.hero.place
+    herd = [Animal(DEER, x + 6 + n, y + 1, home=(x + 8, y), group=1) for n in range(3)]
+    wild = Wildlife(animals=herd)
+    wild.pass_time(game.local, {1: (x, y)}, 10, DAYTIME, np.random.default_rng(1))
+    assert all(deer.scared > 0 for deer in herd)

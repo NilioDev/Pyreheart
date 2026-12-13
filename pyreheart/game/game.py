@@ -70,7 +70,7 @@ from pyreheart.game.weather import (
     weather_strengths,
 )
 from pyreheart.game.wetness import wetness_at
-from pyreheart.game.wildlife import HEARD_WITHIN, Wildlife, birds_fly_up, way_from, wildlife_of
+from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import WATER, Ground, walking_graph
 from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
@@ -415,7 +415,7 @@ class Game:
         wild_dice = np.random.default_rng(derive_seed(local.seed, "wildlife"))
         self.wildlife = wildlife_of(local, self.monsters, season, wild_dice)
         self._wild_dice = wild_dice
-        self.wildlife.pass_time(local, self._movers(), 0, self.part_of_day, wild_dice)
+        self.wildlife.pass_time(local, self._movers(), 0, self._moment, wild_dice)
         self._look_around()
         self.events.publish(ArrivedOnLocalMap())
 
@@ -479,9 +479,14 @@ class Game:
         """Who the animals keep away from: the player and the monsters, by where they stand."""
         return {id(creature): creature.place for creature in (self.hero, *self.monsters)}
 
+    @property
+    def _moment(self) -> Moment:
+        """The part of the day, the hour and the day, for the animals."""
+        return Moment(self.part_of_day, self.clock.hours, self.clock.day)
+
     def _the_wild_lives(self, ticks: int) -> None:
         """The animals move on, and birds fly up where someone walks. Birds out of sight warn the player."""
-        flights = self.wildlife.pass_time(self.local, self._movers(), ticks, self.part_of_day, self._wild_dice)
+        flights = self.wildlife.pass_time(self.local, self._movers(), ticks, self._moment, self._wild_dice)
         hero = self.hero.place
         for flight in flights:
             start = (flight.x, flight.y)
@@ -1096,6 +1101,8 @@ class Game:
             self.chants.remove(chant)
             self.timeline.remove(chant)
         self.corpses.append(Corpse(monster.kind, monster.x, monster.y, burnt))
+        if self.wildlife is not None:
+            self.wildlife.carrion(monster.place)
         if self.target is monster:
             self.target = None
         if fight_was_on and not self.in_a_fight:

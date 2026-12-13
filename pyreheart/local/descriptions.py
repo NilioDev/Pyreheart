@@ -114,7 +114,13 @@ ANIMAL_WORDS = {
     "Boar": "A boar, rooting in the earth. It runs from you now; cornered, it would not.",
     "Hare": "A hare, flat in the grass, ready to bolt.",
     "Fox": "A fox, red and thin, on the trail of something small.",
+    "Elk": "An elk, tall as a horse, its antlers like dead branches.",
+    "Ibex": "An ibex on the rocks, sure-footed where you would fall.",
+    "Lynx": "A lynx, grey and spotted. You see it only because it lets you.",
+    "Owl": "An owl in the dark of a tree. Its eyes follow you.",
+    "Rat": "A rat, fat on what lies here. It is not afraid of the dead.",
 }
+CARCASS_WORDS = "What a {hunter} left of a {prey}. Flies already, and the crows will come."
 
 NOT_SEEN = "You have not seen what lies there."
 REMEMBERED = "(remembered)"

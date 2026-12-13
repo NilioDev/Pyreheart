@@ -39,17 +39,27 @@ TESTS = (
     PlayTest(
         "Animals",
         (
-            "Walk through a few forests. Deer (d), boars (b), hares (h) and foxes (f) live there.",
-            "Each kind of forest has its own: many in an open wood, few in an ancient one.",
-            "They flee when you come close. Press L on one to read what it is.",
-            "Do they show well enough among the trees? Too many, too few?",
+            "Deer d, elk e, boars b, ibex i, hares h, foxes f, lynx l, owls o, rats r. Each forest has its own.",
+            "Ibex and lynx on a pine ridge, elk in wet hollows, owls in an ancient forest, rats at bones and graves.",
+            "They flee when you come close; when one deer takes fright, the herd runs.",
+            "Press L on one: what it is and what it does. Too many, too few? Do they show well?",
+        ),
+    ),
+    PlayTest(
+        "A day of animals",
+        (
+            "At dawn and dusk herds go down to the water to drink; boars wallow on the bank.",
+            "Around noon the deer lie down under the trees. At night they sleep and the owls are about.",
+            "A fox or a lynx stalks a hare and runs it down. What is left (%) draws the crows.",
+            "Wait (.) for a few hours near water or on a ridge and watch. Does it feel alive?",
         ),
     ),
     PlayTest(
         "Birds and crows",
         (
             "Walk under the trees: now and then birds (v) fly up from the crowns.",
-            "Crows (c) circle the gallows tree and the graves; they fly off when you come close.",
+            "Crows (c) circle the gallows tree and the graves, and later the monsters you slew.",
+            "They fly off when you come close. Bats (^) circle a cave mouth at dusk and night.",
             "When a monster walks under birds out of sight: Birds take flight, and where.",
         ),
     ),

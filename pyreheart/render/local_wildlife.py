@@ -12,7 +12,7 @@ import math
 import numpy as np
 import tcod.console
 
-from pyreheart.game.wildlife import BIRD_COLOUR, CROW, Circle, Flight
+from pyreheart.game.wildlife import BIRD_COLOUR, OWL, Carcass, Circle, Flight
 from pyreheart.render.local_view import draw_creatures
 
 CIRCLE_RADIUS = 2.6  # cells: how wide the crows circle
@@ -21,7 +21,8 @@ FLIGHT_SECONDS = 1.8  # how long birds that fly up are seen
 FLIGHT_SPEED = 9.0  # cells per second
 FLIGHT_SPREAD = 0.9  # cells between two birds of a flock, across the way they fly
 STILL_AT = 0.35  # where a flight is shown in a still picture, in seconds after it began
-BIRD, CROW_LETTER = "v", CROW.letter
+BIRD = "v"
+CARCASS, CARCASS_COLOUR = "%", (128, 46, 40)  # what a hunter left of its prey
 DARK_BIRD = (34, 34, 44)  # a bird against light ground or sky
 LIGHT_BIRD = (150, 150, 166)  # ... and against dark ground
 
@@ -30,6 +31,8 @@ def paint_wildlife(
     console: tcod.console.Console,
     animals: list,
     circles: list[Circle],
+    carcasses: list[Carcass],
+    part_of_day: str,
     flights: list[tuple[Flight, float]],
     visible: np.ndarray,
     camera_x: int,
@@ -45,7 +48,11 @@ def paint_wildlife(
     ``flights`` are the flights with the moment (in seconds) each began.
     Call this after ``light_local`` and before the monsters are drawn.
     """
-    seen = [animal for animal in animals if visible[animal.x, animal.y]]
+    # An owl is only seen when it is about: by day it sleeps, still and hidden in its tree.
+    seen = [
+        animal for animal in animals
+        if visible[animal.x, animal.y] and (animal.kind is not OWL or part_of_day in OWL.about)
+    ]  # fmt: skip
     draw_creatures(console, seen, camera_x, camera_y, x, y, width, height)
 
     def put(cell_x: float, cell_y: float, letter: str, colour, fade: float = 1.0) -> None:
@@ -61,14 +68,20 @@ def paint_wildlife(
         console.rgb["ch"][screen_x, screen_y] = ord(letter)
         console.rgb["fg"][screen_x, screen_y, :3] = np.round(shown).astype(np.uint8)
 
+    for carcass in carcasses:
+        put(carcass.x, carcass.y, CARCASS, CARCASS_COLOUR)
     for circle in circles:
-        if circle.gone:
-            continue
+        bats = circle.kind.letter != "c"
         for number in range(circle.crows):
             angle = 2 * math.pi * (seconds * CIRCLE_TURNS + number / circle.crows)
             # Not all on one ring: every crow flies its own width.
             reach = CIRCLE_RADIUS * (0.75 + 0.5 * ((number * 0.37) % 1.0))
-            put(circle.x + reach * math.cos(angle), circle.y + reach * math.sin(angle), CROW_LETTER, None)
+            if bats:
+                # Bats flit: their circle wobbles and they go faster.
+                angle *= 2.2
+                reach *= 1.0 + 0.35 * math.sin(seconds * 5.0 + number)
+            colour = circle.kind.colour if bats else None
+            put(circle.x + reach * math.cos(angle), circle.y + reach * math.sin(angle), circle.kind.letter, colour)
     for flight, began in flights:
         age = seconds - began
         if not 0.0 <= age <= FLIGHT_SECONDS:
@@ -85,7 +98,7 @@ def paint_wildlife(
             put(
                 flight.x + way_x / length * along + across[0] * side * (1 + age),
                 flight.y + way_y / length * along + across[1] * side * (1 + age),
-                CROW_LETTER if flight.crows else BIRD,
+                "c" if flight.crows else BIRD,
                 None if flight.crows else BIRD_COLOUR,
                 fade,
             )

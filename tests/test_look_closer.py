@@ -9,6 +9,7 @@ from test_whole_fight import screen_in_the_forest
 
 from pyreheart.local.descriptions import (
     ANIMAL_WORDS,
+    CARCASS_WORDS,
     GROUND_WORDS,
     MONSTER_WORDS,
     PLACE_WORDS,
@@ -30,10 +31,17 @@ def test_every_ground_tree_place_and_monster_has_words_that_fit_the_panel():
         *PLACE_WORDS.values(),
         *MONSTER_WORDS.values(),
         *ANIMAL_WORDS.values(),
+        CARCASS_WORDS.format(hunter="lynx", prey="ibex"),
     ):
         assert len(textwrap.wrap(words, LOOK_WIDTH)) <= LOOK_ROWS, words
     for ground in Ground:
         assert len(what_it_does(ground)) <= LOOK_WIDTH, ground
+    from pyreheart.game.wildlife import ANIMALS, EATING, GRAZING, STALKING
+
+    for kind in ANIMALS:
+        assert kind.name in ANIMAL_WORDS
+        for doing in (GRAZING, STALKING, EATING):
+            assert len(f"{kind.name}, {doing}") <= LOOK_WIDTH
 
 
 def test_what_it_does_follows_the_rules_of_the_ground():
