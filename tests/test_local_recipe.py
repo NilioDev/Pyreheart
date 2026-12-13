@@ -192,13 +192,18 @@ def test_a_drop_is_a_dark_edge_with_shadow_below():
     assert below < above * 0.7
 
 
-def test_no_one_steps_aslant_between_two_cells_of_a_drop(world):
-    """Two cells of a drop never touch only by a corner: that would be a way over the edge."""
-    characters = characters_of_world(world)
-    for character in range(5):
-        xs, ys = np.nonzero(characters == character)
-        local = generate_forest(world, int(xs[0]), int(ys[0]))
-        drop = local.ground == Ground.DROP
-        across = drop[:-1, :-1] & drop[1:, 1:] & ~drop[1:, :-1] & ~drop[:-1, 1:]
-        back = drop[1:, :-1] & drop[:-1, 1:] & ~drop[:-1, :-1] & ~drop[1:, 1:]
-        assert not across.any() and not back.any(), character
+
+def test_no_one_steps_aslant_between_two_cells_of_a_drop():
+    """Two cells of a drop that touch by a corner are one edge: no step and no route goes between them."""
+    from pyreheart.local.local_map import walking_graph
+    import tcod.path
+
+    ground = np.full((6, 6), Ground.GRASS, dtype=np.uint8)
+    ground[3, 2] = ground[2, 3] = Ground.DROP
+    local = LocalMap(0, 0, 1, 0, ground, np.zeros((6, 6)), (0, 0), (0, 0, 0, 0), [], np.full((6, 6), -1))
+    assert local.squeezes(2, 2, 3, 3) and local.squeezes(3, 3, 2, 2)
+    assert not local.squeezes(2, 2, 3, 2) and not local.squeezes(1, 1, 2, 2)
+    finder = tcod.path.Pathfinder(walking_graph(ground, np.ones((6, 6), dtype=np.int8)))
+    finder.add_root((2, 2))
+    way = [tuple(cell) for cell in finder.path_to((3, 3)).tolist()]
+    assert len(way) > 2  # around, not straight through the corner

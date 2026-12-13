@@ -42,7 +42,7 @@ from dataclasses import replace
 import numpy as np
 
 from pyreheart.local.brief import brief_of
-from pyreheart.local.height import close_corners, lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
+from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
 from pyreheart.local.paths import lay_trails, trail_crossings
@@ -187,10 +187,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
 
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
-    close_corners(ground, height, SOFT_FLOOR)
     open_the_way(ground, arrival)
-    # Breaking through may leave two drop cells touching by a corner: open that gap too (nothing gets closed now).
-    close_corners(ground, height, ())
     # Where a way was broken through a drop, or a clearing took a bite out of it, a stump may be left: it goes.
     drop = ground == Ground.DROP
     ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
@@ -425,9 +422,10 @@ def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:
 def reachable_from(ground: np.ndarray, start: tuple[int, int]) -> np.ndarray:
     """Return a grid that is True for every cell that can be walked to from ``start``.
 
-    Steps go to all eight neighbours, as the player walks.
+    Steps go to all eight neighbours, as the player walks, but never aslant between two cells of a drop.
     """
     solid = np.isin(ground, [int(kind) for kind in SOLID])
+    drop = ground == Ground.DROP
     width, height = ground.shape
     seen = np.zeros_like(solid)
     seen[start] = True
@@ -439,6 +437,8 @@ def reachable_from(ground: np.ndarray, start: tuple[int, int]) -> np.ndarray:
                 for dy in (-1, 0, 1):
                     nx, ny = x + dx, y + dy
                     if 0 <= nx < width and 0 <= ny < height and not seen[nx, ny] and not solid[nx, ny]:
+                        if dx and dy and drop[nx, y] and drop[x, ny]:
+                            continue  # nobody steps aslant between two cells of a drop
                         seen[nx, ny] = True
                         next_frontier.append((nx, ny))
         frontier = next_frontier

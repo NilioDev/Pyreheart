@@ -71,7 +71,7 @@ from pyreheart.game.weather import (
 )
 from pyreheart.game.wetness import wetness_at
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
-from pyreheart.local.local_map import WATER, Ground
+from pyreheart.local.local_map import WATER, Ground, walking_graph
 from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
@@ -98,6 +98,7 @@ NO_WAY = np.iinfo(np.int32).max  # in ``steps_to_hero``: from here there is no w
 WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
 ENTER_KEY_HINT = "Enter: go into the forest."
 YOU_FALL = "You fall."
+NO_WAY_DOWN = "The ground drops away there."
 # Brambles: now and then their thorns tear at you as you push through.
 THORNS_CHANCE = 0.15  # the chance per step into brambles
 THORNS_TAKE = 1  # the life a scratch costs
@@ -340,6 +341,9 @@ class Game:
                 message = BLOCKED_BY.get(local.ground_at(x, y), "Something is in the way.")
             self._tell(message)
             return Step(moved=False, minutes=0, message=message)
+        if local.squeezes(self.local_x, self.local_y, x, y):
+            self._tell(NO_WAY_DOWN)
+            return Step(moved=False, minutes=0, message=NO_WAY_DOWN)
         monster = self.creature_at(x, y)
         if monster is not None:
             return self._strike(monster)
@@ -1221,12 +1225,14 @@ class Game:
         closed = ring if through_fire else ring | self.burning_cells
         key = (self.hero.place, closed)
         if key not in self._steps_to_hero:
-            steps = np.full(self.local.ground.shape, NO_WAY, dtype=np.int32)
-            steps[self.hero.place] = 0
             cost = self.local.step_costs
             for place in closed:
                 cost[place] = 0
-            tcod.path.dijkstra2d(steps, cost, cardinal=2, diagonal=3, out=steps)
+            finder = tcod.path.Pathfinder(walking_graph(self.local.ground, cost))
+            finder.add_root(self.hero.place)
+            finder.resolve()
+            distance = finder.distance
+            steps = np.where(distance == np.iinfo(distance.dtype).max, NO_WAY, distance).astype(np.int32)
             self._steps_to_hero[key] = steps
         return self._steps_to_hero[key]
 
@@ -1241,8 +1247,7 @@ class Game:
         if not self.burns_at(tuple(start)):
             for place in self.burning_cells:
                 cost[place] = 0
-        graph = tcod.path.SimpleGraph(cost=cost, cardinal=2, diagonal=3)
-        finder = tcod.path.Pathfinder(graph)
+        finder = tcod.path.Pathfinder(walking_graph(self.local.ground, cost))
         finder.add_root(start)
         way = [tuple(cell) for cell in finder.path_to(goal).tolist()]
         return way[1:] if way and way[0] == tuple(start) else []

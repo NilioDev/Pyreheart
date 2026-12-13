@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from enum import IntEnum
 
 import numpy as np
+import tcod.path
 
 from pyreheart.local.trees import Tree
 
@@ -256,6 +257,15 @@ class LocalMap:
         """True when (x, y) is a cell of this map that the player can stand on."""
         return self.inside(x, y) and Ground(int(self.ground[x, y])) not in SOLID
 
+    def squeezes(self, x: int, y: int, to_x: int, to_y: int) -> bool:
+        """True when the step from (x, y) to (to_x, to_y) goes aslant between two cells of a drop.
+
+        Two cells of a drop that touch by a corner are one edge: nobody steps between them.
+        """
+        if x == to_x or y == to_y or not (self.inside(to_x, y) and self.inside(x, to_y)):
+            return False
+        return self.ground[to_x, y] == Ground.DROP and self.ground[x, to_y] == Ground.DROP
+
     def ground_at(self, x: int, y: int) -> Ground:
         return Ground(int(self.ground[x, y]))
 
@@ -270,3 +280,38 @@ class LocalMap:
         """The tree whose crown hangs over the cell (x, y), if there is one."""
         number = int(self.canopy[x, y])
         return self.trees[number] if number >= 0 else None
+
+
+CARDINAL_STEP, DIAGONAL_STEP = 2, 3  # what a straight and an aslant step cost a route
+
+
+def squeezed_into(ground: np.ndarray, step_x: int, step_y: int) -> np.ndarray:
+    """For an aslant step (step_x, step_y): True at every cell that cannot be entered by that step.
+
+    That is where the two cells beside the corner are both a drop (see ``LocalMap.squeezes``).
+    """
+    drop = ground == Ground.DROP
+    beside_x = np.zeros_like(drop)  # the cell (x, y - step_y): passed on the way in
+    beside_y = np.zeros_like(drop)  # the cell (x - step_x, y)
+    if step_y > 0:
+        beside_x[:, 1:] = drop[:, :-1]
+    else:
+        beside_x[:, :-1] = drop[:, 1:]
+    if step_x > 0:
+        beside_y[1:, :] = drop[:-1, :]
+    else:
+        beside_y[:-1, :] = drop[1:, :]
+    return beside_x & beside_y
+
+
+def walking_graph(ground: np.ndarray, cost: np.ndarray) -> tcod.path.CustomGraph:
+    """A graph for routes over the map with this cost per cell (0 stops): eight ways, never aslant between drops."""
+    graph = tcod.path.CustomGraph(cost.shape)
+    for step in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+        graph.add_edge(step, CARDINAL_STEP, cost=cost)
+    for step_x in (1, -1):
+        for step_y in (1, -1):
+            aslant = np.where(squeezed_into(ground, step_x, step_y), 0, cost)
+            graph.add_edge((step_x, step_y), DIAGONAL_STEP, cost=aslant)
+    return graph
+
