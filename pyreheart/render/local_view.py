@@ -263,6 +263,9 @@ KEEP_CROWN_EDGE = True
 # shows through it, a little darker, wherever the player stands.
 SHOWS_THROUGH = (Ground.LOG,)
 SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
+# A trail under the crowns is hidden, but in the see-through circle it shows
+# clearly, also under the edge of a crown, so the player can follow it.
+TRAIL_CLEARS = 0.9  # how see-through a crown over a trail gets there; 1.0 would take it away completely
 
 
 class LocalLook(NamedTuple):
@@ -279,7 +282,8 @@ class LocalLook(NamedTuple):
     bare_characters: np.ndarray
     bare_text: np.ndarray
     bare_ground: np.ndarray
-    crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
+    # How see-through the crown over every cell gets in the see-through circle: 0 where there is none.
+    crown: np.ndarray
 
 
 def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
@@ -295,7 +299,9 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
         # Only the cells that are all crown fade; the half blocks at the edge stay.
         crown &= _full_crown_cells(local)
         crown |= (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
-    return LocalLook(*with_crowns, *bare, crown)
+    clears = np.where(crown, SEE_THROUGH_MOST, 0.0)
+    clears[(local.canopy >= 0) & (local.ground == Ground.PATH)] = TRAIL_CLEARS
+    return LocalLook(*with_crowns, *bare, clears)
 
 
 def _full_crown_cells(local: LocalMap) -> np.ndarray:
@@ -661,7 +667,7 @@ def draw_local(
         ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
         distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
         fade = (SEE_THROUGH_OUTER - distance) / (SEE_THROUGH_OUTER - SEE_THROUGH_INNER)
-        clear = np.clip(fade, 0.0, 1.0) * SEE_THROUGH_MOST * cells.crown[source]
+        clear = np.clip(fade, 0.0, 1.0) * cells.crown[source]
         amount = clear[..., np.newaxis]
         text = text + (cells.bare_text[source] - text) * amount
         ground = ground + (cells.bare_ground[source] - ground) * amount
