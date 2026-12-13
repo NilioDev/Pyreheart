@@ -166,3 +166,33 @@ def test_a_pheasant_sits_tight_and_then_bursts_up():
     assert pheasant in wild.animals  # four cells away it stays where it is
     wild.pass_time(game.local, {1: (x + 2, y)}, 100, DAYTIME, dice)
     assert pheasant not in wild.animals and wild.flights[0].way == (1, 0)
+
+
+def test_w_keeps_still_and_watches_one_turn_a_frame_until_a_key_is_pressed():
+    import tcod.event
+    from test_local_map import key
+
+    from pyreheart.game.game import WATCH_STEPS, YOU_WATCH
+
+    screen = screen_in_the_forest()
+    game = screen.game
+    alone_with(screen)
+    stood, turn = game.hero.place, game.turn
+    screen.handle_event(key(tcod.event.KeySym.W))
+    assert screen.watching == WATCH_STEPS and game.messages[-1] == YOU_WATCH
+    for _ in range(3):
+        screen.draw(new_console())
+    assert screen.watching == WATCH_STEPS - 3 and game.hero.place == stood and game.turn == turn + 3
+    screen.handle_event(key(tcod.event.KeySym.A))
+    assert screen.watching == 0
+
+
+def test_the_watch_ends_when_a_monster_comes_into_sight():
+    screen = screen_in_the_forest()
+    game = screen.game
+    (wolf,) = alone_with(screen, (3, 0))
+    assert game.watch() == 0  # not with a monster in sight
+    game.timeline.remove(wolf)
+    game.monsters.clear()
+    game._look_around()
+    assert game.watch(5) == 5

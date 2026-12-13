@@ -24,6 +24,7 @@ import tcod.console
 import tcod.event
 
 from pyreheart.game import Game
+from pyreheart.game.game import WATCH_STEPS, YOU_WATCH
 from pyreheart.game.clock import (
     MINUTES_PER_DAY,
     MINUTES_PER_HOUR,
@@ -127,7 +128,7 @@ LOCAL_KEY_HELP = [
     "F crossbow  1 fireball  2 sweep",
     "Q potion   Tab aim   M log",
     "G glow   H numbers   C colours",
-    "L look closer   Backspace leave",
+    "L look   W watch   Backspace leave",
 ]
 POTION = "δ"  # a potion the player still has, next to the bar of their life
 POTION_FULL = (150, 232, 132)
@@ -254,6 +255,8 @@ class MapScreen:
         # The birds that flew up and are still in the air, with the moment they began, and the map they belong to.
         self._flights: list = []
         self._flights_of = None
+        # How many turns of watching are left (see ``watch``); 0 while the player does not watch.
+        self.watching = 0
         # True while the player looks closer with L: ``look`` is then the cell they look at.
         self.looking = False
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
@@ -368,6 +371,25 @@ class MapScreen:
         there = [monster for monster in self.game.monsters_in_sight if monster.place == (x, y)]
         if there:
             self.game.target = there[0]
+
+    def watch(self) -> None:
+        """Keep still and watch: the turns go by one per frame, so the player sees the forest live.
+
+        Up to WATCH_STEPS turns (ten minutes); any key stops it, and so does danger.
+        """
+        if self.game.can_watch():
+            self.watching = WATCH_STEPS
+            self.game.tell(YOU_WATCH)
+            self.look = None
+
+    def _watch_on(self) -> None:
+        """One turn of the watch, if the player watches."""
+        if self.watching <= 0:
+            return
+        self.watching -= 1
+        if not self.game.watch_step():
+            self.watching = 0
+        self._follow_player()
 
     def start_looking(self) -> None:
         """Put the look mark on the player's own cell; the arrows and the mouse then move it."""
@@ -508,6 +530,9 @@ class MapScreen:
 
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
+        if self.watching and isinstance(event, tcod.event.KeyDown):
+            self.watching = 0  # any key ends the watch
+            return
         if self.playtest_open:
             # The test list is over the game: everything goes to the list until it closes.
             self.playtest_open = self.playtest.handle_event(event)
@@ -563,6 +588,8 @@ class MapScreen:
                     self.switch_colours()
                 elif event.sym == _KEY.L:
                     self.start_looking()
+                elif event.sym == _KEY.W:
+                    self.watch()
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
@@ -656,6 +683,7 @@ class MapScreen:
         if self.playtest_open:
             self.playtest.draw(console)
             return
+        self._watch_on()
         console.clear(bg=BACKGROUND)
         self._tell_sound_problem()
         if self.game.on_local_map:

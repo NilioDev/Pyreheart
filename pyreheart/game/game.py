@@ -100,6 +100,10 @@ WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out 
 ENTER_KEY_HINT = "Enter: go into the forest."
 YOU_FALL = "You fall."
 NO_WAY_DOWN = "The ground drops away there."
+WATCH_STEPS = 60  # turns the watch key waits at most: ten minutes
+YOU_WATCH = "You keep still and watch."
+WATCH_BROKEN = "You stop watching."
+NOT_NOW = "Not with danger in sight."
 # Brambles: now and then their thorns tear at you as you push through.
 THORNS_CHANCE = 0.15  # the chance per step into brambles
 THORNS_TAKE = 1  # the life a scratch costs
@@ -276,6 +280,36 @@ class Game:
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=message)
+
+    def can_watch(self) -> bool:
+        """True when the player may keep still and watch: on a local map, with no danger in sight."""
+        if self.local is None or self.fallen:
+            return False
+        if self.monsters_in_sight or self.in_a_fight:
+            self._tell(NOT_NOW)
+            return False
+        return True
+
+    def watch_step(self) -> bool:
+        """One turn of watching: the player waits. Returns False when the watch must end.
+
+        It ends when a monster comes into sight, a fight starts or the player is hurt.
+        """
+        life = self.hero.life
+        self._hero_acted(self.hero.step_ticks)
+        if self.fallen or self.monsters_in_sight or self.in_a_fight or self.hero.life < life:
+            self._tell(WATCH_BROKEN)
+            return False
+        return True
+
+    def watch(self, turns: int = WATCH_STEPS) -> int:
+        """Keep still and watch for up to ``turns`` turns at once. Returns how many turns were waited."""
+        if not self.can_watch():
+            return 0
+        for turn in range(1, turns + 1):
+            if not self.watch_step():
+                return turn
+        return turns
 
     @property
     def on_local_map(self) -> bool:

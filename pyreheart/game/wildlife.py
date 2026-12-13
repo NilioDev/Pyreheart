@@ -159,13 +159,13 @@ HOME_RANGE = 10  # a calm animal wanders no further than this from where it star
 STANDS_STILL = 0.6  # the chance that a calm animal stays where it is, when its moment comes
 FLEES_FOR = 600  # ticks an animal keeps fleeing after it lost sight of what scared it
 THIRST_REACH = 45  # an animal goes this far for water, at most
-DRINKS_FOR = 900  # ticks it drinks (or wallows, for a boar)
+DRINKS_FOR = 18000  # ticks it drinks (or wallows, for a boar): half an hour
 NOON = (11.0, 15.0)  # the heat of the day, in hours: a herd rests under the trees
-RESTS_FOR = 1800
+RESTS_FOR = 54000  # an hour and a half
 HUNTS_WITHIN = 40  # a hunter goes after prey this close: it roams far for it
 RUSH_AT = 3  # ... stalks it until it is this close, then runs it down
 CATCH_CHANCE = 0.5  # the chance that a hunter that reaches its prey catches it
-EATS_FOR = 3000
+EATS_FOR = 36000  # an hour
 # What birds that fly up out of sight tell the player, with the way they go.
 BIRDS_FLY_UP = "Birds take flight, {way}."
 WAYS = {

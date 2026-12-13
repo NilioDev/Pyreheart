@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 46"
-FILE_NAME = "playtest-46"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 47"
+FILE_NAME = "playtest-47"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,42 +37,20 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Animals",
+        "Watch",
         (
-            "Deer d, elk e, boars b, ibex i, hares h, foxes f, lynx l, owls o, rats r, pheasants p.",
-            "Ibex and lynx on a pine ridge, elk in wet hollows, owls in an ancient forest, rats at bones and graves.",
-            "They flee when you come close; when one deer takes fright, the herd runs. A pheasant bursts up.",
-            "Press L on one: what it is and what it does. Too many, too few? Do they show well?",
+            "Press W in a forest: you keep still and watch for ten minutes; the forest goes on, live.",
+            "Any key stops it. It does not start, or it stops, when a monster is in sight or you are hurt.",
         ),
     ),
     PlayTest(
         "A day of animals",
         (
-            "At dawn and dusk herds go down to the water to drink; boars wallow on the bank.",
-            "Around noon the deer lie down under the trees. At night they sleep and the owls are about.",
-            "A fox or a lynx stalks a hare and runs it down. What is left (%) draws the crows.",
-            "Wait (.) for a few hours near water or on a ridge and watch. Does it feel alive?",
-        ),
-    ),
-    PlayTest(
-        "Birds and crows",
-        (
-            "Walk under the trees: now and then birds (v) fly up from the crowns.",
-            "Crows (c) circle the gallows tree and the graves, and later the monsters you slew.",
-            "They fly off when you come close. Bats (^) circle a cave mouth at dusk and night.",
-            "When a monster walks under birds out of sight: Birds take flight, and where.",
-        ),
-    ),
-    PlayTest(
-        "Silence",
-        (
-            "Near the monsters there are no animals at all. Does the silence warn you?",
-        ),
-    ),
-    PlayTest(
-        "Trails under trees",
-        (
-            "Walk along a trail under the crowns. Near you it now shows, also under the edge of a crown.",
+            "Drinking now takes half an hour, resting at noon an hour and a half, eating an hour.",
+            "Around 19:00 stand some ten cells from a brook or a pond and press W a few times.",
+            "Herds come down to drink, boars wallow on the bank. Press L on them to see what they do.",
+            "Around noon deer lie down under the trees. At dawn, dusk and night a fox or lynx hunts.",
+            "Did you see it this time? Which part not?",
         ),
     ),
     PlayTest(
