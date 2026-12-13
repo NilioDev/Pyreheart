@@ -122,6 +122,38 @@ LOOKS = {
     Ground.TALL_GRASS: (
         [('"', 0.34), ("'", 0.22), ("|", 0.08)], _rgb(166, 182, 96), (_rgb(62, 83, 40), _rgb(76, 97, 46)), False,
     ),
+    Ground.PATH: (
+        [("·", 0.26), (".", 0.18), (",", 0.04)], _rgb(146, 126, 90), (_rgb(66, 64, 42), _rgb(74, 70, 46)), False,
+    ),
+    Ground.DEAD_TREE: ([("¥", 1.0)], _rgb(150, 138, 120), _FOREST_FLOOR, True),
+    Ground.NOOSE: ([("δ", 1.0)], _rgb(176, 150, 104), _FOREST_FLOOR, True),
+    Ground.BONES: (
+        [("≡", 0.2), ("¬", 0.25), ("⌐", 0.2), ("°", 0.25), ("Θ", 0.1)], _rgb(206, 198, 176), _FOREST_FLOOR, True,
+    ),
+    Ground.STANDING_STONE: (
+        [("■", 1.0)], _rgb(150, 156, 140), (_rgb(70, 76, 64), _rgb(78, 84, 70)), True,
+    ),
+    Ground.ALTAR: ([("▬", 1.0)], _rgb(128, 70, 62), (_rgb(92, 90, 84), _rgb(100, 96, 90)), True),
+    Ground.GRAVE: ([("┼", 0.6), ("╥", 0.4)], _rgb(166, 156, 140), (_rgb(44, 54, 34), _rgb(50, 58, 38)), True),
+    Ground.OPEN_GRAVE: ([(" ", 1.0)], _rgb(0, 0, 0), (_rgb(18, 14, 10), _rgb(22, 18, 12)), True),
+    Ground.ASH: (
+        [(".", 0.25), ("·", 0.15), (",", 0.1)], _rgb(120, 116, 110), (_rgb(40, 38, 36), _rgb(48, 46, 42)), False,
+    ),
+    Ground.CHARRED_BEAM: (
+        [("═", 0.6), ("─", 0.25), ("╧", 0.15)], _rgb(70, 60, 54), (_rgb(30, 28, 26), _rgb(36, 32, 30)), True,
+    ),
+    Ground.CAVE_MOUTH: ([("∩", 1.0)], _rgb(118, 112, 104), (_rgb(4, 4, 6), _rgb(8, 8, 10)), True),  # dark arches
+    Ground.RUSTED_BLADE: ([("/", 0.4), ("\\", 0.3), ("○", 0.3)], _rgb(150, 92, 60), _FOREST_FLOOR, True),
+    Ground.BANNER: ([("¶", 1.0)], _rgb(140, 40, 36), _FOREST_FLOOR, True),
+    Ground.TOTEM: ([("╫", 1.0)], _rgb(206, 196, 170), _FOREST_FLOOR, True),
+    Ground.CAULDRON: ([("Ω", 1.0)], _rgb(96, 100, 104), (_rgb(28, 28, 30), _rgb(28, 28, 30)), True),
+    Ground.LIME: (
+        [("·", 0.3), (".", 0.2), (",", 0.1)], _rgb(196, 196, 186), (_rgb(92, 96, 84), _rgb(104, 108, 96)), False,
+    ),
+    Ground.STATUE: ([("▬", 0.6), ("■", 0.4)], _rgb(196, 192, 180), (_rgb(96, 96, 90), _rgb(104, 104, 98)), True),
+    Ground.WELL: ([("○", 1.0)], _rgb(150, 144, 132), (_rgb(6, 6, 8), _rgb(6, 6, 8)), True),
+    Ground.CHARRED_TRUNK: ([("¥", 1.0)], _rgb(104, 92, 80), (_rgb(30, 28, 26), _rgb(30, 28, 26)), True),
+    Ground.CAPSTONE: ([("▓", 1.0)], _rgb(132, 134, 124), (_rgb(84, 86, 78), _rgb(92, 94, 86)), True),
     Ground.REEDS: (
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
         (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,

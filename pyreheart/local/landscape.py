@@ -16,6 +16,10 @@ A new landscape later is a new row of ingredients here, not new code.
 from dataclasses import dataclass
 from enum import IntEnum
 
+from pyreheart.local.places import (
+    BATTLEFIELD, BURNT_HUT, CAVE, DOLMEN, DROWNED_CHAPEL, FALLEN_STATUE, GALLOWS, GRAVES, OLD_WELL, PLAGUE_PIT,
+    STONE_CIRCLE, STRUCK_TREE, TOTEMS,
+)  # fmt: skip
 from pyreheart.local.trees import TreeKind
 
 
@@ -72,6 +76,11 @@ class Landscape:
     brambles: float = 0.2
     heather: float = 0.0
     tall_grass: float = 0.2
+    # Which places with a story the region can have, with how often each is picked (see places.py).
+    places: tuple[tuple[str, int], ...] = (
+        (GALLOWS, 3), (GRAVES, 3), (BURNT_HUT, 3), (STONE_CIRCLE, 2), (BATTLEFIELD, 2), (FALLEN_STATUE, 2),
+        (OLD_WELL, 2), (STRUCK_TREE, 2), (TOTEMS, 1),
+    )  # fmt: skip
 
 
 _OAKS_AND_BIRCHES = ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8))
@@ -88,6 +97,7 @@ FOREST = {
         needles=((TreeKind.PINE, 60), (TreeKind.SPRUCE, 15), (TreeKind.TALL_SPRUCE, 25)),
         needle_patches=-0.35, clearings=4, relief=1.3, rocks=0.2, drops_from=0.025,
         moss=0.25, ferns=0.15, brambles=0.1, heather=0.35, tall_grass=0.15,
+        places=((CAVE, 4), (STONE_CIRCLE, 3), (GALLOWS, 2), (DOLMEN, 3), (STRUCK_TREE, 3), (BATTLEFIELD, 2)),
     ),
     Character.WET_HOLLOW: Landscape(
         spacing=4, tree_share=0.8,
@@ -95,6 +105,7 @@ FOREST = {
         needles=((TreeKind.SPRUCE, 100),),
         needle_patches=0.4, clearings=4, relief=0.5, rocks=0.04, drops_from=None, pools=-0.025,
         moss=0.55, ferns=0.45, brambles=0.15, tall_grass=0.35,
+        places=((GRAVES, 3), (BURNT_HUT, 2), (GALLOWS, 2), (DROWNED_CHAPEL, 4), (PLAGUE_PIT, 2), (TOTEMS, 3)),
     ),
     Character.OPEN_WOOD: Landscape(
         spacing=8, tree_share=0.6,
@@ -102,6 +113,10 @@ FOREST = {
         needles=((TreeKind.OLD_OAK, 70), (TreeKind.PINE, 30)),
         needle_patches=0.45, clearings=7, relief=0.8, rocks=0.1, drops_from=0.022, grass=0.75,
         moss=0.15, ferns=0.2, brambles=0.3, tall_grass=0.4,
+        places=(
+            (GALLOWS, 3), (STONE_CIRCLE, 3), (BURNT_HUT, 2), (BATTLEFIELD, 3), (DOLMEN, 2), (OLD_WELL, 3),
+            (FALLEN_STATUE, 2), (STRUCK_TREE, 2),
+        ),
     ),
     Character.ANCIENT: Landscape(
         spacing=4, tree_share=0.95,
@@ -109,6 +124,7 @@ FOREST = {
         needles=((TreeKind.TALL_SPRUCE, 80), (TreeKind.SPRUCE, 20)),
         needle_patches=0.3, clearings=3, relief=1.0, rocks=0.15, drops_from=0.025,
         moss=0.6, ferns=0.5, brambles=0.1, tall_grass=0.05,
+        places=((STONE_CIRCLE, 4), (GRAVES, 2), (CAVE, 2), (TOTEMS, 3), (FALLEN_STATUE, 3), (DOLMEN, 3)),
     ),
 }  # fmt: skip
 

@@ -44,6 +44,26 @@ class Ground(IntEnum):
     MOSS = 20  # a soft carpet of moss, in deep, damp shade
     HEATHER = 21  # low heather on high, dry, open ground
     TALL_GRASS = 22  # grass that grows waist high in the open
+    PATH = 23  # a game trail: bare, trodden earth, quicker to walk than the forest floor
+    DEAD_TREE = 24  # a dead, bare tree: the gallows tree
+    NOOSE = 25  # a rope hanging from a bough, over the ground
+    BONES = 26  # old bones in the grass
+    STANDING_STONE = 27  # a tall stone set upright long ago
+    ALTAR = 28  # a flat stone, dark with old stains
+    GRAVE = 29  # a crooked marker over an old grave
+    OPEN_GRAVE = 30  # a grave that was dug open: a pit
+    ASH = 31  # ash and charcoal where something burned
+    CHARRED_BEAM = 32  # a black beam of a hut that burned down
+    CAVE_MOUTH = 33  # the dark mouth of a cave in the face of a drop
+    RUSTED_BLADE = 34  # a rusted blade or a broken shield in the grass
+    BANNER = 35  # the pole of a torn banner, still standing
+    TOTEM = 36  # a pole hung with bones and antlers
+    CAULDRON = 37  # an old iron cauldron, cold
+    LIME = 38  # white lime strewn over the ground
+    STATUE = 39  # a fallen statue of stone
+    WELL = 40  # an old well: a deep, dark shaft
+    CHARRED_TRUNK = 41  # the black, split trunk of a tree struck by lightning
+    CAPSTONE = 42  # the great flat stone of a dolmen
 
 
 @dataclass(frozen=True)
@@ -82,6 +102,26 @@ GROUND_RULES = {
     Ground.MOSS: GroundRule(walk=True, sight=True, shot=True),
     Ground.HEATHER: GroundRule(walk=True, sight=True, shot=True),
     Ground.TALL_GRASS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.PATH: GroundRule(walk=True, sight=True, shot=True, step=0.8),  # a trail walks quicker
+    Ground.DEAD_TREE: GroundRule(walk=False, sight=True, shot=False),  # thin and bare: you see past it
+    Ground.NOOSE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BONES: GroundRule(walk=True, sight=True, shot=True),
+    Ground.STANDING_STONE: GroundRule(walk=False, sight=False, shot=False),
+    Ground.ALTAR: GroundRule(walk=False, sight=True, shot=True),
+    Ground.GRAVE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.OPEN_GRAVE: GroundRule(walk=False, sight=True, shot=True),
+    Ground.ASH: GroundRule(walk=True, sight=True, shot=True),
+    Ground.CHARRED_BEAM: GroundRule(walk=False, sight=True, shot=True),  # a shot flies over it, like a log
+    Ground.CAVE_MOUTH: GroundRule(walk=False, sight=True, shot=False),  # closed for now: a way in comes later
+    Ground.RUSTED_BLADE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BANNER: GroundRule(walk=False, sight=True, shot=True),
+    Ground.TOTEM: GroundRule(walk=False, sight=True, shot=True),
+    Ground.CAULDRON: GroundRule(walk=False, sight=True, shot=False),
+    Ground.LIME: GroundRule(walk=True, sight=True, shot=True),
+    Ground.STATUE: GroundRule(walk=False, sight=True, shot=False),  # lying down: you see over it
+    Ground.WELL: GroundRule(walk=False, sight=True, shot=True),
+    Ground.CHARRED_TRUNK: GroundRule(walk=False, sight=False, shot=False),
+    Ground.CAPSTONE: GroundRule(walk=False, sight=False, shot=False),
 }
 
 # Water of every kind: it does not burn, and it freezes in a hard winter.
@@ -114,6 +154,26 @@ GROUND_NAMES = {
     Ground.MOSS: "Moss",
     Ground.HEATHER: "Heather",
     Ground.TALL_GRASS: "Tall grass",
+    Ground.PATH: "Game trail",
+    Ground.DEAD_TREE: "Dead tree",
+    Ground.NOOSE: "A noose",
+    Ground.BONES: "Bones",
+    Ground.STANDING_STONE: "Standing stone",
+    Ground.ALTAR: "Stained stone",
+    Ground.GRAVE: "Old grave",
+    Ground.OPEN_GRAVE: "Open grave",
+    Ground.ASH: "Ash",
+    Ground.CHARRED_BEAM: "Charred beam",
+    Ground.CAVE_MOUTH: "Cave mouth",
+    Ground.RUSTED_BLADE: "Rusted iron",
+    Ground.BANNER: "Torn banner",
+    Ground.TOTEM: "Bone totem",
+    Ground.CAULDRON: "Cold cauldron",
+    Ground.LIME: "Lime",
+    Ground.STATUE: "Fallen statue",
+    Ground.WELL: "Old well",
+    Ground.CHARRED_TRUNK: "Struck tree",
+    Ground.CAPSTONE: "Dolmen",
 }
 
 # How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.
@@ -152,6 +212,8 @@ class LocalMap:
     character: int = 0
     # Which way the water flows in every cell: a step (east, south), [x, y, 2]; (0, 0) where it stands still.
     current: np.ndarray = field(default=None, repr=False)
+    # The places with a story (see places.py).
+    places: tuple = ()
 
     def __post_init__(self) -> None:
         if self.current is None:
