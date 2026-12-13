@@ -66,6 +66,12 @@ class Landscape:
     # Water stands in a hollow that lies this much lower than the land around it
     # (a negative height, see water.py); None means the landscape has no pools.
     pools: float | None = None
+    # How much of each plant grows on the forest floor, from 0.0 (none) to 1.0 (all over; see plants.py).
+    moss: float = 0.3
+    ferns: float = 0.35
+    brambles: float = 0.2
+    heather: float = 0.0
+    tall_grass: float = 0.2
 
 
 _OAKS_AND_BIRCHES = ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8))
@@ -81,24 +87,28 @@ FOREST = {
         broadleaved=((TreeKind.PINE, 60), (TreeKind.BIRCH, 25), (TreeKind.OAK, 15)),
         needles=((TreeKind.PINE, 60), (TreeKind.SPRUCE, 15), (TreeKind.TALL_SPRUCE, 25)),
         needle_patches=-0.35, clearings=4, relief=1.3, rocks=0.2, drops_from=0.025,
+        moss=0.25, ferns=0.15, brambles=0.1, heather=0.35, tall_grass=0.15,
     ),
     Character.WET_HOLLOW: Landscape(
         spacing=4, tree_share=0.8,
         broadleaved=((TreeKind.BIRCH, 45), (TreeKind.OAK, 25), (TreeKind.BEECH, 30)),
         needles=((TreeKind.SPRUCE, 100),),
         needle_patches=0.4, clearings=4, relief=0.5, rocks=0.04, drops_from=None, pools=-0.025,
+        moss=0.55, ferns=0.45, brambles=0.15, tall_grass=0.35,
     ),
     Character.OPEN_WOOD: Landscape(
         spacing=8, tree_share=0.6,
         broadleaved=((TreeKind.OLD_OAK, 55), (TreeKind.OAK, 35), (TreeKind.BEECH, 10)),
         needles=((TreeKind.OLD_OAK, 70), (TreeKind.PINE, 30)),
         needle_patches=0.45, clearings=7, relief=0.8, rocks=0.1, drops_from=0.022, grass=0.75,
+        moss=0.15, ferns=0.2, brambles=0.3, tall_grass=0.4,
     ),
     Character.ANCIENT: Landscape(
         spacing=4, tree_share=0.95,
         broadleaved=((TreeKind.OLD_OAK, 60), (TreeKind.BEECH, 30), (TreeKind.OAK, 10)),
         needles=((TreeKind.TALL_SPRUCE, 80), (TreeKind.SPRUCE, 20)),
         needle_patches=0.3, clearings=3, relief=1.0, rocks=0.15, drops_from=0.025,
+        moss=0.6, ferns=0.5, brambles=0.1, tall_grass=0.05,
     ),
 }  # fmt: skip
 

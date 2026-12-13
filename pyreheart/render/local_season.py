@@ -176,3 +176,37 @@ def snow_on_crown(green: np.ndarray, kind: TreeKind, variety: float, towards_lig
     if variety < season.snow * SNOW_ON_NEEDLES * (0.6 + 0.8 * towards_light):
         return green + (SNOW - green) * SNOW_FLECK
     return green
+
+
+# Flowers in the open grass in spring and early summer, mushrooms under the crowns in autumn,
+# and heather that blooms purple at the end of summer. Only a look.
+FLOWERS = 0.07  # the share of open grass in flower at the height of spring
+FLOWER_CHARACTERS = ("*", "∙", "·")
+FLOWER_COLOURS = np.array(((232, 230, 214), (232, 202, 74), (176, 124, 214), (206, 76, 64)))
+MUSHROOMS = 0.03  # the share of shaded forest floor and moss with a mushroom, in full autumn
+MUSHROOM_COLOURS = np.array(((198, 78, 58), (204, 176, 132)))
+HEATHER_BLOOM = np.array((196, 112, 192))
+NO_BLOOM_IN_SNOW = 0.3  # under this much snow nothing flowers
+
+
+def bloom(season: LocalSeason, kinds: np.ndarray, variety: np.ndarray, characters, text, open_sky, flower_kinds,
+          mushroom_kinds, heather_kind) -> None:  # fmt: skip
+    """Put the flowers, mushrooms and the bloom of the heather on the ground, in place."""
+    if season.snow >= NO_BLOOM_IN_SNOW:
+        return
+    pick = (variety * 97.0) % 1.0  # a second fixed number per cell, for the colour
+    flowering = FLOWERS * (season.spring + 0.5 * season.summer)
+    if flowering > 0.0:
+        flowers = np.isin(kinds, flower_kinds) & open_sky & (variety > 1.0 - flowering)
+        number = (pick[flowers] * len(FLOWER_CHARACTERS)).astype(int)
+        characters[flowers] = np.array([ord(c) for c in FLOWER_CHARACTERS])[number]
+        text[flowers] = FLOWER_COLOURS[(pick[flowers] * 7.0 % 1.0 * len(FLOWER_COLOURS)).astype(int)]
+    mushrooming = MUSHROOMS * season.autumn
+    if mushrooming > 0.0:
+        mushrooms = np.isin(kinds, mushroom_kinds) & ~open_sky & (variety > 1.0 - mushrooming)
+        characters[mushrooms] = ord("♠")
+        text[mushrooms] = MUSHROOM_COLOURS[(pick[mushrooms] * len(MUSHROOM_COLOURS)).astype(int)]
+    blooming = season.summer + 0.5 * season.autumn
+    if blooming > 0.0:
+        heather = kinds == heather_kind
+        text[heather] += (HEATHER_BLOOM - text[heather]) * 0.7 * blooming

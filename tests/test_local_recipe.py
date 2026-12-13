@@ -129,7 +129,8 @@ def test_every_open_cell_of_every_character_can_be_reached(world, characters, ch
     reach = reachable_from(local.ground, local.arrival)
     assert not (local.walkable & ~reach).any()
     # Nothing stands in the arrival clearing, the ruin or the camp.
-    assert local.ground_at(*local.arrival) in (Ground.GRASS, Ground.UNDERGROWTH)
+    floor = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS)
+    assert local.ground_at(*local.arrival) in floor
     x, y, width, height = local.ruin
     assert not np.isin(local.ground[x : x + width, y : y + height], [Ground.DROP, Ground.BOULDER]).any()
 

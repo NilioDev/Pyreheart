@@ -37,7 +37,7 @@ AURORA_STRENGTH = 0.45
 
 # --- rain on the ground ---
 # Where puddles can lie: open ground, not under a crown.
-PUDDLE_GROUND = (Ground.GRASS, Ground.UNDERGROWTH, Ground.FLAGSTONE, Ground.RUBBLE)
+PUDDLE_GROUND = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FLAGSTONE, Ground.RUBBLE)
 PUDDLES_FROM = 0.45  # puddles start to fill at this wetness
 PUDDLES_FULL = 0.95  # ... and are as big as they get here
 # Puddles lie in the low spots: the higher this number, the fewer there are.
