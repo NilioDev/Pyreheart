@@ -7,7 +7,14 @@ from test_aiming import alone_with
 from test_local_map import key
 from test_whole_fight import screen_in_the_forest
 
-from pyreheart.local.descriptions import GROUND_WORDS, MONSTER_WORDS, PLACE_WORDS, TREE_WORDS, what_it_does
+from pyreheart.local.descriptions import (
+    ANIMAL_WORDS,
+    GROUND_WORDS,
+    MONSTER_WORDS,
+    PLACE_WORDS,
+    TREE_WORDS,
+    what_it_does,
+)
 from pyreheart.local.local_map import GROUND_NAMES, GROUND_RULES, Ground
 from pyreheart.ui.map_screen import LOOK_ROWS, LOOK_START, LOOK_WIDTH
 from pyreheart.ui.panels import new_console
@@ -17,7 +24,13 @@ KEY = tcod.event.KeySym
 
 def test_every_ground_tree_place_and_monster_has_words_that_fit_the_panel():
     assert set(GROUND_WORDS) == set(GROUND_NAMES) == set(GROUND_RULES)
-    for words in (*GROUND_WORDS.values(), *TREE_WORDS.values(), *PLACE_WORDS.values(), *MONSTER_WORDS.values()):
+    for words in (
+        *GROUND_WORDS.values(),
+        *TREE_WORDS.values(),
+        *PLACE_WORDS.values(),
+        *MONSTER_WORDS.values(),
+        *ANIMAL_WORDS.values(),
+    ):
         assert len(textwrap.wrap(words, LOOK_WIDTH)) <= LOOK_ROWS, words
     for ground in Ground:
         assert len(what_it_does(ground)) <= LOOK_WIDTH, ground

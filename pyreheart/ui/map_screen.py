@@ -48,6 +48,7 @@ from pyreheart.render.light import light_the_map
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_sun import sun_at
 from pyreheart.render.local_water import paint_water
+from pyreheart.render.local_wildlife import FLIGHT_SECONDS, STILL_AT, paint_wildlife
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
 from pyreheart.render.local_view import draw_corpses, draw_creatures, draw_local, light_local, local_cells
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
@@ -250,6 +251,9 @@ class MapScreen:
         # What the player aims with (CROSSBOW or FIREBALL, None when not aiming) and the cell the crosshair is on.
         self.aiming: str | None = None
         self.crosshair: tuple[int, int] = (0, 0)
+        # The birds that flew up and are still in the air, with the moment they began, and the map they belong to.
+        self._flights: list = []
+        self._flights_of = None
         # True while the player looks closer with L: ``look`` is then the cell they look at.
         self.looking = False
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
@@ -721,6 +725,7 @@ class MapScreen:
             game.local.explored, game.local_visible,
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
         )  # fmt: skip
+        self._paint_wildlife(console)
         draw_creatures(
             console, monsters, self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height,
@@ -772,6 +777,25 @@ class MapScreen:
         )
         self.combat_look.paint(canvas)
         self.combat_look.paint_glow(console, area.x, area.y, area.width, area.height)
+
+    def _paint_wildlife(self, console: tcod.console.Console) -> None:
+        """The animals in sight, the crows that circle and the birds that fly up (see local_wildlife.py)."""
+        game, area, wild = self.game, MAP_AREA, self.game.wildlife
+        if wild is None:
+            return
+        seconds = self._real_time()
+        if self._flights_of is not wild:
+            self._flights_of, self._flights = wild, []
+        known = {flight.number for flight, _ in self._flights}
+        for flight in wild.flights:
+            if flight.number not in known:
+                # In a picture that does not move, the birds are shown just after they flew up.
+                self._flights.append((flight, seconds if self.animate else seconds - STILL_AT))
+        self._flights = [(flight, began) for flight, began in self._flights if seconds - began <= FLIGHT_SECONDS]
+        paint_wildlife(
+            console, wild.animals, wild.circles, self._flights, game.local_visible,
+            self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
+        )  # fmt: skip
 
     def _paint_water(self, console: tcod.console.Console) -> None:
         """The water flows, foams and glints, and mist rises from it at dawn (see local_water.py)."""
@@ -1298,6 +1322,9 @@ class MapScreen:
         monster = game.monster_in_sight_at(x, y)
         if monster is not None:
             return monster.kind.name, about.MONSTER_WORDS.get(monster.kind.name, ""), ""
+        animal = game.wildlife.animal_at(x, y) if game.wildlife is not None and in_sight else None
+        if animal is not None:
+            return animal.kind.name, about.ANIMAL_WORDS[animal.kind.name], ""
         if (x, y) == (game.local_x, game.local_y):
             name, words = "You", "You stand on " + GROUND_NAMES[ground].lower() + "."
             return name, words, about.what_it_does(ground)

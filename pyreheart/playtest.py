@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 45"
-FILE_NAME = "playtest-45"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 46"
+FILE_NAME = "playtest-46"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,25 +37,32 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Drops",
+        "Animals",
         (
-            "Drops look as they did before package 44 again.",
-            "Try to step aslant between two corners of a drop: The ground drops away there.",
+            "Walk through a few forests. Deer (d), boars (b), hares (h) and foxes (f) live there.",
+            "Each kind of forest has its own: many in an open wood, few in an ancient one.",
+            "They flee when you come close. Press L on one to read what it is.",
+            "Do they show well enough among the trees? Too many, too few?",
+        ),
+    ),
+    PlayTest(
+        "Birds and crows",
+        (
+            "Walk under the trees: now and then birds (v) fly up from the crowns.",
+            "Crows (c) circle the gallows tree and the graves; they fly off when you come close.",
+            "When a monster walks under birds out of sight: Birds take flight, and where.",
+        ),
+    ),
+    PlayTest(
+        "Silence",
+        (
+            "Near the monsters there are no animals at all. Does the silence warn you?",
         ),
     ),
     PlayTest(
         "Trails under trees",
         (
-            "Under the crowns a trail is hidden again. It shows only in the clear circle around you.",
-        ),
-    ),
-    PlayTest(
-        "Look closer",
-        (
-            "Press L. A mark appears on your own cell; the arrows or the mouse move it. It costs no time.",
-            "The KEYS panel becomes LOOK: the name, a few words about it, and what it does.",
-            "Look at a place with a story, its open ground and its parts (noose, graves, stones).",
-            "L or Esc ends the look. Are the words clear? Too long, too short, the right tone?",
+            "Walk along a trail under the crowns. Near you it now shows, also under the edge of a crown.",
         ),
     ),
     PlayTest(

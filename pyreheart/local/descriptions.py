@@ -109,6 +109,13 @@ MONSTER_WORDS = {
     "Shaman": "A shaman, muttering. Break its chant before it ends.",
 }
 
+ANIMAL_WORDS = {
+    "Deer": "A deer, ears turning. At the first sound the herd is gone.",
+    "Boar": "A boar, rooting in the earth. It runs from you now; cornered, it would not.",
+    "Hare": "A hare, flat in the grass, ready to bolt.",
+    "Fox": "A fox, red and thin, on the trail of something small.",
+}
+
 NOT_SEEN = "You have not seen what lies there."
 REMEMBERED = "(remembered)"
 CORPSE = "It will not get up again."
