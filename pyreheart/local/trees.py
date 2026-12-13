@@ -47,6 +47,12 @@ _SMALL_ROUND = ("▄█▄", "█T█", "▀█▀")
 _ROUND = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
 _FULL_ROUND = ("▄███▄", "█████", "██T██", "█████", "▀███▀")
 _GIANT = (" ▄███▄ ", "▄█████▄", "███████", "███T███", "███████", "▀█████▀", " ▀███▀ ")
+_SMALL_OVAL = ("▄██▄", "█T██", "▀██▀")
+_LOBED = (" ▄▄ ▄ ", "▄██▄█▄", "███T██", "▀████▌", " ▀██▀ ")
+_LOPSIDED = ("▄██▄  ", "████▄ ", "██T███", "▀████▀", " ▀▀   ")
+_BROAD = (" ▄████▄ ", "▄██████▄", "███T████", "▀██████▀", "  ▀▀▀▀  ")
+_GIANT_LOBED = (" ▄██▄▄ ", "▄██████", "███████", "██T████", "▀██████", " ▀████▀", "  ▀▀   ")
+_PINE_FLAT = ("▄███▄▄", "██T██▀", " ▀▀   ")
 _THIN = ("▄▒▄", "▒T▒", "▀▒▀")
 _THIN_SMALL = (" ▒ ", "▒T▒", " ▒ ")
 _UMBRELLA = ("▄██▄ ", "█T██▌", " ▀█▀ ")
@@ -54,13 +60,15 @@ _UMBRELLA_WEST = (" ▄██▄", "▐██T█", " ▀█▀ ")
 _SMALL_STAR = (" ▄ ", "▐T▌", " ▀ ")
 _STAR = ("  ▄  ", " ▄█▄ ", "▐█T█▌", " ▀█▀ ", "  ▀  ")
 
-# The crowns each kind of tree can have. A tree picks one of them.
+# The crowns each kind of tree can have. A tree picks one of them. Many
+# shapes and sizes, lobed and lopsided too, so that in a closed forest one
+# crown can be told from the next.
 CROWNS = {
-    TreeKind.OAK: (_SMALL_ROUND, _ROUND),
-    TreeKind.OLD_OAK: (_ROUND, _FULL_ROUND),
-    TreeKind.BEECH: (_GIANT,),
+    TreeKind.OAK: (_SMALL_ROUND, _ROUND, _SMALL_OVAL, _LOBED, _LOPSIDED),
+    TreeKind.OLD_OAK: (_ROUND, _FULL_ROUND, _LOBED, _BROAD),
+    TreeKind.BEECH: (_GIANT, _GIANT_LOBED, _BROAD),
     TreeKind.BIRCH: (_THIN, _THIN_SMALL),
-    TreeKind.PINE: (_UMBRELLA, _UMBRELLA_WEST, _SMALL_ROUND),
+    TreeKind.PINE: (_UMBRELLA, _UMBRELLA_WEST, _SMALL_ROUND, _PINE_FLAT),
     TreeKind.SPRUCE: (_SMALL_STAR,),
     TreeKind.TALL_SPRUCE: (_STAR,),
 }

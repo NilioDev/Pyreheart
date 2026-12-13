@@ -182,8 +182,11 @@ TREE_LOOKS = {
     TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES, trunk="•"),
     TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES),
 }  # fmt: skip
-# No two trees of a kind have exactly the same green: each is this much lighter or darker.
-TREE_SHADES = 0.24
+# No two trees of a kind have exactly the same green: each is this much lighter or darker,
+# and somewhere between a cooler and a warmer green. So in a closed forest every crown is its own patch.
+TREE_SHADES = 0.52
+COOL_GREEN = np.array((0.776, 0.968, 1.192))  # the bluest a crown gets: (red, green, blue) times these
+WARM_GREEN = np.array((1.192, 1.096, 0.648))  # the yellowest a crown gets
 
 # The texture of a crown in leaf. Its light and shadow are in the colour of
 # its cells, its balls of leaves are in the patterns of dots (see _leafy_cell).
@@ -209,6 +212,13 @@ LEAF_DARKER = 0.9  # a leaf character on a light ball is this much darker than t
 # are whole again. In between they fade, so the circle has a soft edge.
 SEE_THROUGH_INNER = 2.5
 BARE_SHADOW = 0.3  # a bare tree throws this much of its summer shadow
+# A bare crown: boughs as lines from the trunk in a haze of twigs (see _bare_cell).
+BOUGH_LENGTH = (0.55, 0.6)  # a bough reaches this share of the crown, plus up to the second number by chance
+BOUGH_WOOD = 0.5  # a bough is this much the colour of the trunk, the rest the colour of the twigs
+TWIG_HAZE = 0.62  # the haze of twigs between the boughs is this dark
+TWIG_EDGE = 0.7  # the loose twigs at the edge of the crown are this dark
+TWIG_TONE = 0.2  # every cell of twigs is this much lighter or darker, by chance
+TWIG_CLUMPS = 0.25  # and this much by the soft noise of its tree, so the haze is not even
 SEE_THROUGH_OUTER = 5.5
 # How see-through a crown gets: 1.0 would take it away completely. A trace of
 # its green stays, so the player still knows they stand under a tree.
@@ -422,9 +432,12 @@ def _draw_trees(
     trunk_ys = np.array([tree.y for tree in trees])
     own_shade = 1.0 + TREE_SHADES * (hash01(shade_seed, trunk_xs, trunk_ys) - 0.5)
     picks = hash01(derive_seed(local.seed, "autumn"), trunk_xs, trunk_ys)
+    warmths = hash01(derive_seed(local.seed, "warmth of crowns"), trunk_xs, trunk_ys)
     seasoned = [
-        crown_colours(tree.kind, TREE_LOOKS[tree.kind].light, TREE_LOOKS[tree.kind].dark, pick, season)
-        for tree, pick in zip(trees, picks)
+        _own_green(
+            crown_colours(tree.kind, TREE_LOOKS[tree.kind].light, TREE_LOOKS[tree.kind].dark, pick, season), warmth
+        )
+        for tree, pick, warmth in zip(trees, picks, warmths)
     ]
     # A fixed number from 0.0 to 1.0 for every cell, one for each thing that is left to chance.
     xs, ys = np.meshgrid(np.arange(local.width), np.arange(local.height), indexing="ij")
@@ -432,6 +445,7 @@ def _draw_trees(
     fleck_chance = hash01(derive_seed(local.seed, "flecks in crowns"), xs, ys)
     leaf_chance = hash01(derive_seed(local.seed, "leaves in crowns"), xs, ys)
     ball_seed = derive_seed(local.seed, "clumps in crowns")
+    bough_seed = derive_seed(local.seed, "boughs")
 
     # Where the crowns hang, for every kind of shadow: how dark it is and how wide its tree.
     hanging: dict[tuple[float, int], np.ndarray] = {}
@@ -470,9 +484,11 @@ def _draw_trees(
             plain = (dark + (light - dark) * towards_light) * shade
             crisp[x, y] = True
             if bare:
-                # Only twigs are left: the ground shows through them.
-                characters[x, y] = ord(TWIGS if block in FULL_BLOCKS else block)
-                text[x, y] = plain
+                # Only boughs and twigs are left: the ground shows through them.
+                characters[x, y], text[x, y] = _bare_cell(
+                    tree, x, y, block, plain, float(ball), float(fleck_chance[x, y]), float(leaf_chance[x, y]),
+                    bough_seed, look,
+                )
                 continue
             green = plain * (1.0 + CROWN_DEPTH * (towards_light - 0.5) * 2.0)
             if block not in FULL_BLOCKS:
@@ -505,6 +521,50 @@ def _draw_trees(
         characters[tree.x, tree.y] = ord(look.trunk)
         text[tree.x, tree.y] = look.trunk_colour
         crisp[tree.x, tree.y] = True
+
+
+def _own_green(colours, warmth: float):
+    """Give a crown in leaf its own green, between COOL_GREEN (``warmth`` 0.0) and WARM_GREEN (1.0)."""
+    light, dark, bare = colours
+    if bare:
+        return colours
+    tint = COOL_GREEN + (WARM_GREEN - COOL_GREEN) * warmth
+    return light * tint, dark * tint, bare
+
+
+def _bare_cell(
+    tree, x: int, y: int, block: str, plain: np.ndarray, ball: float, stir: float, which: float,
+    bough_seed: int, look: TreeLook,
+) -> tuple[int, np.ndarray]:
+    """Return the character and text colour of one cell of a bare crown: boughs in a haze of twigs.
+
+    The boughs run out from the trunk as lines, in the eight directions, each
+    as long as chance makes it, so a tree is not a neat star. Between them
+    lies a haze of fine twigs; at the edge of the crown it thins out.
+    """
+    dx, dy = x - tree.x, y - tree.y
+    far = (dx * dx + dy * dy) ** 0.5 / (tree.reach / 2.0)
+    if abs(dx) >= 2 * abs(dy):
+        line = "─"
+    elif abs(dy) >= 2 * abs(dx):
+        line = "│"
+    else:
+        line = "\\" if (dx > 0) == (dy > 0) else "/"
+    tone = (1.0 + TWIG_TONE * (stir - 0.5) * 2.0) * (1.0 + TWIG_CLUMPS * (ball - 0.5) * 2.0)
+    on_a_bough = dx == 0 or dy == 0 or abs(dx) == abs(dy)
+    way = (int(np.sign(dx)) + 1) * 3 + int(np.sign(dy)) + 1
+    long = BOUGH_LENGTH[0] + BOUGH_LENGTH[1] * float(hash01(bough_seed, tree.x, tree.y, way)[0])
+    if on_a_bough and far <= long:
+        wood = np.asarray(look.trunk_colour, dtype=float)
+        return ord(line), (wood * BOUGH_WOOD + plain * (1.0 - BOUGH_WOOD)) * (0.95 if far < 0.6 else 0.8)
+    full = block in FULL_BLOCKS
+    if full:
+        return ord(TWIGS), plain * TWIG_HAZE * tone
+    if which < 0.35:
+        return ord(line), plain * TWIG_EDGE * tone
+    if which < 0.75:
+        return ord("'"), plain * TWIG_EDGE
+    return ord(" "), plain
 
 
 def _leafy_cell(
