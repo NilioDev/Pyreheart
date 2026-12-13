@@ -43,6 +43,7 @@ from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
+from pyreheart.render.local_places import paint_places
 from pyreheart.render.local_season import (
     SUMMER, TWIGS, LocalSeason, bloom, crown_colours, season_the_ground, snow_on_crown,
 )
@@ -262,7 +263,9 @@ KEEP_CROWN_EDGE = True
 # shows through it, a little darker, wherever the player stands.
 SHOWS_THROUGH = (Ground.LOG,)
 SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
-TRAIL_UNDER_CROWNS = 0.6  # a trail under a crown shows this much of its own earth; the rest is the crown
+# A trail under the crowns is hidden, but in the see-through circle it shows
+# clearly, also under the edge of a crown, so the player can follow it.
+TRAIL_CLEARS = 0.9  # how see-through a crown over a trail gets there; 1.0 would take it away completely
 
 
 class LocalLook(NamedTuple):
@@ -279,7 +282,8 @@ class LocalLook(NamedTuple):
     bare_characters: np.ndarray
     bare_text: np.ndarray
     bare_ground: np.ndarray
-    crown: np.ndarray  # True where a crown hangs over the ground (not on the trunks)
+    # How see-through the crown over every cell gets in the see-through circle: 0 where there is none.
+    crown: np.ndarray
 
 
 def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
@@ -295,7 +299,9 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
         # Only the cells that are all crown fade; the half blocks at the edge stay.
         crown &= _full_crown_cells(local)
         crown |= (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
-    return LocalLook(*with_crowns, *bare, crown)
+    clears = np.where(crown, SEE_THROUGH_MOST, 0.0)
+    clears[(local.canopy >= 0) & (local.ground == Ground.PATH)] = TRAIL_CLEARS
+    return LocalLook(*with_crowns, *bare, clears)
 
 
 def _full_crown_cells(local: LocalMap) -> np.ndarray:
@@ -345,9 +351,10 @@ def _cells(
         season, local.ground, variety, characters, text, local.canopy < 0,
         (Ground.GRASS, Ground.TALL_GRASS), (Ground.UNDERGROWTH, Ground.MOSS), Ground.HEATHER,
     )  # fmt: skip
+    paint_places(local, characters, text, ground_colour, crisp)
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)
-    under_characters, under_text, under_ground = characters.copy(), text.copy(), ground_colour.copy()
+    under_characters, under_text = characters.copy(), text.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     _light_the_hills(local, text, ground_colour, sun, low_side)
     if crowns and SHOWS_THROUGH:
@@ -355,13 +362,6 @@ def _cells(
         characters[through] = under_characters[through]
         strength = SHOW_THROUGH_STRENGTH
         text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
-    if crowns:
-        # A trail runs on under the crowns: its earth shows through the leaves, so you can follow it.
-        trail = (local.canopy >= 0) & (local.ground == Ground.PATH) & (local.ground != Ground.TRUNK)
-        mix = TRAIL_UNDER_CROWNS
-        ground_colour[trail] = under_ground[trail] * mix + ground_colour[trail] * (1.0 - mix)
-        characters[trail] = under_characters[trail]
-        text[trail] = under_text[trail] * mix + ground_colour[trail] * (1.0 - mix)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
 
@@ -667,7 +667,7 @@ def draw_local(
         ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
         distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
         fade = (SEE_THROUGH_OUTER - distance) / (SEE_THROUGH_OUTER - SEE_THROUGH_INNER)
-        clear = np.clip(fade, 0.0, 1.0) * SEE_THROUGH_MOST * cells.crown[source]
+        clear = np.clip(fade, 0.0, 1.0) * cells.crown[source]
         amount = clear[..., np.newaxis]
         text = text + (cells.bare_text[source] - text) * amount
         ground = ground + (cells.bare_ground[source] - ground) * amount

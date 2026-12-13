@@ -40,7 +40,7 @@ def full_cells(local, kinds=None):
         for x, y, block in tree.crown_cells():
             if local.inside(x, y) and local.canopy[x, y] == number and block in FULL_BLOCKS:
                 # A trunk and a fallen tree show through the crown: those cells are not its leaves.
-                if local.ground[x, y] not in (Ground.TRUNK, Ground.LOG, Ground.PATH):  # a trail shows through
+                if local.ground[x, y] not in (Ground.TRUNK, Ground.LOG):
                     cells.append((x, y, tree))
     return cells
 

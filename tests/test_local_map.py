@@ -264,7 +264,7 @@ def test_crowns_turn_see_through_around_the_player(world):
     local = generate_forest(world, *forest_regions(world, 1)[0])
     look = local_cells(local)
     # A cell all under a crown, where the crown shows another character than the ground.
-    covered = np.argwhere(look.crown & (look.characters != look.bare_characters))
+    covered = np.argwhere((look.crown > 0) & (look.characters != look.bare_characters))
     cx, cy = (int(value) for value in covered[len(covered) // 2])
     camera_x, camera_y = max(cx - 20, 0), max(cy - 10, 0)
 

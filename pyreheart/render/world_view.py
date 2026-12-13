@@ -118,6 +118,16 @@ BIOME_LOOK = {
     Biome.MOUNTAINS: ("▲", (150, 150, 156), (62, 60, 58)),
     Biome.SNOW_PEAKS: ("▲", (240, 240, 245), (92, 90, 92)),
 }
+# The kinds of forest (Character in local/landscape.py, by number), each with its own signs and tint on the
+# map: a light hint of what lies there. Signs "" keep the signs of the biome.
+FOREST_SIGNS = {0: "", 1: "↑♠↑", 2: "♣τ♣", 3: '♣""', 4: "♣"}
+FOREST_TINTS = {
+    0: (1.0, 1.0, 1.0),  # mixed forest
+    1: (0.78, 0.9, 1.05),  # pine ridge: cooler
+    2: (0.74, 0.98, 1.22),  # wet hollow: bluer
+    3: (1.3, 1.2, 0.74),  # open wood: lighter and yellower
+    4: (0.6, 0.66, 0.7),  # ancient forest: dark
+}
 # Biomes that keep their own character on high ground.
 OWN_RELIEF = (Biome.GLACIER, Biome.ALPINE_MEADOW, Biome.MOUNTAINS, Biome.SNOW_PEAKS)
 COLOUR_VARIATION = 0.07  # how much lighter or darker one region can be than the next
@@ -298,6 +308,25 @@ def _paint_biomes(
         # Hills stand out a little lighter than the flat land around them.
         lighter = where & hills
         foreground[lighter] = np.clip(foreground[lighter] * 1.1, 0, 255)
+    _show_forest_kinds(world, characters, foreground, background, pick, hills)
+
+
+def _show_forest_kinds(world, characters, foreground, background, pick, hills) -> None:
+    """Give every kind of forest a sign and a tint of its own, as a light hint of what lies there."""
+    from pyreheart.local.brief import characters_of_world  # here, so the world map does not need it to load
+
+    found = characters_of_world(world)
+    for kind, signs in FOREST_SIGNS.items():
+        where = found == int(kind)
+        if not where.any():
+            continue
+        if signs:
+            codes = np.array([ord(sign) for sign in signs])
+            chosen = codes[(pick[where] * len(codes)).astype(int)]
+            characters[where] = np.where(hills[where], characters[where], chosen)
+        tint = np.array(FOREST_TINTS[kind])
+        foreground[where] = np.clip(foreground[where] * tint, 0, 255)
+        background[where] = np.clip(background[where] * tint, 0, 255)
 
 
 def river_sides(world: World) -> np.ndarray:

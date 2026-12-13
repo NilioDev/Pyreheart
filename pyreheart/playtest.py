@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 43"
-FILE_NAME = "playtest-43"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 45"
+FILE_NAME = "playtest-45"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,62 +37,25 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Forest characters",
+        "Drops",
         (
-            "Walk into four or five forests in different parts of the world.",
-            (
-                "The panel at the bottom right names the kind of forest: Mixed forest, Pine ridge, "
-                "Wet hollow, Open wood or Ancient forest."
-            ),
-            "Do they feel like different places? Is one too dull, or too busy?",
+            "Drops look as they did before package 44 again.",
+            "Try to step aslant between two corners of a drop: The ground drops away there.",
         ),
     ),
     PlayTest(
-        "Hills and water",
+        "Trails under trees",
         (
-            "Slopes are lighter on the side of the sun. Where the ground drops away there is a black edge.",
-            "Rocks lie at the foot of a drop. You cannot walk over a drop or a rock.",
-            "Wade through shallow water and a brook: a step takes longer. Deep water stops you.",
-            "Cross a river at the stepping stones. Does the water flow? Is there mist early in the morning?",
+            "Under the crowns a trail is hidden again. It shows only in the clear circle around you.",
         ),
     ),
     PlayTest(
-        "Plants",
+        "Look closer",
         (
-            "Look at the forest floor: ferns, moss, heather, tall grass and brambles.",
-            "Walk through brambles: a step takes twice as long. The other plants do not slow you.",
-            "Are the plants too quiet, too busy or good? Can you still see the monsters between them?",
-        ),
-    ),
-    PlayTest(
-        "Trees",
-        (
-            (
-                "The game starts on the first day of spring: the oaks, beeches and birches are still bare. "
-                "Their boughs run out from the trunk in a haze of twigs."
-            ),
-            "From the third day of spring they are in leaf: wait a few days on the world map with the . key.",
-            "Every crown has its own green and shape. Can you tell the trees apart in a dense forest?",
-        ),
-    ),
-    PlayTest(
-        "Game trails",
-        (
-            "Find a trail: a band of brown, trodden earth. The panel says Game trail when you stand on it.",
-            "Follow one: it leads to the camp, the ruin, a place with a story, or over the edge of the map.",
-            "A step on a trail takes a little less time than on the forest floor.",
-            "Is a trail easy to follow? Too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
-        "Places of a story",
-        (
-            (
-                "Every forest has one to three: gallows tree, stone circle, old graves, burnt hut, cave mouth, "
-                "battlefield, drowned chapel, totems, plague pit, statue, well, struck tree or dolmen."
-            ),
-            "Bones lie near every camp, on the side you come from. Do they warn you in time?",
-            "Can you tell what a place is without the panel? Which one did you like most, or least?",
+            "Press L. A mark appears on your own cell; the arrows or the mouse move it. It costs no time.",
+            "The KEYS panel becomes LOOK: the name, a few words about it, and what it does.",
+            "Look at a place with a story, its open ground and its parts (noose, graves, stones).",
+            "L or Esc ends the look. Are the words clear? Too long, too short, the right tone?",
         ),
     ),
     PlayTest(

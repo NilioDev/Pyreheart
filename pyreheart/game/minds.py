@@ -215,7 +215,11 @@ def _spell_of_use(game: "Game", monster: Creature) -> Spell | None:
 def _free_cells_around(game: "Game", monster: Creature, through_fire: bool = False) -> list[tuple[int, int]]:
     """The cells around the monster it can step to: nobody stands there, and the ground does not burn."""
     cells = [(monster.x + step_x, monster.y + step_y) for step_x, step_y in AROUND]
-    cells = [cell for cell in cells if game.local.can_stand(*cell) and game.creature_at(*cell) is None]
+    cells = [
+        cell for cell in cells
+        if game.local.can_stand(*cell) and game.creature_at(*cell) is None
+        and not game.local.squeezes(monster.x, monster.y, *cell)
+    ]  # fmt: skip
     return cells if through_fire else [cell for cell in cells if not game.burns_at(cell)]
 
 
