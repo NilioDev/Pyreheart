@@ -115,7 +115,9 @@ def test_no_cell_jumps_out_of_its_crown(forest, summer):
     steps = np.array(steps)
     assert len(steps) > 500
     assert 0.6 < steps.min() and steps.max() < 1.6
-    assert np.abs(steps - 1.0).mean() < 0.12
+    # The deeper greens of broadleaved crowns (Niels chose them so trees stand out from the meadow)
+    # lie a little further apart from light to dark side.
+    assert np.abs(steps - 1.0).mean() < 0.14
 
 
 def test_the_crowns_look_the_same_every_time(forest, summer):

@@ -63,7 +63,7 @@ _FOREST_FLOOR = (_rgb(36, 58, 33), _rgb(48, 72, 39))
 LOOKS = {
     Ground.GRASS: (
         [('"', 0.14), (",", 0.12), ("'", 0.04)],
-        _rgb(124, 168, 84), (_rgb(46, 74, 39), _rgb(62, 92, 47)), False,
+        _rgb(150, 174, 90), (_rgb(56, 78, 38), _rgb(70, 92, 44)), False,  # a sunny meadow: a little yellower than a crown
     ),
     Ground.UNDERGROWTH: (
         [(",", 0.10), ('"', 0.07), (".", 0.04), ("'", 0.03)],
@@ -119,7 +119,7 @@ LOOKS = {
         [('"', 0.22), ("∙", 0.14), (",", 0.10)], _rgb(146, 112, 132), (_rgb(56, 58, 42), _rgb(66, 66, 48)), False,
     ),
     Ground.TALL_GRASS: (
-        [('"', 0.34), ("'", 0.22), ("|", 0.08)], _rgb(146, 182, 92), (_rgb(50, 78, 40), _rgb(64, 94, 48)), False,
+        [('"', 0.34), ("'", 0.22), ("|", 0.08)], _rgb(166, 182, 96), (_rgb(62, 83, 40), _rgb(76, 97, 46)), False,
     ),
     Ground.REEDS: (
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
@@ -169,12 +169,13 @@ class TreeLook:
 
 _NEEDLES = 0.5  # a spruce is half needles: that is how it differs from a tree with leaves
 TREE_LOOKS = {
-    TreeKind.OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), '♣"', trunk="•"),
-    TreeKind.OLD_OAK: TreeLook(_rgb(66, 124, 54), _rgb(42, 88, 42), '♣"'),
-    TreeKind.BEECH: TreeLook(_rgb(84, 136, 58), _rgb(48, 96, 46), "♣•"),
+    # Broadleaved crowns are a deeper green than the meadow and throw a dark shadow, so they stand out in the open.
+    TreeKind.OAK: TreeLook(_rgb(54, 109, 54), _rgb(29, 67, 38), '♣"', trunk="•", shadow=0.62),
+    TreeKind.OLD_OAK: TreeLook(_rgb(54, 109, 54), _rgb(29, 67, 38), '♣"', shadow=0.62),
+    TreeKind.BEECH: TreeLook(_rgb(69, 120, 58), _rgb(34, 73, 41), "♣•", shadow=0.62),
     TreeKind.BIRCH: TreeLook(
-        _rgb(158, 188, 86), _rgb(112, 148, 68), "'",
-        trunk="○", trunk_colour=(226, 220, 206), shadow=0.9,
+        _rgb(130, 165, 86), _rgb(78, 112, 61), "'",
+        trunk="○", trunk_colour=(226, 220, 206), shadow=0.62,
     ),
     TreeKind.PINE: TreeLook(_rgb(52, 104, 72), _rgb(30, 70, 52), "♠'"),
     TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES, trunk="•"),

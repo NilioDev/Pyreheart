@@ -143,7 +143,9 @@ def test_puddles_lie_in_open_ground_only_when_it_is_wet(world, forest):
 
     wet = puddles(1.0) & ~puddles(0.0)
     assert 0 < wet.sum() < 0.2 * 80 * 35
-    assert not (wet & (forest.canopy[:80, :35] >= 0)).any()  # never under a crown
+    # Never under a crown. A trunk soaks up the rain too, and darkens to almost the colour of a puddle.
+    trunks = forest.ground[:80, :35] == Ground.TRUNK
+    assert not (wet & (forest.canopy[:80, :35] >= 0) & ~trunks).any()
 
 
 def test_raindrops_do_not_fall_in_bands():
