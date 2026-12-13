@@ -59,7 +59,10 @@ def test_broadleaved_trees_stand_bare_in_winter(forest):
     cells = broadleaved_crown_cells(forest)
     assert cells
     summer, winter = local_cells(forest, SUMMER), local_cells(forest, WINTER)
-    assert all(winter.characters[cell] == ord(TWIGS) for cell in cells)
+    # A bare crown is a haze of twigs with boughs running out from the trunk as lines.
+    found = [chr(winter.characters[cell]) for cell in cells]
+    assert set(found) <= {TWIGS, "─", "│", "/", "\\"}
+    assert 0.3 < found.count(TWIGS) / len(found) < 0.95
     # Through the twigs you see what lies under them: nearly always the ground, now and then
     # a small spruce. A crown in leaf covers it all with its own green.
     # (The character alone does not tell: the dots of a crown in leaf use the same one.)
