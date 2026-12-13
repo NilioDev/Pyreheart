@@ -155,6 +155,37 @@ def lay_drops_and_rocks(ground: np.ndarray, height: np.ndarray, landscape: Lands
     ground[rock] = Ground.BOULDER
 
 
+def close_corners(ground: np.ndarray, height: np.ndarray, soft) -> None:
+    """Where two cells of a drop touch only by their corners, close the gap between them.
+
+    Otherwise you could step aslant between them, over the edge. The lower of
+    the two cells beside the corner becomes drop too, if it is soft ground;
+    if neither is, one of the two drop cells goes, and that is a way down.
+    """
+    drop = ground == Ground.DROP
+    soft = np.isin(ground, list(soft))
+    for one_x, other_x in ((0, 1), (1, 0)):
+        # Drops at (x + one_x, y) and (x + other_x, y + 1): a diagonal, with the corner cells beside it.
+        while True:
+            a = drop[one_x : drop.shape[0] - 1 + one_x, :-1]
+            d = drop[other_x : drop.shape[0] - 1 + other_x, 1:]
+            b = drop[other_x : drop.shape[0] - 1 + other_x, :-1]
+            c = drop[one_x : drop.shape[0] - 1 + one_x, 1:]
+            gaps = np.argwhere(a & d & ~b & ~c)
+            if not len(gaps):
+                break
+            for x, y in gaps:
+                first, second = (x + other_x, y), (x + one_x, y + 1)
+                options = [cell for cell in (first, second) if soft[cell]]
+                if options:
+                    cell = min(options, key=lambda cell: height[cell])
+                    ground[cell] = Ground.DROP
+                    drop[cell] = True
+                else:
+                    ground[x + one_x, y] = Ground.UNDERGROWTH
+                    drop[x + one_x, y] = False
+
+
 def _near(cells: np.ndarray, reach: int) -> np.ndarray:
     """True for every cell within ``reach`` steps of a True cell (a square around it)."""
     near = cells.copy()

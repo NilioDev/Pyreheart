@@ -262,6 +262,7 @@ KEEP_CROWN_EDGE = True
 # shows through it, a little darker, wherever the player stands.
 SHOWS_THROUGH = (Ground.LOG,)
 SHOW_THROUGH_STRENGTH = 0.7  # 1.0 is as clear as in the open; the rest is the green of the crown
+TRAIL_UNDER_CROWNS = 0.6  # a trail under a crown shows this much of its own earth; the rest is the crown
 
 
 class LocalLook(NamedTuple):
@@ -346,7 +347,7 @@ def _cells(
     )  # fmt: skip
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)
-    under_characters, under_text = characters.copy(), text.copy()
+    under_characters, under_text, under_ground = characters.copy(), text.copy(), ground_colour.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     _light_the_hills(local, text, ground_colour, sun, low_side)
     if crowns and SHOWS_THROUGH:
@@ -354,6 +355,13 @@ def _cells(
         characters[through] = under_characters[through]
         strength = SHOW_THROUGH_STRENGTH
         text[through] = under_text[through] * strength + ground_colour[through] * (1.0 - strength)
+    if crowns:
+        # A trail runs on under the crowns: its earth shows through the leaves, so you can follow it.
+        trail = (local.canopy >= 0) & (local.ground == Ground.PATH) & (local.ground != Ground.TRUNK)
+        mix = TRAIL_UNDER_CROWNS
+        ground_colour[trail] = under_ground[trail] * mix + ground_colour[trail] * (1.0 - mix)
+        characters[trail] = under_characters[trail]
+        text[trail] = under_text[trail] * mix + ground_colour[trail] * (1.0 - mix)
     text, ground_colour = calm_colours(text, ground_colour, crisp)
     return characters, text, ground_colour
 

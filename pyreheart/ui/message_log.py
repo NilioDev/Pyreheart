@@ -28,7 +28,7 @@ NEWEST = (236, 232, 206)
 FIRE, BLOOD, MAGIC = (255, 150, 60), (224, 72, 62), (190, 150, 255)
 HARM_WORDS = {
     FIRE: ("fire", "fireball", "burn", "burns"),
-    BLOOD: ("bleed", "bleeds", "blood"),
+    BLOOD: ("bleed", "bleeds", "blood", "thorns"),
     MAGIC: ("chant", "chants", "quickens", "slows", "heavy", "quick"),
 }
 _COLOUR_OF_WORD = {word: colour for colour, words in HARM_WORDS.items() for word in words}

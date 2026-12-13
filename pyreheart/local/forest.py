@@ -42,7 +42,7 @@ from dataclasses import replace
 import numpy as np
 
 from pyreheart.local.brief import brief_of
-from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
+from pyreheart.local.height import close_corners, lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
 from pyreheart.local.paths import lay_trails, trail_crossings
@@ -80,6 +80,8 @@ CAMP_RUIN_DISTANCE = 22  # from the middle of the ruin
 CAMP_SEATS = ((-2, -1), (-2, 0), (2, 0), (2, 1))
 FALLEN_TREES = 12  # how many are tried; some find no room
 BUSH_SHARE = 0.012  # the share of the forest floor that has a bush
+# Open forest floor, with nothing on it but plants.
+SOFT_FLOOR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS)
 
 
 def can_be_entered(world: World, x: int, y: int) -> bool:
@@ -185,7 +187,10 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
 
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
+    close_corners(ground, height, SOFT_FLOOR)
     open_the_way(ground, arrival)
+    # Breaking through may leave two drop cells touching by a corner: open that gap too (nothing gets closed now).
+    close_corners(ground, height, ())
     # Where a way was broken through a drop, or a clearing took a bite out of it, a stump may be left: it goes.
     drop = ground == Ground.DROP
     ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
@@ -410,8 +415,7 @@ def _build_camp(ground: np.ndarray, camp: tuple[int, int]) -> None:
 
 def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:
     """The open cell of the forest floor closest to ``spot`` (not in water, brambles or a ruin)."""
-    soft = [Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS, Ground.PATH]
-    good = np.isin(ground, soft)
+    good = np.isin(ground, SOFT_FLOOR + (Ground.PATH,))
     xs, ys = np.nonzero(good)
     distance = (xs - spot[0]) ** 2 + (ys - spot[1]) ** 2
     nearest = int(distance.argmin())

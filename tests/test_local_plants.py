@@ -80,3 +80,27 @@ def test_flowers_in_spring_and_mushrooms_in_autumn(forests):
     assert (autumn.characters == ord("*")).sum() < (spring.characters == ord("*")).sum() / 4
     shaded = forests[Character.ANCIENT]
     assert (local_cells(shaded, AUTUMN).bare_characters == ord("♠")).sum() > 20
+
+
+def test_thorns_now_and_then_scratch_whoever_pushes_through_brambles():
+    from pyreheart.game.game import THORNS_TAKE, THORNS_TEAR
+    from test_local_map import game_in_a_forest
+
+    game = game_in_a_forest()
+    game.enter_region()
+    local = game.local
+    for monster in list(game.monsters):
+        game.timeline.remove(monster)
+    game.monsters.clear()
+    x, y = game.local_x, game.local_y
+    local.ground[x + 1, y] = Ground.BRAMBLES
+    local.ground[x, y] = Ground.GRASS
+    scratches = 0
+    for _ in range(60):
+        life = game.hero.life
+        assert game.step(1, 0).moved
+        scratches += life - game.hero.life
+        game.hero.life = life
+        game.local_x, game.local_y = x, y
+    assert 0 < scratches < 30 and scratches % THORNS_TAKE == 0
+    assert THORNS_TEAR in game.messages

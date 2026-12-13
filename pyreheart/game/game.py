@@ -98,6 +98,10 @@ NO_WAY = np.iinfo(np.int32).max  # in ``steps_to_hero``: from here there is no w
 WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out again
 ENTER_KEY_HINT = "Enter: go into the forest."
 YOU_FALL = "You fall."
+# Brambles: now and then their thorns tear at you as you push through.
+THORNS_CHANCE = 0.15  # the chance per step into brambles
+THORNS_TAKE = 1  # the life a scratch costs
+THORNS_TEAR = "Thorns tear at you."
 YOU_RELOAD = "You reload your crossbow."
 NOTHING_TO_SHOOT = "You see nothing to shoot at."
 NO_CLEAR_SHOT = "You have no clear shot."
@@ -342,8 +346,20 @@ class Game:
         self.local_x, self.local_y = x, y
         self._steps_to_hero = {}  # the player moved: the ways to them are others now
         # Wading through water takes longer than a step on dry ground.
+        if local.ground_at(x, y) == Ground.BRAMBLES and self.dice is not None and self.dice.random() < THORNS_CHANCE:
+            self._thorns_scratch()
         minutes = self._hero_acted(round(self.hero.step_ticks * local.step_cost_at(x, y)))
         return Step(moved=True, minutes=minutes, message=None)
+
+    def _thorns_scratch(self) -> None:
+        """The thorns of the brambles tear at the player: a scratch that costs a little life."""
+        hero = self.hero
+        hero.life -= THORNS_TAKE
+        self.events.publish(Bled(hero, hero.place, THORNS_TAKE, False))
+        self._tell(THORNS_TEAR)
+        if not hero.is_alive and not self.fallen:
+            self.fallen = True
+            self._tell(YOU_FALL)
 
     # ----- Who is next on the local map (see timeline.py) -----
 
