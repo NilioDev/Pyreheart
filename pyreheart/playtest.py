@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 44"
-FILE_NAME = "playtest-44"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 45"
+FILE_NAME = "playtest-45"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,44 +37,25 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Forest kinds",
-        (
-            "On the world map, pine ridges show pines on a cooler green, wet hollows ferns on a bluer one, "
-            "open woods grass on a yellower one, and ancient forests are dark.",
-            "Point the mouse at a forest: the panel names its kind.",
-            "Can you find all five kinds now? Is the hint too quiet, too loud or good?",
-        ),
-    ),
-    PlayTest(
         "Drops",
         (
-            "Find a drop that runs aslant: a black edge going down at an angle.",
-            "Try to step over it at its corners. You should no longer get down that way.",
+            "Drops look as they did before package 44 again.",
+            "Try to step aslant between two corners of a drop: The ground drops away there.",
         ),
     ),
     PlayTest(
         "Trails under trees",
         (
-            "Follow a trail into a dense forest. Its earth now shows through the crowns.",
-            "Can you follow it from one end to the other?",
+            "Under the crowns a trail is hidden again. It shows only in the clear circle around you.",
         ),
     ),
     PlayTest(
-        "Thorns",
+        "Look closer",
         (
-            "Walk back and forth through brambles. Now and then: Thorns tear at you, and you lose 1 life.",
-            "Does it happen too often, too seldom or about right?",
-        ),
-    ),
-    PlayTest(
-        "Places of a story",
-        (
-            (
-                "The ground around a place has a colour of its own: dead brown at the gallows, cold grey "
-                "at the graves and the stones, ash at the burnt hut."
-            ),
-            "Up close there are details: crows and dead boughs, mounds before the graves, embers in the ash.",
-            "Can you tell what a place is now? Which one is still unclear?",
+            "Press L. A mark appears on your own cell; the arrows or the mouse move it. It costs no time.",
+            "The KEYS panel becomes LOOK: the name, a few words about it, and what it does.",
+            "Look at a place with a story, its open ground and its parts (noose, graves, stones).",
+            "L or Esc ends the look. Are the words clear? Too long, too short, the right tone?",
         ),
     ),
     PlayTest(

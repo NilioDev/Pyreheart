@@ -40,7 +40,8 @@ from pyreheart.game.weather import Weather, weather_at
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
 from pyreheart.local.landscape import CHARACTER_NAMES, Character
-from pyreheart.local.local_map import GROUND_NAMES
+from pyreheart.local import descriptions as about
+from pyreheart.local.local_map import GROUND_NAMES, Ground
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
@@ -125,7 +126,7 @@ LOCAL_KEY_HELP = [
     "F crossbow  1 fireball  2 sweep",
     "Q potion   Tab aim   M log",
     "G glow   H numbers   C colours",
-    "Backspace leave",
+    "L look closer   Backspace leave",
 ]
 POTION = "δ"  # a potion the player still has, next to the bar of their life
 POTION_FULL = (150, 232, 132)
@@ -155,6 +156,15 @@ REACH_HAZE, REACH_HAZE_EDGE = 0.07, 0.10
 SUN_STEPS = 12
 SUN_STAYS_MINUTES = 5  # and the look stays at least this many game minutes
 PLAYTEST_HINT = "F1 opens the test list."
+# Looking closer: the player moves a mark over the map and reads what lies there, without losing time.
+LOOK_START = "Look: arrows or mouse. Esc stops."
+LOOK_KEYS = "Arrows look around   L/Esc stop"
+LOOK_TEXT_COLOUR = (196, 192, 170)
+LOOK_WIDTH, LOOK_ROWS = 34, 4  # the words about a cell fit in this many rows of this many characters
+# Open ground that, inside a place with a story, tells the story of the place.
+PLAIN_GROUND = frozenset(
+    (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS, Ground.PATH)
+)
 YOU_HAVE_FALLEN = ["You have fallen", "", "Enter: try again"]
 
 # Which way each key walks, as (step east, step south).
@@ -240,6 +250,8 @@ class MapScreen:
         # What the player aims with (CROSSBOW or FIREBALL, None when not aiming) and the cell the crosshair is on.
         self.aiming: str | None = None
         self.crosshair: tuple[int, int] = (0, 0)
+        # True while the player looks closer with L: ``look`` is then the cell they look at.
+        self.looking = False
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
         self._local_cells_of = None
         self._local_cells_drawn: tuple | None = None
@@ -353,6 +365,29 @@ class MapScreen:
         if there:
             self.game.target = there[0]
 
+    def start_looking(self) -> None:
+        """Put the look mark on the player's own cell; the arrows and the mouse then move it."""
+        game = self.game
+        if not game.on_local_map or game.fallen:
+            return
+        self.aiming = None
+        self.looking = True
+        self.look = (game.local_x, game.local_y)
+        game.tell(LOOK_START)
+
+    def move_look(self, step_x: int, step_y: int) -> None:
+        """Move the look mark one cell; it stays on the part of the map that is on the screen."""
+        local = self.game.local
+        x, y = self.look or (self.game.local_x, self.game.local_y)
+        x = _keep_between(x + step_x, self.local_camera_x, self.local_camera_x + MAP_AREA.width - 1)
+        y = _keep_between(y + step_y, self.local_camera_y, self.local_camera_y + MAP_AREA.height - 1)
+        self.look = (_keep_between(x, 0, local.width - 1), _keep_between(y, 0, local.height - 1))
+
+    def stop_looking(self) -> None:
+        """Take the look mark away."""
+        self.looking = False
+        self.look = None
+
     def lower_aim(self) -> None:
         """Stop aiming without a shot."""
         if self.aiming is not None:
@@ -465,7 +500,7 @@ class MapScreen:
         True while the player aims or reads the message log too, so that Esc
         lowers the aim or closes the log and does not close the game.
         """
-        return self.playtest_open or self.log_open or self.aiming is not None
+        return self.playtest_open or self.log_open or self.aiming is not None or self.looking
 
     def handle_event(self, event: tcod.event.Event) -> None:
         """React to one key press or mouse action."""
@@ -486,6 +521,8 @@ class MapScreen:
             self.log_open = True
             return
         if self.aiming is not None and self._aims(event):
+            return
+        if self.looking and self._looks(event):
             return
         if isinstance(event, tcod.event.KeyDown):
             if self.game.fallen:
@@ -520,6 +557,8 @@ class MapScreen:
                     self.switch_numbers()
                 elif event.sym == _KEY.C:
                     self.switch_colours()
+                elif event.sym == _KEY.L:
+                    self.start_looking()
             elif event.sym == _KEY.TAB:
                 self.next_view()
             elif event.sym == _KEY.N:
@@ -559,6 +598,36 @@ class MapScreen:
                 self.trigger(self.aiming)
             else:
                 self.lower_aim()
+            return True
+        return False
+
+    def _looks(self, event: tcod.event.Event) -> bool:
+        """While the player looks closer: the keys and the mouse move the mark. Returns True when the event was used."""
+        if not self.game.on_local_map or self.game.fallen:
+            self.stop_looking()
+            return False
+        if isinstance(event, tcod.event.KeyDown):
+            if event.sym in MOVE_KEYS:
+                self.move_look(*MOVE_KEYS[event.sym])
+            elif event.sym in (_KEY.L, _KEY.ESCAPE, *LEAVE_KEYS):
+                if not event.repeat:
+                    self.stop_looking()
+            elif event.sym in (_KEY.F1, _KEY.F11):
+                return False
+            else:
+                self.stop_looking()  # any other act ends the look, and is then done
+                return False
+            return True
+        if isinstance(event, tcod.event.MouseMotion):
+            screen_x, screen_y = int(event.position[0]), int(event.position[1])
+            cell_x = screen_x - MAP_AREA.x + self.local_camera_x
+            cell_y = screen_y - MAP_AREA.y + self.local_camera_y
+            if MAP_AREA.contains(screen_x, screen_y) and self.game.local.inside(cell_x, cell_y):
+                self.look = (cell_x, cell_y)
+            return True
+        if isinstance(event, tcod.event.MouseButtonDown):
+            if event.button != tcod.event.MouseButton.LEFT:
+                self.stop_looking()
             return True
         return False
 
@@ -1198,11 +1267,58 @@ class MapScreen:
             # A word of harm keeps its colour, fading along with the row.
             strength = colour[0] / MESSAGE_FADE[0][0]
             print_message(console, area.x + 3, y, text, colour, self.message_colours, strength)
+        if self.looking and self.look is not None and self.game.on_local_map:
+            self._draw_look_closer(console)
+            return
         draw_panel(console, KEYS_PANEL, "KEYS")
         inner = KEYS_PANEL.inner
         key_help = LOCAL_KEY_HELP if self.game.on_local_map else KEY_HELP
         for row, line in enumerate(key_help):
             console.print(inner.x + 1, inner.y + 1 + row, line[: inner.width - 2], fg=DIM)
+
+    def _draw_look_closer(self, console: tcod.console.Console) -> None:
+        """Tell in the panel of the keys what lies at the look mark, and what it does."""
+        name, words, does = self._look_words(*self.look)
+        draw_panel(console, KEYS_PANEL, "LOOK")
+        inner = KEYS_PANEL.inner
+        x, top = inner.x + 1, inner.y + 1
+        console.print(x, top, name[: LOOK_WIDTH], fg=TITLE)
+        for row, line in enumerate(textwrap.wrap(words, LOOK_WIDTH)[:LOOK_ROWS]):
+            console.print(x, top + 1 + row, line, fg=LOOK_TEXT_COLOUR)
+        console.print(x, top + 1 + LOOK_ROWS, does[: LOOK_WIDTH], fg=TEXT)
+        console.print(x, top + 2 + LOOK_ROWS, LOOK_KEYS[: LOOK_WIDTH], fg=DIM)
+
+    def _look_words(self, x: int, y: int) -> tuple[str, str, str]:
+        """What the player can tell about a cell: its name, a few words about it, and what it does."""
+        game, local = self.game, self.game.local
+        if not local.explored[x, y]:
+            return "Unknown", about.NOT_SEEN, ""
+        ground = local.ground_at(x, y)
+        in_sight = bool(game.local_visible[x, y])
+        monster = game.monster_in_sight_at(x, y)
+        if monster is not None:
+            return monster.kind.name, about.MONSTER_WORDS.get(monster.kind.name, ""), ""
+        if (x, y) == (game.local_x, game.local_y):
+            name, words = "You", "You stand on " + GROUND_NAMES[ground].lower() + "."
+            return name, words, about.what_it_does(ground)
+        corpse = game.corpse_at(x, y)
+        if corpse is not None:
+            what = "Burnt" if corpse.burnt else "Dead"
+            return f"{what} {corpse.kind.name.lower()}", about.CORPSE, ""
+        tree = local.tree_at(x, y) or local.crown_over(x, y)
+        if tree is not None:
+            name, words = tree.name, about.TREE_WORDS[tree.kind]
+            if ground == Ground.TRUNK:
+                return name, words, about.what_it_does(ground)
+            return name, words, f"{about.UNDER_A_CROWN} {GROUND_NAMES[ground].lower()}."
+        name, words = GROUND_NAMES[ground], about.GROUND_WORDS[ground]
+        place = about.place_at(local.places, x, y)
+        if place is not None and ground in PLAIN_GROUND:
+            # Open ground inside a place with a story tells the story of the place.
+            name, words = place.kind.capitalize(), about.PLACE_WORDS[place.kind]
+        if not in_sight:
+            name = f"{name} {about.REMEMBERED}"
+        return name, words, about.what_it_does(ground)
 
     def _player_is_under(self, area: Rect) -> bool:
         """True when the player is drawn in this part of the screen, or right next to it."""
