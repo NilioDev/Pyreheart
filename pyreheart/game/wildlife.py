@@ -45,7 +45,7 @@ OPEN, UNDER_TREES, ROCKS, IN_A_TREE, AMONG_BONES = "open", "under trees", "rocks
 
 # What an animal is doing, as the look key tells it.
 GRAZING, FLEEING, DRINKING, RESTING, SLEEPING, STALKING, EATING, WATCHING, WALLOWING = (
-    "grazing", "fleeing", "drinking", "resting", "asleep", "stalking", "eating", "watching", "wallowing",
+    "grazing", "fleeing", "drinking", "resting", "asleep", "stalking", "eating", "keeping watch", "wallowing",
 )  # fmt: skip
 
 
@@ -159,6 +159,8 @@ HOME_RANGE = 10  # a calm animal wanders no further than this from where it star
 STANDS_STILL = 0.6  # the chance that a calm animal stays where it is, when its moment comes
 FLEES_FOR = 600  # ticks an animal keeps fleeing after it lost sight of what scared it
 THIRST_REACH = 45  # an animal goes this far for water, at most
+DRINK_AT_ONCE = 0.34  # this share of a herd drinks at once; the others keep watch
+GATHERS_WITHIN = 3  # the herd gathers this close to its place by the water; those at the water drink
 DRINKS_FOR = 18000  # ticks it drinks (or wallows, for a boar): half an hour
 NOON = (11.0, 15.0)  # the heat of the day, in hours: a herd rests under the trees
 RESTS_FOR = 54000  # an hour and a half
@@ -200,6 +202,8 @@ class Animal:
     doing: str = ""  # what it is doing now; empty: its calm way (``AnimalKind.calm``)
     drank_on: int = -1  # the day it last drank
     rested_on: int = -1  # the day it last rested in the heat
+    gather: tuple[int, int] | None = None  # where it stands while its herd drinks
+    gather_on: int = -1
 
     def __post_init__(self) -> None:
         self.doing = self.doing or self.kind.calm
@@ -255,6 +259,7 @@ class Wildlife:
     flown: int = 0  # how many flights there were on this map
     _seen_at: dict = field(default_factory=dict)  # where every mover was at the last action
     _drinks: np.ndarray | None = None  # the cells next to water where an animal can drink
+    _drink_mask: np.ndarray | None = None  # ... as a grid
 
     def animal_at(self, x: int, y: int) -> Animal | None:
         for animal in self.animals:
@@ -393,14 +398,24 @@ class Wildlife:
                     return self._catch(animal, self.animal_at(*near), dice)
                 goal = near
         if goal is None and kind.drinks and moment.part in (DAWN, DUSK) and animal.drank_on != moment.day:
-            spot = self._water_near(local, animal.place)
+            # A herd goes down to one place together; there a few drink and the others keep watch.
+            spot = self._herd_spot(animal, local)
             if spot is not None:
-                if _distance(animal.place, spot) < 1.5 or local.ground[animal.place] == Ground.BANK:
+                at_the_water = self._next_to_water(local, animal.place)
+                herd = [other for other in self.animals if other.group == animal.group]
+                drinker = herd.index(animal) < max(1, round(len(herd) * DRINK_AT_ONCE))
+                if not drinker:
+                    # Every one keeping watch picks its own place around the spot, so the herd stands loose.
+                    if animal.gather is None or animal.gather_on != moment.day:
+                        animal.gather, animal.gather_on = _loose_place(local, spot, dice), moment.day
+                    spot = animal.gather
+                near = _distance(animal.place, spot) <= (1.5 if not drinker else GATHERS_WITHIN)
+                if at_the_water or (near and not drinker):
                     wallows = kind is BOAR and local.ground[animal.place] == Ground.BANK
-                    animal.doing = WALLOWING if wallows else DRINKING
+                    animal.doing = WALLOWING if wallows else DRINKING if at_the_water else WATCHING
                     animal.busy, animal.drank_on = DRINKS_FOR, moment.day
                     return None
-                goal = spot
+                goal = spot if not (drinker and near) else self._water_near(local, animal.place)
         if goal is None and kind.rests_at_noon and NOON[0] <= moment.hours < NOON[1] and animal.rested_on != moment.day:
             if local.canopy[animal.place] >= 0:
                 animal.doing, animal.busy, animal.rested_on = RESTING, RESTS_FOR, moment.day
@@ -435,6 +450,14 @@ class Wildlife:
         hunter.doing, hunter.busy = EATING, EATS_FOR
         return None
 
+    def _herd_spot(self, animal: Animal, local: LocalMap) -> tuple[int, int] | None:
+        """The one place by the water where the animal's herd drinks: the one nearest to its home."""
+        return self._water_near(local, animal.home)
+
+    def _next_to_water(self, local: LocalMap, place: tuple[int, int]) -> bool:
+        self._water_near(local, place)
+        return bool(self._drink_mask[place])
+
     def _water_near(self, local: LocalMap, place: tuple[int, int]) -> tuple[int, int] | None:
         if self._drinks is None:
             water = np.isin(local.ground, list(WATER))
@@ -443,7 +466,8 @@ class Wildlife:
             near[:-1, :] |= water[1:, :]
             near[:, 1:] |= water[:, :-1]
             near[:, :-1] |= water[:, 1:]
-            self._drinks = np.argwhere(near & local.walkable & ~water)
+            self._drink_mask = near & local.walkable & ~water
+            self._drinks = np.argwhere(self._drink_mask)
         if not len(self._drinks):
             return None
         far = np.hypot(self._drinks[:, 0] - place[0], self._drinks[:, 1] - place[1])
@@ -547,6 +571,15 @@ def _near_free(free: np.ndarray, x: int, y: int, dice) -> tuple[int, int] | None
         if 0 <= cell[0] < free.shape[0] and 0 <= cell[1] < free.shape[1] and free[cell]:
             return cell
     return None
+
+
+def _loose_place(local: LocalMap, spot: tuple[int, int], dice) -> tuple[int, int]:
+    """A free place on land a few cells from a herd's spot by the water."""
+    for _ in range(20):
+        cell = (spot[0] + int(dice.integers(-4, 5)), spot[1] + int(dice.integers(-4, 5)))
+        if local.can_stand(*cell) and local.ground[cell] not in WATER and _distance(cell, spot) >= 1.5:
+            return cell
+    return spot
 
 
 def _shade_near(local: LocalMap, place: tuple[int, int]) -> tuple[int, int] | None:
