@@ -19,6 +19,8 @@ it made:
    They stand a few cells apart, so there is always a way between the
    trunks. Which trees grow, and how close together, comes with the character.
 6. Fallen trees and bushes.
+7. Plants on the forest floor: moss, ferns, brambles, heather and tall
+   grass, by the shade of the crowns, the damp and the height (see plants.py).
 
 Last, every open cell is made reachable: where a drop closes off a pocket,
 a way down is opened.
@@ -40,6 +42,7 @@ from pyreheart.local.brief import brief_of
 from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
+from pyreheart.local.plants import lay_plants
 from pyreheart.local.trees import CROWNS, Tree, TreeKind
 from pyreheart.local.water import lay_water
 from pyreheart.worldgen.biomes import Biome
@@ -59,6 +62,7 @@ SHORTEST_STUMP = 3  # a piece of a drop shorter than this, left over at the end,
 # A wall piece of the ruin is still standing at this share; the rest is rubble.
 WALL_STANDING = 0.72
 CAMP_RADIUS = 6  # how wide the clearing around the campfire is
+TRODDEN_AT_ARRIVAL = 3  # no plants grow this close to where the player arrives
 # No trunk stands closer to the campfire than this. The widest crown reaches three cells
 # from its trunk: so no crown hangs over the fire, or over those who stand around it.
 CAMP_NO_TRUNK_WITHIN = 6
@@ -143,6 +147,16 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     _fell_trees(ground, keep_open, seed)
     _grow_bushes(ground, keep_open, xs, ys, seed)
 
+    # 7. Plants on the forest floor, by the shade of the crowns, the damp and the height.
+    # Where people walk, the ground is trodden bare: around the camp, in and around the ruin, where the player arrives.
+    trodden = np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_RADIUS
+    trodden[ruin_x - 2 : ruin_x + RUIN_WIDTH + 2, ruin_y - 2 : ruin_y + RUIN_HEIGHT + 2] = True
+    trodden |= np.hypot(xs - arrival_centre[0], ys - arrival_centre[1]) <= TRODDEN_AT_ARRIVAL
+    canopy = _canopy(trees, size)
+    lay_plants(
+        ground, keep_open | trodden, trodden, canopy, height, from_water, landscape, world_x, world_y, world.seed
+    )
+
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)
     open_the_way(ground, arrival)
@@ -151,7 +165,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     ground[drop & ~without_small_pieces(drop, SHORTEST_STUMP)] = Ground.UNDERGROWTH
     return LocalMap(
         region_x, region_y, seed, int(biome), ground, variety, arrival, ruin,
-        trees, _canopy(trees, size), camp=camp, elevation=height, character=int(brief.character), current=current,
+        trees, canopy, camp=camp, elevation=height, character=int(brief.character), current=current,
     )  # fmt: skip
 
 
@@ -368,8 +382,9 @@ def _build_camp(ground: np.ndarray, camp: tuple[int, int]) -> None:
 
 
 def _nearest_open(ground: np.ndarray, spot: tuple[int, int]) -> tuple[int, int]:
-    """The open cell of grass or undergrowth closest to ``spot``."""
-    good = np.isin(ground, [Ground.GRASS, Ground.UNDERGROWTH])
+    """The open cell of the forest floor closest to ``spot`` (not in water, brambles or a ruin)."""
+    soft = [Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.FERNS, Ground.HEATHER, Ground.TALL_GRASS]
+    good = np.isin(ground, soft)
     xs, ys = np.nonzero(good)
     distance = (xs - spot[0]) ** 2 + (ys - spot[1]) ** 2
     nearest = int(distance.argmin())

@@ -44,7 +44,7 @@ from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
 from pyreheart.render.local_season import (
-    SUMMER, TWIGS, LocalSeason, crown_colours, season_the_ground, snow_on_crown,
+    SUMMER, TWIGS, LocalSeason, bloom, crown_colours, season_the_ground, snow_on_crown,
 )
 from pyreheart.render.world_view import calm_colours
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
@@ -106,6 +106,21 @@ LOOKS = {
     Ground.BANK: (
         [(".", 0.22), (",", 0.14), ("~", 0.04)], _rgb(128, 106, 72), (_rgb(50, 44, 30), _rgb(60, 52, 36)), False,
     ),
+    Ground.FERNS: (
+        [("τ", 0.30), ("'", 0.10), (",", 0.06)], _rgb(100, 156, 72), _FOREST_FLOOR, False,
+    ),
+    Ground.BRAMBLES: (
+        [("%", 0.45), ("§", 0.15), (",", 0.10)], _rgb(118, 120, 66), (_rgb(30, 42, 26), _rgb(38, 50, 30)), True,
+    ),
+    Ground.MOSS: (
+        [(".", 0.08), ("·", 0.05)], _rgb(130, 176, 84), (_rgb(46, 78, 40), _rgb(54, 90, 46)), False,
+    ),
+    Ground.HEATHER: (
+        [('"', 0.22), ("∙", 0.14), (",", 0.10)], _rgb(146, 112, 132), (_rgb(56, 58, 42), _rgb(66, 66, 48)), False,
+    ),
+    Ground.TALL_GRASS: (
+        [('"', 0.34), ("'", 0.22), ("|", 0.08)], _rgb(146, 182, 92), (_rgb(50, 78, 40), _rgb(64, 94, 48)), False,
+    ),
     Ground.REEDS: (
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
         (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
@@ -127,7 +142,10 @@ DROP_CHARACTERS = {(0, -1): "▀", (1, 0): "▐", (0, 1): "▄", (-1, 0): "▌"}
 ROCK_LIT = (1.1, 0.8)  # a rock on a slope towards the light, and away from it
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
-GROWS_WITH_THE_YEAR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH, Ground.REEDS)
+GROWS_WITH_THE_YEAR = (
+    Ground.GRASS, Ground.UNDERGROWTH, Ground.BUSH, Ground.REEDS,
+    Ground.FERNS, Ground.BRAMBLES, Ground.HEATHER, Ground.TALL_GRASS,
+)  # fmt: skip
 # Water that freezes in a hard winter. Deep water keeps flowing under the cold.
 FREEZES = (Ground.BROOK, Ground.SHALLOWS)
 
@@ -273,6 +291,10 @@ def _cells(
     season_the_ground(
         season, local.biome, local.ground, variety, characters, text, ground_colour,
         GROWS_WITH_THE_YEAR, FREEZES, (Ground.DEEP_WATER,),
+    )  # fmt: skip
+    bloom(
+        season, local.ground, variety, characters, text, local.canopy < 0,
+        (Ground.GRASS, Ground.TALL_GRASS), (Ground.UNDERGROWTH, Ground.MOSS), Ground.HEATHER,
     )  # fmt: skip
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)

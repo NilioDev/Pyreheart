@@ -39,6 +39,11 @@ class Ground(IntEnum):
     STEPPING_STONES = 15  # flat stones in a row across water: a ford
     BANK = 16  # wet mud along the water
     REEDS = 17  # tall reeds where the water stands still
+    FERNS = 18  # ferns, knee high, in the half shade
+    BRAMBLES = 19  # a thicket of brambles: slow to push through
+    MOSS = 20  # a soft carpet of moss, in deep, damp shade
+    HEATHER = 21  # low heather on high, dry, open ground
+    TALL_GRASS = 22  # grass that grows waist high in the open
 
 
 @dataclass(frozen=True)
@@ -72,6 +77,11 @@ GROUND_RULES = {
     Ground.STEPPING_STONES: GroundRule(walk=True, sight=True, shot=True),
     Ground.BANK: GroundRule(walk=True, sight=True, shot=True),
     Ground.REEDS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.FERNS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BRAMBLES: GroundRule(walk=True, sight=True, shot=True, step=2.0),  # pushing through takes twice as long
+    Ground.MOSS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.HEATHER: GroundRule(walk=True, sight=True, shot=True),
+    Ground.TALL_GRASS: GroundRule(walk=True, sight=True, shot=True),
 }
 
 # Water of every kind: it does not burn, and it freezes in a hard winter.
@@ -99,6 +109,11 @@ GROUND_NAMES = {
     Ground.STEPPING_STONES: "Stepping stones",
     Ground.BANK: "Muddy bank",
     Ground.REEDS: "Reeds",
+    Ground.FERNS: "Ferns",
+    Ground.BRAMBLES: "Brambles",
+    Ground.MOSS: "Moss",
+    Ground.HEATHER: "Heather",
+    Ground.TALL_GRASS: "Tall grass",
 }
 
 # How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.
