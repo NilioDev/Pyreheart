@@ -120,11 +120,53 @@ def test_the_jungle_is_a_region_of_its_own_and_not_a_fringe():
     assert 0.08 <= jungle / land <= 0.14
 
 
+def test_new_biomes_lie_where_they_do_in_the_real_world():
+    """Mangroves on warm coasts, maquis on west coasts between 37 and 49 degrees, heath in cool lands."""
+    from pyreheart.worldgen.biomes import MAQUIS_DEGREES, MAQUIS_REACH, MANGROVE_WARMER_THAN
+    from pyreheart.worldgen.climate import degrees_of_latitude
+    from pyreheart.worldgen.grid import distance_from
+
+    shares = {Biome.MANGROVE: 0, Biome.MAQUIS: 0, Biome.HEATH: 0}
+    woods, land = 0, 0
+    for seed in range(1, 11):
+        world = generate_world(seed)
+        to_sea = distance_from(~world.land)
+        degrees = degrees_of_latitude(world.latitude)
+        mangrove = world.biome == int(Biome.MANGROVE)
+        assert (to_sea[mangrove] <= 1.0).all()
+        assert (world.temperature[mangrove] >= MANGROVE_WARMER_THAN).all()
+        maquis = world.biome == int(Biome.MAQUIS)
+        assert (to_sea[maquis] <= MAQUIS_REACH).all()
+        assert ((degrees[maquis] >= MAQUIS_DEGREES[0]) & (degrees[maquis] <= MAQUIS_DEGREES[1])).all()
+        heath = world.biome == int(Biome.HEATH)
+        assert (world.temperature[heath] < 17.0).all()  # never in the warm lands
+        dry_land = world.land & ~world.lake
+        for biome in shares:
+            shares[biome] += int((world.biome[dry_land] == int(biome)).sum())
+        forest = np.isin(world.biome, [int(Biome.FOREST), int(Biome.DEEP_FOREST), int(Biome.TAIGA)])
+        woods += int(forest[dry_land].sum())
+        land += int(dry_land.sum())
+    # Each is a real part of the world, none takes over.
+    assert 0.005 <= shares[Biome.MANGROVE] / land <= 0.03
+    assert 0.01 <= shares[Biome.MAQUIS] / land <= 0.05
+    assert 0.04 <= shares[Biome.HEATH] / land <= 0.10
+    # The belt of forest is broken up by open land, but stays the largest landscape.
+    assert 0.13 <= woods / land <= 0.23
+
+
+def test_the_great_river_mostly_meets_the_sea_among_mangroves():
+    mouths = 0
+    for seed in range(1, 11):
+        world = generate_world(seed)
+        mouths += int((world.biome[world.delta] == int(Biome.MANGROVE)).any())
+    assert mouths >= 7
+
+
 def test_known_biomes_do_not_change_by_accident():
     """Seed 1 must keep giving exactly these biomes (see the note in test_worldgen)."""
     world = generate_world(1)
     code = hashlib.sha256(world.biome.tobytes()).hexdigest()[:16]
-    assert code == "dab631b19cb09651"
+    assert code == "1f1fcaf995466724"
 
 
 def test_pack_ice_runs_on_beyond_the_map_without_a_seam():

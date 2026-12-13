@@ -62,7 +62,7 @@ def generate_world(seed: int, width: int = DEFAULT_WIDTH, height: int = DEFAULT_
 
     # Layer 4: biomes, the kind of landscape that all of the above adds up to.
     biome = generate_biomes(
-        _biome_seed(seed), elevation, temperature, rainfall, water.flow, water.lake
+        _biome_seed(seed), elevation, temperature, rainfall, water.flow, water.lake, latitude
     )
 
     # Layer 5: the great river of the jungle, and where it meets the sea.

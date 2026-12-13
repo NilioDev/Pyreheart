@@ -51,9 +51,10 @@ def zones_of(world) -> dict[str, np.ndarray]:
     sea = of(Biome.OCEAN, Biome.PACK_ICE)
     polar = of(Biome.ICE_SHEET, Biome.GLACIER, Biome.POLAR_BARRENS, Biome.TUNDRA, Biome.FROZEN_BOG)
     cold = of(Biome.TAIGA, Biome.COLD_STEPPE, Biome.BOG, Biome.ALPINE_MEADOW)
-    temperate = of(Biome.GRASSLAND, Biome.STEPPE, Biome.FOREST, Biome.DEEP_FOREST, Biome.MARSH)
+    temperate = of(Biome.GRASSLAND, Biome.STEPPE, Biome.FOREST, Biome.DEEP_FOREST, Biome.MARSH,
+                   Biome.HEATH, Biome.MAQUIS)
     dry = of(Biome.DESERT, Biome.SCRUBLAND)
-    wet = of(Biome.JUNGLE, Biome.SWAMP)
+    wet = of(Biome.JUNGLE, Biome.SWAMP, Biome.MANGROVE)
     return {
         "polar land": polar,
         "cold land": cold,

@@ -146,7 +146,9 @@ def test_the_stones_of_a_ford_do_not_lie_in_a_straight_row(world):
 
 
 def test_the_water_flows_along_its_course(world):
-    pairs = river_regions(world)
+    # A wet hollow has still pools besides the river, so take a forest without them.
+    characters = characters_of_world(world)
+    pairs = [pair for pair in river_regions(world) if characters[pair[0]] != Character.WET_HOLLOW]
     here, there, step = pairs[0]
     local = generate_forest(world, *here)
     flowing = (local.current[..., 0] != 0) | (local.current[..., 1] != 0)

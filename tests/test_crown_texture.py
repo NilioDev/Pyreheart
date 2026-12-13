@@ -20,10 +20,18 @@ OAK = TreeLook(GREEN, GREEN, '♣"', leafy=0.12)
 
 @pytest.fixture(scope="module")
 def forest():
-    """A mixed forest: it has oaks, beeches and birches as well as needle trees."""
+    """A mixed forest: it has oaks, beeches and birches as well as needle trees.
+
+    The first one with enough spruces in it to judge their look.
+    """
     world = generate_world(1)
     xs, ys = np.nonzero(characters_of_world(world) == Character.MIXED)
-    return generate_forest(world, int(xs[0]), int(ys[0]))
+    spruces = [kind for kind, look in TREE_LOOKS.items() if look.leaves == "▲"]
+    for x, y in zip(xs, ys):
+        local = generate_forest(world, int(x), int(y))
+        if len(full_cells(local, spruces)) > 100:
+            return local
+    raise AssertionError("world 1 has no mixed forest with enough spruces")
 
 
 @pytest.fixture(scope="module")

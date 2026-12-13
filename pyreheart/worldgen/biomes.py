@@ -3,16 +3,18 @@
 A biome is a kind of landscape: forest, desert, tundra, swamp. It follows
 from the layers before it. Temperature decides the zone (polar, cold,
 temperate, warm), rainfall decides how lush it is within that zone, and
-height and water add mountains, glaciers and wetlands.
+height and water add mountains, glaciers and wetlands. The coast and the
+wind add mangroves and maquis, and patches of open land (heath, meadow, bog
+and marsh) break up the great belt of forest, as they do in the real world.
 """
 
 from enum import IntEnum
 
 import numpy as np
 
-from pyreheart.worldgen.climate import COOLING_WITH_HEIGHT
+from pyreheart.worldgen.climate import COOLING_WITH_HEIGHT, degrees_of_latitude
 from pyreheart.worldgen.grid import distance_from
-from pyreheart.worldgen.noise import fractal_noise
+from pyreheart.worldgen.noise import derive_seed, fractal_noise
 from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL
 
 
@@ -49,6 +51,10 @@ class Biome(IntEnum):
     # High ground, in any zone.
     MOUNTAINS = 23
     SNOW_PEAKS = 24
+    # Added later, so they come last: the numbers above must not change.
+    MANGROVE = 25  # warm, muddy coasts where the trees stand in the sea
+    MAQUIS = 26  # dry summers, wet winters: evergreen bush and low oaks
+    HEATH = 27  # open land of heather on poor soil, wind and old clearings
 
 
 BIOME_NAMES = {
@@ -77,6 +83,9 @@ BIOME_NAMES = {
     Biome.SWAMP: "Swamp",
     Biome.MOUNTAINS: "Mountains",
     Biome.SNOW_PEAKS: "Snow peaks",
+    Biome.MANGROVE: "Mangrove",
+    Biome.MAQUIS: "Maquis",
+    Biome.HEATH: "Heath",
 }
 
 # --- Settings. Change these to move the borders between the biomes. ---
@@ -112,6 +121,42 @@ WETLAND_HEIGHT = 0.2  # wetlands only form on low, flat land
 WETLAND_FLOW = 25.0  # ... along rivers that carry at least this much water
 WETLAND_LAKE_REACH = 2.5  # ... and this close to a lake, in regions
 
+# Maquis: the land of dry summers and wet winters, as around the Middle Sea of
+# our world and in California. It lies on coasts that face the west wind, in
+# the belt where the dry air of the desert reaches in summer only.
+MAQUIS_DEGREES = (37.0, 49.0)  # between these degrees of latitude
+MAQUIS_REACH = 3.5  # at most this many regions (about 300 km) from the sea
+MAQUIS_WEST_SEA = 4  # ... with sea at most this many regions to the west
+MAQUIS_RAIN = (300.0, 1200.0)  # rain in millimetres a year
+
+# Heath on cool high ground and on windy coasts, where trees struggle.
+HEATH_HEIGHT = HILL_LEVEL  # hills from this height up, below the mountains, ...
+HEATH_COOLER_THAN = 9.0  # ... where it is cool and windy: moors, as in Scotland
+HEATH_RAIN = 600.0  # ... with at least this much rain
+HEATH_PATCHES = -0.15  # share of those hills that is heath: -1.0 all, 1.0 none
+WINDY_COAST_FROM = 50.0  # degrees of latitude from which west coasts are windswept
+WINDY_COAST_REACH = 1.5  # regions from the sea
+WINDY_COAST_PATCHES = 0.0  # share of those coasts that is heath, as above
+
+# Open patches in the belt of forest, on flat low land that is not wet enough
+# for deep forest. Untouched, a cool wet
+# land is mostly forest with bogs; meadows and heath are old clearings, made
+# by a people long gone. ``fractal_noise`` lies roughly between -1.0 and 1.0;
+# the higher a threshold, the fewer and smaller the patches.
+PATCH_SIZE = 5.5  # in regions: the bigger, the larger the patches
+MEADOW_PATCHES = 0.21  # temperate land: grass
+HEATH_LOWLAND_PATCHES = 0.17  # temperate land: heath
+BOG_PATCHES = 0.02  # cold land: bog between the trees
+MARSH_PATCHES = 0.36  # temperate land: marsh ...
+MARSH_PATCH_HEIGHT = 0.18  # ... but only this low
+
+# Mangrove: warm coasts, low and wet, where a river or much rain brings mud.
+MANGROVE_WARMER_THAN = 21.0  # degrees, a year round
+MANGROVE_HEIGHT = 0.12  # only land lower than this
+MANGROVE_RAIN = 900.0  # with at least this much rain, ...
+MANGROVE_FLOW = 10.0  # ... and where a river with at least this much water brings mud
+MANGROVE_SHELTER = 6  # ... or in a bay: at least this many of the 8 neighbours are land
+
 
 def generate_biomes(
     seed: int,
@@ -120,8 +165,13 @@ def generate_biomes(
     rainfall: np.ndarray,
     flow: np.ndarray,
     lake: np.ndarray,
+    latitude: np.ndarray | None = None,
 ) -> np.ndarray:
-    """Return the biome of every region, as the numbers of ``Biome``."""
+    """Return the biome of every region, as the numbers of ``Biome``.
+
+    ``latitude`` (0.0 warm end, 1.0 pole) places maquis and windy heath; a
+    small hand-made world without it gets neither.
+    """
     is_sea = elevation <= 0.0
     moisture = rainfall / (THIRST_PER_DEGREE * np.maximum(temperature, 0.0) + THIRST_ALWAYS)
 
@@ -149,6 +199,53 @@ def generate_biomes(
         (warm & (rainfall >= JUNGLE_RAIN), Biome.JUNGLE),
     ]
 
+    land = ~is_sea
+    width, height = elevation.shape
+    xs = np.arange(width, dtype=np.float64)[:, np.newaxis] + 0.5
+    ys = np.arange(height, dtype=np.float64)[np.newaxis, :] + 0.5
+    to_sea = distance_from(is_sea)
+    below_mountains = elevation < MOUNTAIN_LEVEL
+    # The wettest forest is left whole: the old, deep forest was never cleared.
+    flat_low = land & (elevation < HILL_LEVEL) & (rainfall < DEEP_FOREST_RAIN)
+
+    if latitude is not None:
+        degrees = degrees_of_latitude(latitude)
+        west_sea = _sea_to_the_west(is_sea, MAQUIS_WEST_SEA)
+        maquis = (
+            land & below_mountains & west_sea & (to_sea <= MAQUIS_REACH)
+            & (degrees >= MAQUIS_DEGREES[0]) & (degrees <= MAQUIS_DEGREES[1])
+            & (rainfall >= MAQUIS_RAIN[0]) & (rainfall <= MAQUIS_RAIN[1])
+        )  # fmt: skip
+        rules.append((maquis, Biome.MAQUIS))
+
+    heath_noise = fractal_noise(xs / 5.0, ys / 5.0, derive_seed(seed, "heath"), 3)
+    upland_heath = (
+        land & (temperate | cold) & (elevation >= HEATH_HEIGHT) & below_mountains
+        & (temperature < HEATH_COOLER_THAN)
+        & (rainfall >= HEATH_RAIN) & (heath_noise > HEATH_PATCHES)
+    )  # fmt: skip
+    rules.append((upland_heath, Biome.HEATH))
+    if latitude is not None:
+        windy_coast = (
+            land & temperate & west_sea & (to_sea <= WINDY_COAST_REACH)
+            & (degrees >= WINDY_COAST_FROM) & (heath_noise > WINDY_COAST_PATCHES)
+        )  # fmt: skip
+        rules.append((windy_coast, Biome.HEATH))
+
+    def patches(label: str) -> np.ndarray:
+        return fractal_noise(xs / PATCH_SIZE, ys / PATCH_SIZE, derive_seed(seed, label), 3)
+
+    rules += [
+        (temperate & flat_low & (patches("meadows") > MEADOW_PATCHES), Biome.GRASSLAND),
+        (temperate & flat_low & (patches("old clearings") > HEATH_LOWLAND_PATCHES), Biome.HEATH),
+        (cold & flat_low & (patches("bogs") > BOG_PATCHES), Biome.BOG),
+        (
+            temperate & flat_low & (elevation < MARSH_PATCH_HEIGHT)
+            & (patches("marshes") > MARSH_PATCHES),
+            Biome.MARSH,
+        ),
+    ]  # fmt: skip
+
     # Wetlands: low land that a large river or a lake keeps soaked.
     low = ~is_sea & (elevation < WETLAND_HEIGHT)
     soaked = low & ((flow >= WETLAND_FLOW) | (distance_from(lake) <= WETLAND_LAKE_REACH))
@@ -158,6 +255,15 @@ def generate_biomes(
         (soaked & temperate, Biome.MARSH),
         (soaked & warm, Biome.SWAMP),
     ]
+
+    # Mangroves take the sheltered, muddy warm coasts: river mouths and bays.
+    # The open coast is left to the jungle.
+    mangrove = (
+        land & (to_sea <= 1.0) & (elevation < MANGROVE_HEIGHT)
+        & (temperature >= MANGROVE_WARMER_THAN) & (rainfall >= MANGROVE_RAIN)
+        & ((flow >= MANGROVE_FLOW) | (_land_around(land) >= MANGROVE_SHELTER))
+    )  # fmt: skip
+    rules.append((mangrove, Biome.MANGROVE))
 
     # High ground. Alpine meadows are cold because they lie high, not because
     # they lie near the pole: down in the lowland below them it is mild.
@@ -173,9 +279,6 @@ def generate_biomes(
     ]
 
     # Water comes last, so nothing paints over it.
-    width, height = elevation.shape
-    xs = np.arange(width, dtype=np.float64)[:, np.newaxis] + 0.5
-    ys = np.arange(height, dtype=np.float64)[np.newaxis, :] + 0.5
     rules += [
         (lake, Biome.LAKE),
         (lake & (temperature < FROZEN_LAKE_BELOW), Biome.FROZEN_LAKE),
@@ -187,6 +290,24 @@ def generate_biomes(
     for where, kind in rules:
         biome[where] = int(kind)
     return biome
+
+
+def _land_around(land: np.ndarray) -> np.ndarray:
+    """Return how many of the 8 neighbours of every region are land."""
+    padded = np.pad(land.astype(np.int8), 1)
+    width, height = land.shape
+    return sum(
+        padded[1 + dx : 1 + dx + width, 1 + dy : 1 + dy + height]
+        for dx in (-1, 0, 1) for dy in (-1, 0, 1) if (dx, dy) != (0, 0)
+    )  # fmt: skip
+
+
+def _sea_to_the_west(is_sea: np.ndarray, reach: int) -> np.ndarray:
+    """Return where there is sea at most ``reach`` regions to the west."""
+    found = np.zeros_like(is_sea)
+    for step in range(1, reach + 1):
+        found[step:, :] |= is_sea[:-step, :]
+    return found
 
 
 def sea_is_frozen(seed: int, temperature, xs, ys) -> np.ndarray:

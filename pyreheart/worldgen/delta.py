@@ -29,7 +29,7 @@ GOOD_LENGTH = 8  # regions; a river this long is always chosen before a shorter 
 MIN_LENGTH = 12  # regions; a shorter river is made longer upstream
 SPRING_FLOW = 1.0  # ... but never past the point where it carries less water than this
 
-JUNGLE_BIOMES = (int(Biome.JUNGLE), int(Biome.SWAMP))
+JUNGLE_BIOMES = (int(Biome.JUNGLE), int(Biome.SWAMP), int(Biome.MANGROVE))
 
 
 @dataclass
