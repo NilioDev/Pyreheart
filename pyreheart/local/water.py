@@ -21,7 +21,7 @@ import numpy as np
 import tcod.path
 
 from pyreheart.local.brief import RegionBrief
-from pyreheart.local.height import without_small_pieces
+from pyreheart.local.height import above_around, without_small_pieces
 from pyreheart.local.landscape import Landscape
 from pyreheart.local.local_map import WATER, Ground
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
@@ -296,17 +296,7 @@ def _lay_fords(ground: np.ndarray, course: list[tuple[int, int]], half: int, see
 
 def _sunk(height: np.ndarray) -> np.ndarray:
     """How much lower every cell lies than the land around it (negative in a hollow)."""
-    around = POOL_AROUND
-    padded = np.pad(height, around, mode="edge")
-    total = padded.cumsum(axis=0).cumsum(axis=1)
-    total = np.pad(total, ((1, 0), (1, 0)))
-    width = 2 * around + 1
-    size_x, size_y = height.shape
-    box = (
-        total[width : width + size_x, width : width + size_y] - total[:size_x, width : width + size_y]
-        - total[width : width + size_x, :size_y] + total[:size_x, :size_y]
-    ) / (width * width)  # fmt: skip
-    return height - box
+    return above_around(height, POOL_AROUND)
 
 
 def _pools(height: np.ndarray, landscape: Landscape) -> np.ndarray:

@@ -102,6 +102,20 @@ def drops(height: np.ndarray, landscape: Landscape) -> np.ndarray:
     return without_small_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
 
 
+def above_around(height: np.ndarray, around: int) -> np.ndarray:
+    """How much higher every cell lies than the mean of the land within ``around`` cells (negative in a hollow)."""
+    padded = np.pad(height, around, mode="edge")
+    total = padded.cumsum(axis=0).cumsum(axis=1)
+    total = np.pad(total, ((1, 0), (1, 0)))
+    width = 2 * around + 1
+    size_x, size_y = height.shape
+    box = (
+        total[width : width + size_x, width : width + size_y] - total[:size_x, width : width + size_y]
+        - total[width : width + size_x, :size_y] + total[:size_x, :size_y]
+    ) / (width * width)  # fmt: skip
+    return height - box
+
+
 def without_small_pieces(cells: np.ndarray, shortest: int) -> np.ndarray:
     """Leave out every piece of touching True cells that has fewer than ``shortest`` cells."""
     kept = cells.copy()

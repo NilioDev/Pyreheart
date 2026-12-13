@@ -37,7 +37,7 @@ import numpy as np
 import tcod.console
 
 from pyreheart.game.clock import Clock
-from pyreheart.local.height import slopes
+from pyreheart.local.height import above_around, slopes
 from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
@@ -130,8 +130,12 @@ LOOKS = {
 # Hills: the slopes towards the light are lighter, the slopes away from it darker.
 HILL_LIGHT = 0.30  # how much lighter or darker a slope gets at most
 FULL_SLOPE = 0.018  # a slope this steep (height per cell) gets the full light or shadow
-HIGH_AND_LOW = 0.6  # high ground is lighter and low ground darker, by this much per unit of height
-HIGH_AND_LOW_MOST = 0.25  # but never more than this
+# A hilltop is lighter and a hollow darker than the land around it, by this much per unit of height.
+# Only against the land close by: a region that slopes as a whole is not darker at its low end.
+HIGH_AND_LOW = 1.2
+SLOPES_AROUND = 20  # cells: the slope of the land over a wider stretch than this is not shaded
+HIGH_AND_LOW_AROUND = 12  # cells: how far "the land around it" reaches
+HIGH_AND_LOW_MOST = 0.15  # but never more than this
 HILLS_AT_NIGHT = 0.35  # in the dark the hills keep this share of their light and shadow
 # The edge of a drop: a dark half-cell on its low side, and the ground below it in shadow.
 DROP_EDGE = _rgb(10, 14, 10)
@@ -345,12 +349,13 @@ def _light_the_hills(
     height = local.elevation
     if not height.any():
         return
-    east, south = slopes(height)
+    # The slopes of the hills, not the slope of the region as a whole: that would make all of it darker.
+    east, south = slopes(above_around(height, SLOPES_AROUND))
     # A slope that rises away from the sun faces it.
     towards = (east * sun.away[0] + south * sun.away[1]) / FULL_SLOPE
     strength = HILLS_AT_NIGHT + (1.0 - HILLS_AT_NIGHT) * sun.strength
     shade = 1.0 + HILL_LIGHT * strength * np.clip(towards, -1.0, 1.0)
-    high = np.clip(HIGH_AND_LOW * (height - height.mean()), -HIGH_AND_LOW_MOST, HIGH_AND_LOW_MOST)
+    high = np.clip(HIGH_AND_LOW * above_around(height, HIGH_AND_LOW_AROUND), -HIGH_AND_LOW_MOST, HIGH_AND_LOW_MOST)
     shade = shade * (1.0 + high)
     # A crown is one thing: all of it takes the light of the ground at its trunk.
     under = local.canopy >= 0
