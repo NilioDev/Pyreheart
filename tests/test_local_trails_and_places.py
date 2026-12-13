@@ -85,3 +85,27 @@ def test_every_kind_of_place_can_be_laid_and_drawn():
         assert (ground != Ground.UNDERGROWTH).any()
         for found in np.unique(ground):
             assert Ground(int(found)) in LOOKS and Ground(int(found)) in GROUND_RULES
+
+
+def test_a_place_has_a_mood_of_its_own_and_its_details(forests):
+    import pyreheart.render.local_places as local_places
+    from pyreheart.render.local_view import local_cells
+
+    local = next(local for local in forests.values() if any(p.kind != BONES for p in local.places))
+    place = next(p for p in local.places if p.kind != BONES)
+    local_places.PLACE_MOOD = local_places.PLACE_DETAILS = False
+    try:
+        plain = local_cells(local).ground[place.door]
+    finally:
+        local_places.PLACE_MOOD = local_places.PLACE_DETAILS = True
+    assert (local_cells(local).ground[place.door] != plain).any()
+
+
+def test_the_world_map_hints_at_the_kind_of_forest(world):
+    from pyreheart.render.world_view import FOREST_SIGNS, terrain_cells
+
+    characters, _, _ = terrain_cells(world)
+    kinds = characters_of_world(world)
+    pine = kinds == 1
+    assert pine.any()
+    assert np.isin(characters[pine], [ord(sign) for sign in FOREST_SIGNS[1]] + [ord("∩")]).all()

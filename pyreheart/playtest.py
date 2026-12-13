@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 43"
-FILE_NAME = "playtest-43"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 44"
+FILE_NAME = "playtest-44"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,62 +37,44 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Forest characters",
+        "Forest kinds",
         (
-            "Walk into four or five forests in different parts of the world.",
-            (
-                "The panel at the bottom right names the kind of forest: Mixed forest, Pine ridge, "
-                "Wet hollow, Open wood or Ancient forest."
-            ),
-            "Do they feel like different places? Is one too dull, or too busy?",
+            "On the world map, pine ridges show pines on a cooler green, wet hollows ferns on a bluer one, "
+            "open woods grass on a yellower one, and ancient forests are dark.",
+            "Point the mouse at a forest: the panel names its kind.",
+            "Can you find all five kinds now? Is the hint too quiet, too loud or good?",
         ),
     ),
     PlayTest(
-        "Hills and water",
+        "Drops",
         (
-            "Slopes are lighter on the side of the sun. Where the ground drops away there is a black edge.",
-            "Rocks lie at the foot of a drop. You cannot walk over a drop or a rock.",
-            "Wade through shallow water and a brook: a step takes longer. Deep water stops you.",
-            "Cross a river at the stepping stones. Does the water flow? Is there mist early in the morning?",
+            "Find a drop that runs aslant: a black edge going down at an angle.",
+            "Try to step over it at its corners. You should no longer get down that way.",
         ),
     ),
     PlayTest(
-        "Plants",
+        "Trails under trees",
         (
-            "Look at the forest floor: ferns, moss, heather, tall grass and brambles.",
-            "Walk through brambles: a step takes twice as long. The other plants do not slow you.",
-            "Are the plants too quiet, too busy or good? Can you still see the monsters between them?",
+            "Follow a trail into a dense forest. Its earth now shows through the crowns.",
+            "Can you follow it from one end to the other?",
         ),
     ),
     PlayTest(
-        "Trees",
+        "Thorns",
         (
-            (
-                "The game starts on the first day of spring: the oaks, beeches and birches are still bare. "
-                "Their boughs run out from the trunk in a haze of twigs."
-            ),
-            "From the third day of spring they are in leaf: wait a few days on the world map with the . key.",
-            "Every crown has its own green and shape. Can you tell the trees apart in a dense forest?",
-        ),
-    ),
-    PlayTest(
-        "Game trails",
-        (
-            "Find a trail: a band of brown, trodden earth. The panel says Game trail when you stand on it.",
-            "Follow one: it leads to the camp, the ruin, a place with a story, or over the edge of the map.",
-            "A step on a trail takes a little less time than on the forest floor.",
-            "Is a trail easy to follow? Too quiet, too loud or good?",
+            "Walk back and forth through brambles. Now and then: Thorns tear at you, and you lose 1 life.",
+            "Does it happen too often, too seldom or about right?",
         ),
     ),
     PlayTest(
         "Places of a story",
         (
             (
-                "Every forest has one to three: gallows tree, stone circle, old graves, burnt hut, cave mouth, "
-                "battlefield, drowned chapel, totems, plague pit, statue, well, struck tree or dolmen."
+                "The ground around a place has a colour of its own: dead brown at the gallows, cold grey "
+                "at the graves and the stones, ash at the burnt hut."
             ),
-            "Bones lie near every camp, on the side you come from. Do they warn you in time?",
-            "Can you tell what a place is without the panel? Which one did you like most, or least?",
+            "Up close there are details: crows and dead boughs, mounds before the graves, embers in the ash.",
+            "Can you tell what a place is now? Which one is still unclear?",
         ),
     ),
     PlayTest(

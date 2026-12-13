@@ -43,6 +43,7 @@ from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
+from pyreheart.render.local_places import paint_places
 from pyreheart.render.local_season import (
     SUMMER, TWIGS, LocalSeason, bloom, crown_colours, season_the_ground, snow_on_crown,
 )
@@ -345,6 +346,7 @@ def _cells(
         season, local.ground, variety, characters, text, local.canopy < 0,
         (Ground.GRASS, Ground.TALL_GRASS), (Ground.UNDERGROWTH, Ground.MOSS), Ground.HEATHER,
     )  # fmt: skip
+    paint_places(local, characters, text, ground_colour, crisp)
     _turn_logs(local, characters)
     low_side = _draw_drops(local, characters, text, ground_colour)
     under_characters, under_text, under_ground = characters.copy(), text.copy(), ground_colour.copy()
