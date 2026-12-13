@@ -68,6 +68,7 @@ class AnimalKind:
     rests_at_noon: bool = False  # True when it lies down under the trees in the heat of the day
     flies: bool = False  # True for a bird: it sits still and flies off when someone comes
     calm: str = "grazing"  # what it does when nothing else is going on, as the look key tells it
+    bursts_up: bool = False  # True for a ground bird: it sits tight, then bursts up and flies off
 
 
 DEER = AnimalKind(
@@ -92,7 +93,7 @@ HARE = AnimalKind(
 )  # fmt: skip
 FOX = AnimalKind(
     "Fox", "f", (200, 112, 52), group=(1, 1), shy=7, walk_ticks=200, run_ticks=45,
-    about=frozenset((DAWN, DUSK, NIGHT)), likes=UNDER_TREES, hunts=("Hare",), calm="prowling",
+    about=frozenset((DAWN, DUSK, NIGHT)), likes=UNDER_TREES, hunts=("Hare", "Pheasant"), calm="prowling",
 )  # fmt: skip
 LYNX = AnimalKind(
     "Lynx", "l", (178, 150, 104), group=(1, 1), shy=8, walk_ticks=220, run_ticks=40,
@@ -106,14 +107,20 @@ RAT = AnimalKind(
     "Rat", "r", (120, 108, 96), group=(3, 6), shy=3, walk_ticks=150, run_ticks=35,
     about=ALWAYS, likes=AMONG_BONES, calm="scurrying",
 )  # fmt: skip
-ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT)
+# A pheasant walks in the grass at the edge of the trees. It sits tight until you are
+# almost on it, then bursts up with a clatter of wings.
+PHEASANT = AnimalKind(
+    "Pheasant", "p", (176, 96, 52), group=(1, 3), shy=2, walk_ticks=250, run_ticks=60,
+    about=frozenset((DAWN, DAY, DUSK)), likes=OPEN, calm="pecking", bursts_up=True,
+)  # fmt: skip
+ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT, PHEASANT)
 
 # How many groups of every kind live in a region of every character, in summer.
 ANIMALS_OF = {
-    Character.MIXED: {DEER: 2, ELK: 1, BOAR: 2, HARE: 3, FOX: 1, OWL: 2},
+    Character.MIXED: {DEER: 2, ELK: 1, BOAR: 2, HARE: 3, FOX: 1, OWL: 2, PHEASANT: 1},
     Character.PINE_RIDGE: {DEER: 1, IBEX: 2, HARE: 2, FOX: 1, LYNX: 1, OWL: 1},
-    Character.WET_HOLLOW: {DEER: 1, ELK: 2, BOAR: 3, HARE: 1, FOX: 1, OWL: 2},
-    Character.OPEN_WOOD: {DEER: 3, BOAR: 1, HARE: 4, FOX: 2, OWL: 1},
+    Character.WET_HOLLOW: {DEER: 1, ELK: 2, BOAR: 3, HARE: 1, FOX: 1, OWL: 2, PHEASANT: 1},
+    Character.OPEN_WOOD: {DEER: 3, BOAR: 1, HARE: 4, FOX: 2, OWL: 1, PHEASANT: 3},
     # Deep in the old forest it is quiet: few animals, and those keep away. The owls watch.
     Character.ANCIENT: {ELK: 1, BOAR: 1, LYNX: 1, OWL: 4},
 }
@@ -329,6 +336,12 @@ class Wildlife:
         if danger is None:
             hunters = [a.place for a in self.animals if kind.name in a.kind.hunts and a.doing != EATING]
             danger = _nearest(animal.place, hunters, kind.shy)
+        if danger is not None and kind.bursts_up:
+            # A ground bird does not run: it bursts up and is gone.
+            self.animals.remove(animal)
+            taken.discard(animal.place)
+            self._fly(animal.place, away_from=danger, birds=1)
+            return
         if danger is not None:
             # One takes fright, and the whole herd runs.
             for other in self.animals:

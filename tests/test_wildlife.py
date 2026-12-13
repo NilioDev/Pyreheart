@@ -8,6 +8,7 @@ from pyreheart.game.creatures import WOLF, Creature
 from pyreheart.game.wildlife import (
     BIRDS_FLY_UP,
     DEER,
+    PHEASANT,
     FOX,
     HARE,
     KEEP_FROM_MONSTERS,
@@ -151,3 +152,17 @@ def test_one_deer_takes_fright_and_the_whole_herd_runs():
     wild = Wildlife(animals=herd)
     wild.pass_time(game.local, {1: (x, y)}, 10, DAYTIME, np.random.default_rng(1))
     assert all(deer.scared > 0 for deer in herd)
+
+
+def test_a_pheasant_sits_tight_and_then_bursts_up():
+    screen = screen_in_the_forest()
+    game = screen.game
+    alone_with(screen)
+    x, y = game.hero.place
+    pheasant = Animal(PHEASANT, x + 4, y, home=(x + 4, y), group=1)
+    wild = Wildlife(animals=[pheasant])
+    dice = np.random.default_rng(1)
+    wild.pass_time(game.local, {1: (x, y)}, 100, DAYTIME, dice)
+    assert pheasant in wild.animals  # four cells away it stays where it is
+    wild.pass_time(game.local, {1: (x + 2, y)}, 100, DAYTIME, dice)
+    assert pheasant not in wild.animals and wild.flights[0].way == (1, 0)

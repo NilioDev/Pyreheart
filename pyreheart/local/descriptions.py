@@ -119,6 +119,7 @@ ANIMAL_WORDS = {
     "Lynx": "A lynx, grey and spotted. You see it only because it lets you.",
     "Owl": "An owl in the dark of a tree. Its eyes follow you.",
     "Rat": "A rat, fat on what lies here. It is not afraid of the dead.",
+    "Pheasant": "A pheasant, copper and green, pecking in the grass. It sits tight until the last moment.",
 }
 CARCASS_WORDS = "What a {hunter} left of a {prey}. Flies already, and the crows will come."
 

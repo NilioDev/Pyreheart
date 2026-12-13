@@ -39,9 +39,9 @@ TESTS = (
     PlayTest(
         "Animals",
         (
-            "Deer d, elk e, boars b, ibex i, hares h, foxes f, lynx l, owls o, rats r. Each forest has its own.",
+            "Deer d, elk e, boars b, ibex i, hares h, foxes f, lynx l, owls o, rats r, pheasants p.",
             "Ibex and lynx on a pine ridge, elk in wet hollows, owls in an ancient forest, rats at bones and graves.",
-            "They flee when you come close; when one deer takes fright, the herd runs.",
+            "They flee when you come close; when one deer takes fright, the herd runs. A pheasant bursts up.",
             "Press L on one: what it is and what it does. Too many, too few? Do they show well?",
         ),
     ),
