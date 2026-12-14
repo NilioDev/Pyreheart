@@ -99,6 +99,9 @@ class Landscape:
     pinnacles: float | None = None
     # ... and this many round sinkholes of deep water lie in the region.
     sinkholes: int = 0
+    # Cloud hangs between the trees all day this thick (0.0 none to 1.0, as the mist of the weather):
+    # it takes sight away like mist does.
+    mist: float = 0.0
 
 
 _OAKS_AND_BIRCHES = ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8))
@@ -188,7 +191,7 @@ JUNGLE = {
         broadleaved=((TreeKind.IRONWOOD, 40), (TreeKind.TREE_FERN, 34), (TreeKind.STRANGLER_FIG, 20), (TreeKind.KAPOK, 6)),
         needles=((TreeKind.TREE_FERN, 70), (TreeKind.PALM, 30)), needle_patches=0.2, clearings=4, relief=1.5,
         rocks=0.2, drops_from=0.024, moss=0.7, ferns=0.6, brambles=0.2, heather=0.1, tall_grass=0.0,
-        places=((CAVE, 4), (STONE_CIRCLE, 3), (DOLMEN, 3), (FALLEN_STATUE, 2), (TOTEMS, 2)),
+        places=((CAVE, 4), (STONE_CIRCLE, 3), (DOLMEN, 3), (FALLEN_STATUE, 2), (TOTEMS, 2)), mist=0.5,
     ),
     Character.BROKEN_JUNGLE: Landscape(
         spacing=6, tree_share=0.72,

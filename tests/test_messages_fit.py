@@ -53,7 +53,7 @@ def test_what_a_kind_of_creature_brings_into_a_message_fits():
         told = [f"The {name} {kind.call}"] if kind.call else []
         if kind.heavy_blow is not None:
             weapon = kind.heavy_blow.weapon
-            told += [f"The {name} raises its {weapon}.", f"The {name}'s {weapon} hits the ground."]
+            told += [f"The {name} raises its {weapon}.", f"The {name}'s {weapon} misses."]
         if kind.shot is not None:
             told.append(f"The {name} {kind.shot.reloads}.")
         told += [f"The {name}'s chant finds nobody.", f"The {name} moves freely again.", f"The {name} bleeds to death."]

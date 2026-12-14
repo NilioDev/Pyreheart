@@ -101,3 +101,17 @@ def test_in_the_jungle_the_vultures_come_and_the_monkeys_give_the_alarm(jungles)
     names = {animal.kind.name for animal in wild.animals}
     assert names & {"Tapir", "Peccary", "Agouti", "Howler monkey", "Macaw"}
     assert not names & {"Deer", "Elk", "Fox", "Hare"}
+
+
+def test_in_the_jungle_the_monsters_wear_another_skin(jungles):
+    from pyreheart.game.creatures import JUNGLE_SKINS
+    from pyreheart.game.encounters import monsters_of
+
+    monsters = monsters_of(jungles[Character.DEEP_JUNGLE], np.random.default_rng(1))
+    names = {monster.kind.name for monster in monsters}
+    assert names == {"Shrike", "Knell", "Fevered", "Swollen"}
+    # The same monsters underneath: only the look and the words differ.
+    for forest_kind, jungle_kind in JUNGLE_SKINS.items():
+        assert (jungle_kind.life, jungle_kind.step_ticks, jungle_kind.damage) == (
+            forest_kind.life, forest_kind.step_ticks, forest_kind.damage,
+        )

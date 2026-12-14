@@ -98,7 +98,7 @@ def test_whoever_steps_off_the_cells_is_missed(world):
         game.wait()
         game.step(*step)  # the last action before it lands
         assert game.hero.life == PLAYER.life and game.raised == []
-        assert game.messages[-1] == "The troll's club hits the ground."
+        assert game.messages[-1] == "The troll's club misses."
         assert [event.cells for event in landed] == [CELLS] and landed[0].attacker is troll
     assert troll.next_to(*game.hero.place)
 

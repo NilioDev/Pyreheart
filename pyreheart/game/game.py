@@ -72,6 +72,7 @@ from pyreheart.game.weather import (
 from pyreheart.game.wetness import wetness_at
 from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
+from pyreheart.local.landscape import Character, landscape_of
 from pyreheart.local.local_map import WATER, Ground, walking_graph
 from pyreheart.local.sight import (
     DAY_SIGHT, FIRE_SEEN_FROM, FIRE_SHOWS_BELOW_DAYLIGHT, NOTICE_SIGHT, field_of_view, line_of_fire, sight_radius, weather_sight,
@@ -970,7 +971,7 @@ class Game:
             self.blow(attacker, creature, blow.heavy)
         seen = self.local_visible[attacker.x, attacker.y] or any(self.local_visible[cell] for cell in blow.cells)
         if not struck and seen:
-            self._tell_again(f"The {attacker.kind.name.lower()}'s {blow.heavy.weapon} hits the ground.")
+            self._tell_again(f"The {attacker.kind.name.lower()}'s {blow.heavy.weapon} misses.")
 
     def actions_before(self, coming: RaisedBlow | Chant) -> int:
         """How many ordinary actions the player still has before a raised blow lands, or a chant is done.
@@ -1337,7 +1338,10 @@ class Game:
         """The share of sight the weather leaves where the player is: 1.0 clear, down to a half (see sight.py)."""
         weather = self.weather_here
         storm = max(float(weather.sandstorm[0, 0]), float(weather.blizzard[0, 0]))
-        return weather_sight(float(weather.mist[0, 0]), float(weather.rain[0, 0]), storm)
+        mist = float(weather.mist[0, 0])
+        if self.on_local_map:
+            mist = max(mist, landscape_of(Character(self.local.character)).mist)  # a cloud forest lies in the cloud
+        return weather_sight(mist, float(weather.rain[0, 0]), storm)
 
     @property
     def sight_here(self) -> int:

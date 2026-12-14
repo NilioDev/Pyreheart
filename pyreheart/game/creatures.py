@@ -41,7 +41,7 @@ that takes a few beats. Everyone can see a chant, and it can be broken:
 when the shaman loses life while it chants, the chant is lost.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from pyreheart.game.timeline import TICKS_PER_BEAT
@@ -230,6 +230,24 @@ SHAMAN = Kind(
 )  # fmt: skip
 # When its chant is broken, a shaman needs this long to collect itself.
 CHANT_BROKEN_TICKS = TICKS_PER_BEAT
+
+# In the jungle the four do the same, in another skin and under another name.
+# A shrike (a butcherbird) as high as a man, that cannot fly: it hunts in a
+# flock and hangs what it kills on the thorns.
+SHRIKE = replace(WOLF, name="Shrike", letter="s", colour=(206, 190, 168), blow="tears at", call="calls its flock.")
+# An old, bald bird with a throat like a bell: its song is the chant.
+KNELL = replace(SHAMAN, name="Knell", letter="k", colour=(170, 220, 200), blow="pecks", call="tolls for its flock.")
+# A marksman of the lost inland column of the expedition, mad with fever.
+FEVERED = replace(
+    ARCHER, name="Fevered", letter="f", colour=(220, 206, 120), call="shrieks for help.",
+    shot=replace(ARCHER.shot, weapon="musket", reloads="rams a ball home"),
+)  # fmt: skip
+# A giant, swollen with water, that drags a ship's anchor on a chain.
+SWOLLEN = replace(
+    TROLL, name="Swollen", letter="S", colour=(186, 176, 160), call="bellows for its camp.",
+    heavy_blow=replace(TROLL.heavy_blow, weapon="anchor"),
+)  # fmt: skip
+JUNGLE_SKINS = {WOLF: SHRIKE, SHAMAN: KNELL, ARCHER: FEVERED, TROLL: SWOLLEN}
 
 
 def _normal_speeds() -> dict[Speed, int]:

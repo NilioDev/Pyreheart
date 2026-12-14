@@ -156,6 +156,10 @@ MONSTER_WORDS = {
     "Archer": "An archer in rags. It keeps its distance and waits for a clear shot.",
     "Troll": "A troll, huge and slow. You see its heavy blow coming, if you look.",
     "Shaman": "A shaman, muttering. Break its chant before it ends.",
+    "Shrike": "A shrike as high as a man, that cannot fly. Its flock hangs what it kills on thorns.",
+    "Knell": "A knell, old and bald, its throat a bell. Break its song before it ends.",
+    "Fevered": "One of the lost column, burning with fever. It still knows how to aim.",
+    "Swollen": "A swollen giant, dragging an anchor. You see its blow coming, if you look.",
 }
 
 ANIMAL_WORDS = {

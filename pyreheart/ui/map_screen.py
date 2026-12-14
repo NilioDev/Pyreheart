@@ -41,12 +41,13 @@ from pyreheart.game.weather import Weather, weather_at
 from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
-from pyreheart.local.landscape import CHARACTER_NAMES, Character
+from pyreheart.local.landscape import CHARACTER_NAMES, JUNGLE_CHARACTERS, Character
 from pyreheart.local import descriptions as about
 from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
+from pyreheart.render.local_jungle import drips_only, paint_cloud, paint_night_life
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_sun import sun_at
 from pyreheart.render.local_water import paint_water
@@ -737,11 +738,20 @@ class MapScreen:
         )  # fmt: skip
         # First the weather, then the light: at night the rain is dark too.
         frame = self._weather_frame()
+        jungle = local.character in JUNGLE_CHARACTERS
+        before_the_rain = console.rgb.copy() if jungle else None
         weather = paint_local_weather(
             console, self.world, local, game.weather_here, self.local_camera_x,
             self.local_camera_y, area.x, area.y, area.width, area.height, frame,
             wetness=game.wetness_here,
         )  # fmt: skip
+        if jungle:
+            # Under the roof of a jungle the rain only drips; in a cloud forest the cloud hangs in the trees.
+            drips_only(
+                console, before_the_rain, local, self.local_camera_x, self.local_camera_y,
+                area.x, area.y, area.width, area.height,
+            )  # fmt: skip
+            paint_cloud(console, local, self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height)
         # A monster a ball of fire is still flying to is shown where the ball will find it, by the look of the ball.
         held = self.combat_look.held()
         monsters = [monster for monster in game.monsters_in_sight if monster not in held]
@@ -754,6 +764,12 @@ class MapScreen:
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
             game.clock, self.combat_look.lights(fires, alight, campfires), sight=game.sight_here,
         )  # fmt: skip
+        if jungle:
+            # At night the fungi glow and the fireflies blink: they show in the dark.
+            paint_night_life(
+                console, local, game.local_visible, game.daylight_here, self.local_camera_x, self.local_camera_y,
+                area.x, area.y, area.width, area.height, self._real_time() if self.animate else 0.0,
+            )  # fmt: skip
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
             area.x, area.y, frame, flashes=self.animate,
