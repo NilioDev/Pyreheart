@@ -31,6 +31,7 @@ def biome_of(
         np.full(shape, rainfall, dtype=np.float32),
         np.full(shape, flow, dtype=np.float32),
         is_lake,
+        open_patches=False,
     )
     return Biome(int(biomes[2, 2]))
 
@@ -166,7 +167,7 @@ def test_known_biomes_do_not_change_by_accident():
     """Seed 1 must keep giving exactly these biomes (see the note in test_worldgen)."""
     world = generate_world(1)
     code = hashlib.sha256(world.biome.tobytes()).hexdigest()[:16]
-    assert code == "1f1fcaf995466724"
+    assert code == "807c9e2471b3a1e7"
 
 
 def test_pack_ice_runs_on_beyond_the_map_without_a_seam():

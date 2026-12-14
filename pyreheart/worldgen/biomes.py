@@ -143,7 +143,7 @@ WINDY_COAST_PATCHES = 0.0  # share of those coasts that is heath, as above
 # land is mostly forest with bogs; meadows and heath are old clearings, made
 # by a people long gone. ``fractal_noise`` lies roughly between -1.0 and 1.0;
 # the higher a threshold, the fewer and smaller the patches.
-PATCH_SIZE = 5.5  # in regions: the bigger, the larger the patches
+PATCH_SIZE = 10.0  # in regions: the bigger, the larger and calmer the patches
 MEADOW_PATCHES = 0.21  # temperate land: grass
 HEATH_LOWLAND_PATCHES = 0.17  # temperate land: heath
 BOG_PATCHES = 0.02  # cold land: bog between the trees
@@ -166,11 +166,13 @@ def generate_biomes(
     flow: np.ndarray,
     lake: np.ndarray,
     latitude: np.ndarray | None = None,
+    open_patches: bool = True,
 ) -> np.ndarray:
     """Return the biome of every region, as the numbers of ``Biome``.
 
     ``latitude`` (0.0 warm end, 1.0 pole) places maquis and windy heath; a
-    small hand-made world without it gets neither.
+    small hand-made world without it gets neither. ``open_patches`` False
+    leaves out the patches of open land, so the plain rules can be seen.
     """
     is_sea = elevation <= 0.0
     moisture = rainfall / (THIRST_PER_DEGREE * np.maximum(temperature, 0.0) + THIRST_ALWAYS)
@@ -235,7 +237,7 @@ def generate_biomes(
     def patches(label: str) -> np.ndarray:
         return fractal_noise(xs / PATCH_SIZE, ys / PATCH_SIZE, derive_seed(seed, label), 3)
 
-    rules += [
+    rules += [] if not open_patches else [
         (temperate & flat_low & (patches("meadows") > MEADOW_PATCHES), Biome.GRASSLAND),
         (temperate & flat_low & (patches("old clearings") > HEATH_LOWLAND_PATCHES), Biome.HEATH),
         (cold & flat_low & (patches("bogs") > BOG_PATCHES), Biome.BOG),
