@@ -42,19 +42,20 @@ from dataclasses import replace
 import numpy as np
 
 from pyreheart.local.brief import brief_of
+from pyreheart.local.karst import dig_sinkholes, grow_plank_roots, raise_pinnacles
 from pyreheart.local.height import lay_drops_and_rocks, lay_height, open_the_way, without_small_pieces
 from pyreheart.local.landscape import Landscape, landscape_of
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, Ground, LocalMap
 from pyreheart.local.paths import lay_trails, trail_crossings
 from pyreheart.local.places import BONES, CROWN_REACH, ROOM, lay_places
 from pyreheart.local.plants import lay_plants
-from pyreheart.local.trees import CROWNS, Tree, TreeKind
+from pyreheart.local.trees import CROWNS, Tree, TreeKind, crown_reach
 from pyreheart.local.water import lay_water
 from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
 
-ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
+ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE})
 
 # A deep forest grows this many cells closer together than an ordinary forest of the same character.
 DEEPER = 1
@@ -68,9 +69,13 @@ SHORTEST_STUMP = 3  # a piece of a drop shorter than this, left over at the end,
 WALL_STANDING = 0.72
 CAMP_RADIUS = 6  # how wide the clearing around the campfire is
 TRODDEN_AT_ARRIVAL = 3  # no plants grow this close to where the player arrives
-# No trunk stands closer to the campfire than this. The widest crown reaches three cells
-# from its trunk: so no crown hangs over the fire, or over those who stand around it.
+# No trunk stands closer to the campfire than this. The crowns of a forest reach no more
+# than four cells from their trunk, most of them three: so no crown hangs over the fire,
+# or over those who stand around it.
 CAMP_NO_TRUNK_WITHIN = 6
+# Where wider crowns grow (the giants of the jungle), the camp and the places with a story
+# keep more room free of trunks: as many cells more as the widest crown reaches beyond this.
+FOREST_CROWN_REACH = 3
 # The camp lies this far from where the player arrives: at least, at most.
 # Whoever lives there does not see the player come.
 CAMP_FROM_ARRIVAL = (30, 46)
@@ -144,7 +149,9 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
 
     camp = _place_camp(seed, size, from_water, arrival_centre, ruin_centre)
     _clear(ground, keep_open, xs, ys, camp, CAMP_RADIUS, seed + 199)
-    keep_open[np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_NO_TRUNK_WITHIN] = True
+    widest = crown_reach(kind for kind, _ in landscape.broadleaved + landscape.needles)
+    wider = 0 if widest <= FOREST_CROWN_REACH + 1 else widest - FOREST_CROWN_REACH
+    keep_open[np.maximum(np.abs(xs - camp[0]), np.abs(ys - camp[1])) <= CAMP_NO_TRUNK_WITHIN + wider] = True
     _build_camp(ground, camp)
 
     # The places with a story; bones near the camp warn that it is close.
@@ -156,7 +163,7 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
         from_place = np.hypot(xs - place.x, ys - place.y)
         near_a_place |= from_place <= ROOM[place.kind]
         if place.kind != BONES:  # bones may lie under the trees
-            keep_open |= from_place <= ROOM[place.kind] + CROWN_REACH
+            keep_open |= from_place <= ROOM[place.kind] + CROWN_REACH + wider
     keep_open |= near_a_place
 
     # 5. Trails: from the arrival clearing to the camp, both doors of the ruin, and over the edge.
@@ -166,9 +173,12 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     goals += trail_crossings(world, region_x, region_y, size)
     trails = lay_trails(ground, height, arrival_centre, goals, world_x, world_y, world.seed)
     keep_open |= trails
+    # On limestone the ground has fallen in here and there: round sinkholes. No tree grows in one.
+    keep_open |= dig_sinkholes(ground, keep_open, landscape, xs, ys, seed)
 
     # 6. Trees.
     trees = _plant_trees(ground, keep_open, thickness, landscape, world_x, world_y, seed, thickness_seed)
+    grow_plank_roots(ground, keep_open, trees)
 
     # 7. Fallen trees and bushes.
     _fell_trees(ground, keep_open, seed)
@@ -184,6 +194,8 @@ def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
     lay_plants(
         ground, keep_open | trodden, trodden, canopy, height, from_water, landscape, world_x, world_y, world.seed
     )
+    # On limestone, grey pinnacles stand up between the trees.
+    raise_pinnacles(ground, keep_open | trodden, landscape, world_x, world_y, world.seed)
 
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     arrival = _nearest_open(ground, arrival_centre)

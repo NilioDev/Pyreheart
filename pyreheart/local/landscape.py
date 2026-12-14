@@ -31,6 +31,13 @@ class Character(IntEnum):
     WET_HOLLOW = 2  # low and wet: thick with birches, few rocks
     OPEN_WOOD = 3  # at the edge of open land: old oaks with meadows between them
     ANCIENT = 4  # deep inside a great forest: old trees, close together
+    # The jungle.
+    DEEP_JUNGLE = 5  # the closed roof, far from anything: twilight and leaf litter
+    RIVER_JUNGLE = 6  # a river of the world runs through it: brown water, sandbanks, a green wall on the banks
+    DROWNED_FOREST = 7  # low and wet: black pools under the trees, palms in the water
+    CLOUD_FOREST = 8  # high in the hills: tree ferns and moss in the mist
+    BROKEN_JUNGLE = 9  # beside open land: gaps, young trees, thickets of lianas and cane
+    KARST = 10  # limestone: grey pinnacles between the trees, round sinkholes of black water, caves
 
 
 CHARACTER_NAMES = {
@@ -39,7 +46,14 @@ CHARACTER_NAMES = {
     Character.WET_HOLLOW: "Wet hollow",
     Character.OPEN_WOOD: "Open wood",
     Character.ANCIENT: "Ancient forest",
+    Character.DEEP_JUNGLE: "Deep jungle",
+    Character.RIVER_JUNGLE: "River jungle",
+    Character.DROWNED_FOREST: "Drowned forest",
+    Character.CLOUD_FOREST: "Cloud forest",
+    Character.BROKEN_JUNGLE: "Broken jungle",
+    Character.KARST: "Karst jungle",
 }
+JUNGLE_CHARACTERS = frozenset(range(Character.DEEP_JUNGLE, Character.KARST + 1))
 
 
 @dataclass(frozen=True)
@@ -81,6 +95,10 @@ class Landscape:
         (GALLOWS, 3), (GRAVES, 3), (BURNT_HUT, 3), (STONE_CIRCLE, 2), (BATTLEFIELD, 2), (FALLEN_STATUE, 2),
         (OLD_WELL, 2), (STRUCK_TREE, 2), (TOTEMS, 1),
     )  # fmt: skip
+    # Limestone: grey pinnacles stand where a soft noise lies above this (None: no pinnacles; see karst.py) ...
+    pinnacles: float | None = None
+    # ... and this many round sinkholes of deep water lie in the region.
+    sinkholes: int = 0
 
 
 _OAKS_AND_BIRCHES = ((TreeKind.OAK, 45), (TreeKind.OLD_OAK, 25), (TreeKind.BIRCH, 22), (TreeKind.BEECH, 8))
@@ -129,6 +147,69 @@ FOREST = {
 }  # fmt: skip
 
 
+_ROOF = ((TreeKind.IRONWOOD, 62), (TreeKind.STRANGLER_FIG, 22), (TreeKind.KAPOK, 9), (TreeKind.TREE_FERN, 7))
+_PALMS = ((TreeKind.PALM, 70), (TreeKind.TREE_FERN, 20), (TreeKind.IRONWOOD, 10))
+_OLD_STONES = (
+    (STONE_CIRCLE, 3), (FALLEN_STATUE, 4), (TOTEMS, 4), (GRAVES, 2), (CAVE, 2), (DOLMEN, 2), (OLD_WELL, 2),
+)  # fmt: skip
+
+# The jungle: the inverse of a forest. Under the closed roof the floor is bare
+# leaf litter (``ferns``, ``brambles`` and the rest grow where light reaches it);
+# the thicket is where the roof opens. The palms take the place of the needle
+# trees: they grow in patches.
+JUNGLE = {
+    Character.DEEP_JUNGLE: Landscape(
+        spacing=4, tree_share=0.97, broadleaved=_ROOF, needles=_PALMS, needle_patches=0.62, clearings=3,
+        relief=0.8, rocks=0.06, drops_from=0.026,
+        moss=0.3, ferns=0.3, brambles=0.3, heather=0.0, tall_grass=0.0, places=_OLD_STONES,
+    ),
+    Character.RIVER_JUNGLE: Landscape(
+        spacing=4, tree_share=0.93,
+        broadleaved=(
+            (TreeKind.IRONWOOD, 50), (TreeKind.STRANGLER_FIG, 20), (TreeKind.KAPOK, 6), (TreeKind.TRUMPET_TREE, 14),
+            (TreeKind.TREE_FERN, 10),
+        ),
+        needles=_PALMS, needle_patches=0.3, clearings=4, relief=0.6, rocks=0.03, drops_from=None,
+        moss=0.2, ferns=0.4, brambles=0.45, heather=0.12, tall_grass=0.5,
+        places=((BURNT_HUT, 3), (GRAVES, 3), (TOTEMS, 3), (BATTLEFIELD, 2), (FALLEN_STATUE, 2), (PLAGUE_PIT, 2)),
+    ),
+    Character.DROWNED_FOREST: Landscape(
+        spacing=5, tree_share=0.9,
+        broadleaved=(
+            (TreeKind.IRONWOOD, 45), (TreeKind.STRANGLER_FIG, 30), (TreeKind.MORICHE_PALM, 15), (TreeKind.TREE_FERN, 10),
+        ),
+        needles=((TreeKind.MORICHE_PALM, 60), (TreeKind.PALM, 25), (TreeKind.TREE_FERN, 15)),
+        needle_patches=0.2, clearings=3, relief=0.35, rocks=0.0, drops_from=None, pools=-0.004,
+        moss=0.6, ferns=0.4, brambles=0.3, heather=0.0, tall_grass=0.2,
+        places=((DROWNED_CHAPEL, 4), (PLAGUE_PIT, 2), (TOTEMS, 3), (GRAVES, 2), (BURNT_HUT, 2)),
+    ),
+    Character.CLOUD_FOREST: Landscape(
+        spacing=5, tree_share=0.88,
+        broadleaved=((TreeKind.IRONWOOD, 40), (TreeKind.TREE_FERN, 34), (TreeKind.STRANGLER_FIG, 20), (TreeKind.KAPOK, 6)),
+        needles=((TreeKind.TREE_FERN, 70), (TreeKind.PALM, 30)), needle_patches=0.2, clearings=4, relief=1.5,
+        rocks=0.2, drops_from=0.024, moss=0.7, ferns=0.6, brambles=0.2, heather=0.1, tall_grass=0.0,
+        places=((CAVE, 4), (STONE_CIRCLE, 3), (DOLMEN, 3), (FALLEN_STATUE, 2), (TOTEMS, 2)),
+    ),
+    Character.BROKEN_JUNGLE: Landscape(
+        spacing=6, tree_share=0.72,
+        broadleaved=(
+            (TreeKind.IRONWOOD, 34), (TreeKind.TRUMPET_TREE, 30), (TreeKind.STRANGLER_FIG, 16), (TreeKind.PALM, 14),
+            (TreeKind.KAPOK, 6),
+        ),
+        needles=_PALMS, needle_patches=0.1, clearings=6, relief=0.8, rocks=0.08, drops_from=0.025, grass=0.35,
+        moss=0.1, ferns=0.35, brambles=0.4, heather=0.2, tall_grass=0.4,
+        places=((BURNT_HUT, 4), (BATTLEFIELD, 3), (GRAVES, 3), (OLD_WELL, 2), (TOTEMS, 2), (STONE_CIRCLE, 1)),
+    ),
+    Character.KARST: Landscape(
+        spacing=4, tree_share=0.92, broadleaved=_ROOF, needles=_PALMS, needle_patches=0.7, clearings=3,
+        relief=1.1, rocks=0.1, drops_from=0.024,
+        moss=0.4, ferns=0.35, brambles=0.25, heather=0.0, tall_grass=0.0,
+        places=((CAVE, 6), (STONE_CIRCLE, 2), (FALLEN_STATUE, 3), (TOTEMS, 3), (GRAVES, 2)),
+        pinnacles=0.2, sinkholes=3,
+    ),
+}  # fmt: skip
+
+
 def landscape_of(character: Character) -> Landscape:
-    """The ingredients of a forest of this character."""
-    return FOREST[character]
+    """The ingredients of a forest or a jungle of this character."""
+    return JUNGLE[character] if character in JUNGLE_CHARACTERS else FOREST[character]

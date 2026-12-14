@@ -8,11 +8,13 @@ from pyreheart.game import Game
 from pyreheart.game.creatures import Mood
 from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
+from pyreheart.local.brief import FORESTS
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, WATER
-from pyreheart.ui.map_screen import MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
+from pyreheart.ui.map_screen import LOCATION_PANEL, MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.biomes import Biome
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +24,7 @@ def world():
 
 def forest_regions(world, count):
     """A spread of forest regions of a world, to test more than one map."""
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS]))
     assert len(xs) >= count, "world 1 has too few forests"
     picks = np.linspace(0, len(xs) - 1, count).astype(int)
     return [(int(xs[i]), int(ys[i])) for i in picks]
@@ -99,18 +101,22 @@ def test_every_trunk_is_a_tree_and_no_two_trunks_touch(world):
 def game_in_a_forest():
     """A new game in world 1, with the player put down in the forest nearest the start."""
     game = Game.new(1, weather_number=1)
-    xs, ys = np.nonzero(np.isin(game.world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(np.isin(game.world.biome, [int(biome) for biome in FORESTS]))
     nearest = int(((xs - game.player_x) ** 2 + (ys - game.player_y) ** 2).argmin())
     game.player_x, game.player_y = int(xs[nearest]), int(ys[nearest])
     return game
 
 
-def test_only_forests_can_be_entered():
+def test_only_forests_and_jungles_can_be_entered():
     game = Game.new(1, weather_number=1)  # the journey begins in the jungle
+    assert can_be_entered(game.world, game.player_x, game.player_y)
+    assert ENTERABLE_BIOMES == {Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE}
+    xs, ys = np.nonzero(game.world.biome == int(Biome.GRASSLAND))
+    game.player_x, game.player_y = int(xs[0]), int(ys[0])
     assert not can_be_entered(game.world, game.player_x, game.player_y)
     message = game.enter_region()
     assert not game.on_local_map
-    assert "Find a forest" in message
+    assert "Find a wood" in message
 
 
 def test_entering_a_forest_puts_the_player_on_its_local_map():
@@ -254,7 +260,10 @@ def test_the_location_panel_names_the_crown_overhead_with_the_right_article():
             seen.add(crown.name)
             screen.look = (x, y)
             article = "an" if crown.name[0] in "AEIOU" else "a"
-            assert screen._location_lines()[1] == f"Under {article} {crown.name.lower()}"
+            line = f"Under {article} {crown.name.lower()}"
+            if len(line) > LOCATION_PANEL.inner.width - 2:
+                line = f"Under {crown.name.lower()}"  # too long for the panel: the article goes
+            assert screen._location_lines()[1] == line
     assert any(name[0] in "AEIOU" for name in seen), "no tree in this forest starts with a vowel"
 
 

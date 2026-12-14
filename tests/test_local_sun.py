@@ -5,7 +5,7 @@ import pytest
 
 from pyreheart.game.clock import Clock
 from pyreheart.local import generate_forest
-from pyreheart.local.forest import ENTERABLE_BIOMES
+from pyreheart.local.brief import FORESTS
 from pyreheart.render.local_season import SUMMER
 from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns, sun_at
 from pyreheart.render.local_view import local_cells
@@ -23,7 +23,7 @@ def world():
 
 @pytest.fixture(scope="module")
 def place(world):
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS]))
     return int(xs[0]), int(ys[0])
 
 

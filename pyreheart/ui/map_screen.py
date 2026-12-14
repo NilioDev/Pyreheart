@@ -38,11 +38,12 @@ from pyreheart.game.sun import daylight_now
 from pyreheart.game.timeline import beats
 from pyreheart.game.travel import can_enter, minutes_to_cross
 from pyreheart.game.weather import Weather, weather_at
+from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
 from pyreheart.local.landscape import CHARACTER_NAMES, Character
 from pyreheart.local import descriptions as about
-from pyreheart.local.local_map import GROUND_NAMES, Ground
+from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
@@ -119,7 +120,7 @@ LOOK_TEXT = (24, 10, 0)
 LOOK_BACK = (255, 128, 40)
 
 KEY_HELP = [
-    "Arrows walk  . wait  Enter forest",
+    "Arrows walk  . wait  Enter walk in",
     "Tab map view  N new world  M log",
     "F1 tests  F11 fullscreen  Esc quit",
 ]
@@ -1175,7 +1176,7 @@ class MapScreen:
         temperature = float(temperature_now(world, self.game.clock.year_phase)[x, y])
         terrain = describe_terrain(world, x, y)
         if can_be_entered(self.game.world, x, y):
-            # A forest says what kind of forest it is.
+            # A forest or a jungle says what kind it is.
             terrain = CHARACTER_NAMES[brief_of(self.game.world, x, y).character]
         return [
             terrain,
@@ -1201,15 +1202,21 @@ class MapScreen:
             first, second = tree.name, "Trunk"
         elif corpse is not None:
             what = "Burnt" if corpse.burnt else "Dead"
-            first, second = f"{what} {corpse.kind.name.lower()}", GROUND_NAMES[local.ground_at(x, y)]
+            first, second = f"{what} {corpse.kind.name.lower()}", about.ground_name(local, local.ground_at(x, y))
         else:
-            first = GROUND_NAMES[local.ground_at(x, y)]
+            first = about.ground_name(local, local.ground_at(x, y))
             second = ""
             if game.burns_at((x, y)) and game.local_visible[x, y]:
                 second = "On fire"
             elif crown is not None:
                 article = "an" if crown.name[0] in "AEIOU" else "a"
-                second = f"Under {article} {crown.name.lower()}"
+                name = crown.name.lower()
+                # As much as fits in the panel: a long name loses its article, and then the "Under".
+                fits = LOCATION_PANEL.inner.width - 2
+                second = next(
+                    (line for line in (f"Under {article} {name}", f"Under {name}") if len(line) <= fits),
+                    crown.name,
+                )
         return [
             first,
             second,
@@ -1364,14 +1371,14 @@ class MapScreen:
             return monster.kind.name, about.MONSTER_WORDS.get(monster.kind.name, ""), ""
         wild = game.wildlife if in_sight else None
         animal = wild.animal_at(x, y) if wild is not None else None
-        if animal is not None and (animal.kind.name != "Owl" or game.part_of_day in animal.kind.about):
+        if animal is not None and (animal.kind.likes != IN_A_TREE or game.part_of_day in animal.kind.about):
             return f"{animal.kind.name}, {animal.doing}", about.ANIMAL_WORDS[animal.kind.name], ""
         carcass = wild.carcass_at(x, y) if wild is not None else None
         if carcass is not None:
             words = about.CARCASS_WORDS.format(hunter=carcass.hunter.lower(), prey=carcass.prey.lower())
             return "Remains", words, ""
         if (x, y) == (game.local_x, game.local_y):
-            name, words = "You", "You stand on " + GROUND_NAMES[ground].lower() + "."
+            name, words = "You", "You stand on " + about.ground_name(local, ground).lower() + "."
             return name, words, about.what_it_does(ground)
         corpse = game.corpse_at(x, y)
         if corpse is not None:
@@ -1382,8 +1389,8 @@ class MapScreen:
             name, words = tree.name, about.TREE_WORDS[tree.kind]
             if ground == Ground.TRUNK:
                 return name, words, about.what_it_does(ground)
-            return name, words, f"{about.UNDER_A_CROWN} {GROUND_NAMES[ground].lower()}."
-        name, words = GROUND_NAMES[ground], about.GROUND_WORDS[ground]
+            return name, words, f"{about.UNDER_A_CROWN} {about.ground_name(local, ground).lower()}."
+        name, words = about.ground_name(local, ground), about.ground_words(local, ground)
         place = about.place_at(local.places, x, y)
         if place is not None and ground in PLAIN_GROUND:
             # Open ground inside a place with a story tells the story of the place.

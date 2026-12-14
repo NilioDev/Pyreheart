@@ -8,7 +8,8 @@ it, gives cover or slows a step. That last part comes from ``GROUND_RULES``,
 so it always tells the truth.
 """
 
-from pyreheart.local.local_map import GROUND_RULES, Ground
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
+from pyreheart.local.local_map import GROUND_NAMES, GROUND_RULES, Ground, LocalMap
 from pyreheart.local.places import (
     BATTLEFIELD,
     BONES,
@@ -73,7 +74,48 @@ GROUND_WORDS = {
     Ground.WELL: "An old well. A stone dropped in makes no sound.",
     Ground.CHARRED_TRUNK: "A tree split by lightning and burnt black inside.",
     Ground.CAPSTONE: "A great flat stone on three others: an old tomb. Older than any name.",
+    Ground.PINNACLE: "A pinnacle of grey limestone, sharp as a blade at the top. Nobody sees past it.",
+    Ground.PLANK_ROOT: "A root of the kapok, standing out from the trunk like a wall. Good cover.",
 }
+
+# In the jungle some ground is something else than in a forest (see JUNGLE_GROUND in local_view.py).
+JUNGLE_NAMES = {
+    Ground.UNDERGROWTH: "Leaf litter",
+    Ground.GRASS: "Young growth",
+    Ground.BRAMBLES: "Lianas",
+    Ground.HEATHER: "Flowers",
+    Ground.TALL_GRASS: "Cane",
+}
+JUNGLE_WORDS = {
+    Ground.UNDERGROWTH: "Dead leaves, brown and damp, over roots. Little grows in the twilight under the roof.",
+    Ground.GRASS: "Where the sun reaches the floor, everything grows at once.",
+    Ground.BRAMBLES: "Lianas and creepers, hanging and tangled. Pushing through takes time.",
+    Ground.HEATHER: "Red and orange flowers in the light of a gap. Something buzzes in them.",
+    Ground.TALL_GRASS: "Cane higher than a man. You hear it rattle before you see what moves in it.",
+}
+# Where the river is brown with silt, the ford is a sandbank.
+SANDBANKS = frozenset((Character.DEEP_JUNGLE, Character.RIVER_JUNGLE, Character.BROKEN_JUNGLE))
+SANDBANK = "Sandbank"
+SANDBANK_WORDS = "A bank of pale sand in the brown water: the place to cross."
+
+
+def ground_name(local: LocalMap, ground: Ground) -> str:
+    """The name of a kind of ground on this map: in a jungle some ground has another name."""
+    if local.character in SANDBANKS and ground == Ground.STEPPING_STONES:
+        return SANDBANK
+    if local.character in JUNGLE_CHARACTERS and ground in JUNGLE_NAMES:
+        return JUNGLE_NAMES[ground]
+    return GROUND_NAMES[ground]
+
+
+def ground_words(local: LocalMap, ground: Ground) -> str:
+    """What the player is told about a kind of ground on this map, when they look closer."""
+    if local.character in SANDBANKS and ground == Ground.STEPPING_STONES:
+        return SANDBANK_WORDS
+    if local.character in JUNGLE_CHARACTERS and ground in JUNGLE_WORDS:
+        return JUNGLE_WORDS[ground]
+    return GROUND_WORDS[ground]
+
 
 TREE_WORDS = {
     TreeKind.OAK: "An oak, broad and gnarled. Its crown hides what is below.",
@@ -83,6 +125,13 @@ TREE_WORDS = {
     TreeKind.PINE: "A pine, its crown flat and high. It hides what is below.",
     TreeKind.SPRUCE: "A spruce, dark and dense. It hides what is below.",
     TreeKind.TALL_SPRUCE: "A tall spruce, its top lost against the sky. It hides what is below.",
+    TreeKind.IRONWOOD: "An ironwood, dark and closed. Its crown is part of the roof that keeps out the sun.",
+    TreeKind.STRANGLER_FIG: "A strangler fig. It grew around another tree until nothing of that tree was left.",
+    TreeKind.KAPOK: "A kapok, a giant above the roof. Its roots stand out from the trunk like walls.",
+    TreeKind.TREE_FERN: "A tree fern, higher than a man. You see through its fronds.",
+    TreeKind.PALM: "A palm, its fronds rattling. You see through them.",
+    TreeKind.MORICHE_PALM: "A moriche palm, standing in the water. Where it grows, the ground is drowned.",
+    TreeKind.TRUMPET_TREE: "A trumpet tree, thin and pale. It grows fast where an old tree fell.",
 }
 
 PLACE_WORDS = {
@@ -120,6 +169,14 @@ ANIMAL_WORDS = {
     "Owl": "An owl in the dark of a tree. Its eyes follow you.",
     "Rat": "A rat, fat on what lies here. It is not afraid of the dead.",
     "Pheasant": "A pheasant, copper and green, pecking in the grass. It sits tight until the last moment.",
+    "Tapir": "A tapir, heavy and dark, its snout feeling the air. It goes to the water when it is scared.",
+    "Peccary": "A peccary of a herd. You smell them before you see them.",
+    "Agouti": "An agouti, small and quick, gnawing at a fallen fruit.",
+    "Ocelot": "An ocelot, spotted like the light under the leaves.",
+    "Jaguar": "A jaguar. It has seen you long before you saw it.",
+    "Caiman": "A caiman on the bank, still as a log, its eyes half shut.",
+    "Howler monkey": "A howler monkey in the crown. If it roars, the whole jungle knows where you are.",
+    "Macaw": "A macaw, red as blood against the green.",
 }
 CARCASS_WORDS = "What a {hunter} left of a {prey}. Flies already, and the crows will come."
 

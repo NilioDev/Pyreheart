@@ -38,6 +38,8 @@ import tcod.console
 
 from pyreheart.game.clock import Clock
 from pyreheart.local.height import above_around, slopes
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
+from pyreheart.local.forest import _distance_to
 from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, TreeKind
@@ -155,6 +157,8 @@ LOOKS = {
     Ground.WELL: ([("○", 1.0)], _rgb(150, 144, 132), (_rgb(6, 6, 8), _rgb(6, 6, 8)), True),
     Ground.CHARRED_TRUNK: ([("¥", 1.0)], _rgb(104, 92, 80), (_rgb(30, 28, 26), _rgb(30, 28, 26)), True),
     Ground.CAPSTONE: ([("▓", 1.0)], _rgb(132, 134, 124), (_rgb(84, 86, 78), _rgb(92, 94, 86)), True),
+    Ground.PINNACLE: ([("▲", 0.45), ("■", 0.25), ("▪", 0.3)], _rgb(178, 172, 150), (_rgb(96, 92, 78), _rgb(110, 104, 88)), True),
+    Ground.PLANK_ROOT: ([("/", 1.0)], _rgb(176, 160, 132), (_rgb(62, 54, 36), _rgb(76, 64, 40)), True),
     Ground.REEDS: (
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
         (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
@@ -188,6 +192,72 @@ GROWS_WITH_THE_YEAR = (
 FREEZES = (Ground.BROOK, Ground.SHALLOWS)
 
 
+# The jungle is drawn with its own ground: under the roof the floor is bare
+# leaf litter, brown; where light reaches it, it bursts into green. The
+# thicket is lianas (on the ground of brambles: as slow), red flowers (on
+# heather) and cane (on tall grass). See ``looks_of``.
+_LITTER = (_rgb(62, 54, 36), _rgb(76, 64, 40))
+_LUSH = (_rgb(40, 84, 34), _rgb(54, 102, 40))
+JUNGLE_GROUND = {
+    Ground.UNDERGROWTH: ([(",", 0.10), (".", 0.08), ("'", 0.03), ("∙", 0.02)], _rgb(160, 126, 74), _LITTER, False),
+    Ground.GRASS: ([('"', 0.20), ("τ", 0.08), (",", 0.10), ("♠", 0.02)], _rgb(140, 190, 84), _LUSH, False),
+    Ground.TRUNK: ([], _rgb(0, 0, 0), _LITTER, False),
+    Ground.BUSH: ([("♠", 1.0)], _rgb(96, 168, 76), _LITTER, True),
+    Ground.LOG: ([("═", 1.0)], _rgb(122, 128, 70), _LITTER, True),  # a fallen giant, green with moss
+    Ground.BOULDER: ([("●", 0.3), ("•", 0.5), ("▪", 0.2)], _rgb(98, 112, 86), _LITTER, True),
+    Ground.DROP: ([], _rgb(0, 0, 0), _LITTER, True),
+    Ground.FERNS: ([("τ", 0.42), ("'", 0.08), (",", 0.06)], _rgb(86, 170, 82), (_rgb(30, 50, 30), _rgb(40, 62, 34)), False),
+    Ground.BRAMBLES: (
+        [("⌠", 0.22), ("§", 0.10), ("⌡", 0.14), (",", 0.08)], _rgb(104, 142, 70),
+        (_rgb(26, 50, 28), _rgb(34, 62, 32)), False,
+    ),
+    Ground.MOSS: ([(".", 0.08), ("·", 0.06)], _rgb(110, 150, 72), (_rgb(34, 56, 32), _rgb(42, 66, 36)), False),
+    Ground.HEATHER: (
+        [("*", 0.14), ('"', 0.16), ("∙", 0.10)], _rgb(226, 96, 60), (_rgb(36, 64, 32), _rgb(46, 76, 36)), False,
+    ),
+    Ground.TALL_GRASS: (
+        [("║", 0.12), ("|", 0.16), ('"', 0.16)], _rgb(176, 190, 96), (_rgb(52, 84, 36), _rgb(64, 98, 42)), False,
+    ),
+    Ground.PATH: ([("·", 0.22), (".", 0.16), (",", 0.04)], _rgb(136, 112, 78), (_rgb(58, 52, 34), _rgb(66, 58, 38)), False),
+    Ground.BANK: ([(".", 0.22), (",", 0.14), ("~", 0.04)], _rgb(140, 108, 70), (_rgb(64, 48, 30), _rgb(76, 56, 34)), False),
+    Ground.REEDS: (
+        [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(150, 178, 84), (_rgb(40, 62, 36), _rgb(50, 74, 40)), False,
+    ),
+}  # fmt: skip
+# The water of the jungle. A river heavy with silt is brown; a ford is a sandbank.
+BROWN_WATER = {
+    Ground.BROOK: ([("≈", 0.5), ("~", 0.5)], _rgb(196, 168, 118), (_rgb(98, 76, 44), _rgb(112, 88, 52)), True),
+    Ground.SHALLOWS: ([("~", 0.22), ("≈", 0.06)], _rgb(202, 176, 126), (_rgb(112, 90, 54), _rgb(124, 100, 60)), False),
+    Ground.DEEP_WATER: ([("≈", 0.22), ("~", 0.10)], _rgb(170, 140, 96), (_rgb(78, 60, 36), _rgb(90, 70, 42)), True),
+    Ground.STEPPING_STONES: (
+        [(".", 0.3), ("·", 0.3), (",", 0.1)], _rgb(226, 204, 150), (_rgb(168, 146, 98), _rgb(182, 160, 108)), False,
+    ),
+}  # fmt: skip
+# Still water under the roof, dark as tea.
+BLACK_WATER = {
+    Ground.BROOK: ([("≈", 0.3), ("~", 0.4)], _rgb(96, 110, 96), (_rgb(18, 22, 20), _rgb(24, 30, 24)), True),
+    Ground.SHALLOWS: ([("~", 0.14), ("≈", 0.04)], _rgb(104, 118, 96), (_rgb(26, 30, 22), _rgb(34, 38, 26)), False),
+    Ground.DEEP_WATER: ([("≈", 0.12), ("~", 0.06)], _rgb(70, 84, 80), (_rgb(8, 10, 12), _rgb(12, 16, 16)), True),
+    Ground.STEPPING_STONES: ([("•", 0.6), ("●", 0.4)], _rgb(128, 132, 110), (_rgb(18, 22, 20), _rgb(24, 30, 24)), True),
+}  # fmt: skip
+# Which water each kind of jungle has; the cloud forest keeps clear mountain water.
+JUNGLE_WATER = {
+    Character.DEEP_JUNGLE: BROWN_WATER,
+    Character.RIVER_JUNGLE: BROWN_WATER,
+    Character.DROWNED_FOREST: BLACK_WATER,
+    Character.CLOUD_FOREST: {},
+    Character.BROKEN_JUNGLE: BROWN_WATER,
+    Character.KARST: BLACK_WATER,
+}
+
+
+def looks_of(local: LocalMap) -> dict:
+    """How every kind of ground of this map is drawn: as in a forest, or as in a jungle of its kind."""
+    if local.character not in JUNGLE_CHARACTERS:
+        return LOOKS
+    return {**LOOKS, **JUNGLE_GROUND, **JUNGLE_WATER[Character(local.character)]}
+
+
 @dataclass(frozen=True)
 class TreeLook:
     """How one kind of tree is drawn."""
@@ -214,6 +284,25 @@ TREE_LOOKS = {
     TreeKind.PINE: TreeLook(_rgb(52, 104, 72), _rgb(30, 70, 52), "♠'"),
     TreeKind.SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES, trunk="•"),
     TreeKind.TALL_SPRUCE: TreeLook(_rgb(36, 86, 68), _rgb(18, 52, 46), "▲", _NEEDLES),
+    # The jungle. The trees of the roof throw no shadow of their own: under the closed roof the
+    # twilight is the shade (see TWILIGHT), and stacked shadows would turn the floor black.
+    TreeKind.IRONWOOD: TreeLook(_rgb(34, 104, 58), _rgb(12, 56, 38), "♣•", shadow=1.0),
+    TreeKind.STRANGLER_FIG: TreeLook(
+        _rgb(58, 108, 44), _rgb(26, 60, 30), '♣"', trunk="●", trunk_colour=(120, 104, 80), shadow=1.0,
+    ),
+    TreeKind.KAPOK: TreeLook(
+        _rgb(84, 142, 62), _rgb(40, 88, 46), "♣∙", trunk="O", trunk_colour=(176, 160, 132), shadow=1.0,
+    ),
+    TreeKind.TREE_FERN: TreeLook(_rgb(74, 150, 86), _rgb(40, 96, 60), "τ", trunk="•", trunk_colour=(96, 78, 54)),
+    TreeKind.PALM: TreeLook(
+        _rgb(112, 160, 62), _rgb(58, 104, 44), "*", trunk="○", trunk_colour=(168, 140, 96), shadow=0.72,
+    ),
+    TreeKind.MORICHE_PALM: TreeLook(
+        _rgb(96, 150, 70), _rgb(50, 96, 48), "*", trunk="○", trunk_colour=(150, 126, 92), shadow=0.72,
+    ),
+    TreeKind.TRUMPET_TREE: TreeLook(
+        _rgb(132, 168, 112), _rgb(78, 112, 76), "+", trunk="•", trunk_colour=(196, 190, 172),
+    ),
 }  # fmt: skip
 # No two trees of a kind have exactly the same green: each is this much lighter or darker,
 # and somewhere between a cooler and a warmer green. So in a closed forest every crown is its own patch.
@@ -292,6 +381,9 @@ class LocalLook(NamedTuple):
     crown: np.ndarray
     # True where a half block at the edge of a crown is drawn (see EDGE_GREEN).
     edge: np.ndarray
+    # Under the roof of a jungle: how much light from the open sky spills in, from 0.0 (deep under
+    # the roof) to 1.0 (at its edge). None for a map without a roof (see TWILIGHT).
+    spill: np.ndarray | None = None
 
 
 def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
@@ -313,10 +405,24 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
     clears = np.where(crown, SEE_THROUGH_MOST, 0.0)
     clears[(local.canopy >= 0) & (local.ground == Ground.PATH)] = TRAIL_CLEARS
     edge &= clears == 0.0
-    return LocalLook(*with_crowns, *bare, clears, edge)
+    spill = None
+    if local.character in JUNGLE_CHARACTERS:
+        open_sky = (local.canopy < 0) & (local.ground != Ground.TRUNK)
+        from_sky = _distance_to(open_sky, TWILIGHT_SPILL + 2)
+        spill = np.clip(1.0 - (from_sky - 1) / TWILIGHT_SPILL, 0.0, 1.0)
+    return LocalLook(*with_crowns, *bare, clears, edge, spill)
 
 
 HALF_BLOCKS = "▄▀▌▐"
+# Under the closed roof of a jungle it is twilight. The floor in the see-through
+# circle is this bright and a little green; light from the open sky spills in
+# under the edge of the roof over TWILIGHT_SPILL cells and lifts the gloom by up
+# to TWILIGHT_SPILL_LIFTS of it; the closed roof beyond the circle is DARK_ROOF bright.
+TWILIGHT_DIM = 0.84
+TWILIGHT_TINT = np.array((0.84, 1.0, 0.9))
+TWILIGHT_SPILL = 3
+TWILIGHT_SPILL_LIFTS = 0.75
+DARK_ROOF = 0.74
 
 
 def _full_crown_cells(local: LocalMap) -> np.ndarray:
@@ -346,7 +452,7 @@ def _cells(
     text = np.zeros(local.ground.shape + (3,))
     ground_colour = np.zeros(local.ground.shape + (3,))
     crisp = np.zeros(local.ground.shape, dtype=bool)
-    for kind, (choices, colour, (dark, light), sharp) in LOOKS.items():
+    for kind, (choices, colour, (dark, light), sharp) in looks_of(local).items():
         here = local.ground == kind
         if not here.any():
             continue
@@ -358,6 +464,7 @@ def _cells(
         text[here] = colour
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
+    _turn_plank_roots(local, characters)
     season_the_ground(
         season, local.biome, local.ground, variety, characters, text, ground_colour,
         GROWS_WITH_THE_YEAR, FREEZES, (Ground.DEEP_WATER,),
@@ -449,6 +556,18 @@ def _light_the_hills(
     text *= shade[..., np.newaxis]
     np.clip(ground_colour, 0, 255, out=ground_colour)
     np.clip(text, 0, 255, out=text)
+
+
+def _turn_plank_roots(local: LocalMap, characters: np.ndarray) -> None:
+    """A plank root points away from its trunk: \\ to the north-west and south-east of it, / to the other corners."""
+    root = local.ground == Ground.PLANK_ROOT
+    if not root.any():
+        return
+    trunk = local.ground == Ground.TRUNK
+    along = np.zeros(trunk.shape, dtype=bool)  # a trunk lies on the line from north-west to south-east
+    along[1:, 1:] |= trunk[:-1, :-1]
+    along[:-1, :-1] |= trunk[1:, 1:]
+    characters[root & along] = ord("\\")
 
 
 def _turn_logs(local: LocalMap, characters: np.ndarray) -> None:
@@ -702,6 +821,22 @@ def draw_local(
         green = text + (floor - text) * (1.0 - EDGE_GREEN)
         text = text + (green - text) * edge
         ground = ground + (floor - ground) * edge
+    if cells.spill is not None:
+        # Under the roof of a jungle it is twilight: dim and green where the roof has opened up
+        # around the player, light spilling in from the gaps; beyond, the closed roof is dark.
+        under = local.canopy[source] >= 0
+        if no_crowns:
+            opened = under.astype(np.float64)
+        elif see_through_at is None:
+            opened = np.zeros(under.shape)
+        else:
+            opened = np.clip(fade, 0.0, 1.0) * under
+        spilled = cells.spill[source]
+        dim = 1.0 - (1.0 - TWILIGHT_DIM) * opened * (1.0 - TWILIGHT_SPILL_LIFTS * spilled)
+        shade = dim[..., np.newaxis] * (1.0 + (TWILIGHT_TINT - 1.0) * (opened * (1.0 - spilled))[..., np.newaxis])
+        shade = np.where((under & (opened <= 0.0))[..., np.newaxis], DARK_ROOF, shade)
+        text = text * shade
+        ground = ground * shade
     target = console.rgb[to_x : to_x + shown_width, to_y : to_y + shown_height]
     target["ch"] = characters
     target["fg"][..., :3] = np.round(text).astype(np.uint8)

@@ -176,7 +176,7 @@ def open_the_way(ground: np.ndarray, start: tuple[int, int]) -> None:
     floor, a way down; deep water gets stepping stones, a ford.
     """
     walkable = ~np.isin(ground, _SOLID_NUMBERS)
-    breakable = np.isin(ground, [Ground.DROP, Ground.BOULDER, Ground.DEEP_WATER])
+    breakable = np.isin(ground, [Ground.DROP, Ground.BOULDER, Ground.DEEP_WATER, Ground.PINNACLE, Ground.PLANK_ROOT])
     while True:
         reached = _flood(walkable, start, ground == Ground.DROP)
         closed_in = walkable & ~reached

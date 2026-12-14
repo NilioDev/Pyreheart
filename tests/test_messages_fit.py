@@ -41,7 +41,8 @@ def test_the_longest_name_of_a_landscape_still_fits():
 def test_the_longest_name_of_a_tree_still_fits():
     assert TREE_NAMES
     for name in TREE_NAMES.values():
-        assert len(f"An {name.lower()} stands in the way.") <= MESSAGE_FITS
+        article = "An" if name[0] in "AEIOU" else "A"
+        assert len(f"{article} {name.lower()} stands in the way.") <= MESSAGE_FITS
 
 
 def test_what_a_kind_of_creature_brings_into_a_message_fits():

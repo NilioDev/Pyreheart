@@ -89,7 +89,7 @@ ICE_BREAKS = "The ice breaks! You swim ashore."
 YOUR_JOURNEY_BEGINS = "Your journey begins."
 YOU_ENTER = "You enter the {biome}."
 YOU_WALK_INTO = "You walk into the {biome}."
-NO_WAY_IN_YET = "No way in here yet. Find a forest."
+NO_WAY_IN_YET = "No way in here yet. Find a wood."
 # A step on a local map is a few metres and takes a few seconds: one beat
 # of the timeline (see timeline.py). How many seconds of the clock a beat
 # is, is still open; this is a first guess, to be felt in play.
@@ -528,7 +528,7 @@ class Game:
             start = (flight.x, flight.y)
             far = max(abs(start[0] - hero[0]), abs(start[1] - hero[1]))
             if not self.local_visible[start] and far <= HEARD_WITHIN:
-                self._tell(birds_fly_up(way_from(hero, start)))
+                self._tell(birds_fly_up(way_from(hero, start), self.wildlife.alarm))
                 break
 
     # ----- Fighting from close by -----
