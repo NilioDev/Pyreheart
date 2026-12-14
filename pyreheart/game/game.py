@@ -52,7 +52,7 @@ from pyreheart.game.events import (
     WeatherChanged,
 )
 from pyreheart.game.minds import NOTICE_TICKS, sees, take_turn
-from pyreheart.game.seasons import world_in_season
+from pyreheart.game.seasons import season_weights, world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
 from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline, actions_before
 from pyreheart.game.travel import (
@@ -70,6 +70,7 @@ from pyreheart.game.weather import (
     weather_strengths,
 )
 from pyreheart.game.wetness import wetness_at
+from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import WATER, Ground, walking_graph
 from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
@@ -99,6 +100,10 @@ WETNESS_EVERY_MINUTES = 10  # how often the wetness of the ground is worked out 
 ENTER_KEY_HINT = "Enter: go into the forest."
 YOU_FALL = "You fall."
 NO_WAY_DOWN = "The ground drops away there."
+WATCH_STEPS = 60  # turns the watch key waits at most: ten minutes
+YOU_WATCH = "You keep still and watch."
+WATCH_BROKEN = "You stop watching."
+NOT_NOW = "Not with danger in sight."
 # Brambles: now and then their thorns tear at you as you push through.
 THORNS_CHANCE = 0.15  # the chance per step into brambles
 THORNS_TAKE = 1  # the life a scratch costs
@@ -196,6 +201,8 @@ class Game:
     target: Creature | None = field(default=None, repr=False, compare=False)
     # True when the player has lost all life. The game then waits for ``try_again``.
     fallen: bool = False
+    # The animals of the local map and the birds above it (see wildlife.py).
+    wildlife: Wildlife | None = field(default=None, repr=False, compare=False)
     # Who is next on the local map (see timeline.py). While the game waits
     # for the player, the player is not on it: it is the player's turn.
     timeline: Timeline | None = field(default=None, repr=False, compare=False)
@@ -209,6 +216,7 @@ class Game:
     # For every cell how far it is to walk to the player, kept for as long
     # as the player stands in the same place (see ``steps_to_hero``).
     _steps_to_hero: dict = field(default_factory=dict, repr=False, compare=False)
+    _wild_dice: np.random.Generator | None = field(default=None, repr=False, compare=False)
 
     @classmethod
     def new(cls, seed: int, weather_number: int | None = None) -> "Game":
@@ -272,6 +280,36 @@ class Game:
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return Step(moved=False, minutes=MINUTES_PER_HOUR, message=message)
+
+    def can_watch(self) -> bool:
+        """True when the player may keep still and watch: on a local map, with no danger in sight."""
+        if self.local is None or self.fallen:
+            return False
+        if self.monsters_in_sight or self.in_a_fight:
+            self._tell(NOT_NOW)
+            return False
+        return True
+
+    def watch_step(self) -> bool:
+        """One turn of watching: the player waits. Returns False when the watch must end.
+
+        It ends when a monster comes into sight, a fight starts or the player is hurt.
+        """
+        life = self.hero.life
+        self._hero_acted(self.hero.step_ticks)
+        if self.fallen or self.monsters_in_sight or self.in_a_fight or self.hero.life < life:
+            self._tell(WATCH_BROKEN)
+            return False
+        return True
+
+    def watch(self, turns: int = WATCH_STEPS) -> int:
+        """Keep still and watch for up to ``turns`` turns at once. Returns how many turns were waited."""
+        if not self.can_watch():
+            return 0
+        for turn in range(1, turns + 1):
+            if not self.watch_step():
+                return turn
+        return turns
 
     @property
     def on_local_map(self) -> bool:
@@ -406,6 +444,12 @@ class Game:
         self._steps_to_hero = {}
         for monster in monsters_of(local, self.dice) if monsters is None else monsters:
             self.add_monster(monster)
+        weights = season_weights(self.clock.year_phase)
+        season = max(range(4), key=lambda number: weights[number])
+        wild_dice = np.random.default_rng(derive_seed(local.seed, "wildlife"))
+        self.wildlife = wildlife_of(local, self.monsters, season, wild_dice)
+        self._wild_dice = wild_dice
+        self.wildlife.pass_time(local, self._movers(), 0, self._moment, wild_dice)
         self._look_around()
         self.events.publish(ArrivedOnLocalMap())
 
@@ -456,12 +500,34 @@ class Game:
                 break  # the player fell: nothing more happens until they try again
         if self._fire_lit or self.fire_lights:
             self._look_around()  # fires went out and whoever is alight moved: the dark is lit differently
+        if not self.fallen:
+            self._the_wild_lives(ticks)
         self._ticks += ticks
         minutes, self._ticks = divmod(self._ticks, TICKS_PER_MINUTE)
         self._pass_turn(minutes)
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return minutes
+
+    def _movers(self) -> dict:
+        """Who the animals keep away from: the player and the monsters, by where they stand."""
+        return {id(creature): creature.place for creature in (self.hero, *self.monsters)}
+
+    @property
+    def _moment(self) -> Moment:
+        """The part of the day, the hour and the day, for the animals."""
+        return Moment(self.part_of_day, self.clock.hours, self.clock.day)
+
+    def _the_wild_lives(self, ticks: int) -> None:
+        """The animals move on, and birds fly up where someone walks. Birds out of sight warn the player."""
+        flights = self.wildlife.pass_time(self.local, self._movers(), ticks, self._moment, self._wild_dice)
+        hero = self.hero.place
+        for flight in flights:
+            start = (flight.x, flight.y)
+            far = max(abs(start[0] - hero[0]), abs(start[1] - hero[1]))
+            if not self.local_visible[start] and far <= HEARD_WITHIN:
+                self._tell(birds_fly_up(way_from(hero, start)))
+                break
 
     # ----- Fighting from close by -----
 
@@ -1069,6 +1135,8 @@ class Game:
             self.chants.remove(chant)
             self.timeline.remove(chant)
         self.corpses.append(Corpse(monster.kind, monster.x, monster.y, burnt))
+        if self.wildlife is not None:
+            self.wildlife.carrion(monster.place)
         if self.target is monster:
             self.target = None
         if fight_was_on and not self.in_a_fight:

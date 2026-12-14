@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 45"
-FILE_NAME = "playtest-45"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 47"
+FILE_NAME = "playtest-47"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,25 +37,20 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Drops",
+        "Watch",
         (
-            "Drops look as they did before package 44 again.",
-            "Try to step aslant between two corners of a drop: The ground drops away there.",
+            "Press W in a forest: you keep still and watch for ten minutes; the forest goes on, live.",
+            "Any key stops it. It does not start, or it stops, when a monster is in sight or you are hurt.",
         ),
     ),
     PlayTest(
-        "Trails under trees",
+        "A day of animals",
         (
-            "Under the crowns a trail is hidden again. It shows only in the clear circle around you.",
-        ),
-    ),
-    PlayTest(
-        "Look closer",
-        (
-            "Press L. A mark appears on your own cell; the arrows or the mouse move it. It costs no time.",
-            "The KEYS panel becomes LOOK: the name, a few words about it, and what it does.",
-            "Look at a place with a story, its open ground and its parts (noose, graves, stones).",
-            "L or Esc ends the look. Are the words clear? Too long, too short, the right tone?",
+            "Drinking now takes half an hour, resting at noon an hour and a half, eating an hour.",
+            "Around 19:00 stand some ten cells from a brook or a pond and press W a few times.",
+            "Herds come down to drink, boars wallow on the bank. Press L on them to see what they do.",
+            "Around noon deer lie down under the trees. At dawn, dusk and night a fox or lynx hunts.",
+            "Did you see it this time? Which part not?",
         ),
     ),
     PlayTest(
