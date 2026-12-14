@@ -13,11 +13,12 @@ from pyreheart.worldgen.water import generate_water
 from pyreheart.worldgen.world import MOUNTAIN_LEVEL, POLAR_BAND, World, latitude_grid
 
 # The size of the world map in regions. Chosen from screenshots: long enough
-# for a stretched-out continent, wide enough to fill the screen nicely. Both
+# for a stretched-out continent, and as wide as the map on the screen, so the
+# climate belts have room for all the landscapes without a patchwork. Both
 # are easy to change here, and will be looked at again once the world gets
 # villages and towns: the world must stay densely filled.
-DEFAULT_WIDTH = 64
-DEFAULT_HEIGHT = 88
+DEFAULT_WIDTH = 80
+DEFAULT_HEIGHT = 110
 
 # The cold end of the continent. It is always the north, at the top of the
 # map: that is how people know maps, so a player sees at a glance that the

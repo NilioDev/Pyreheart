@@ -53,7 +53,7 @@ def broadleaved_crown_cells(local):
 
 
 def test_the_season_of_a_region_follows_the_year(world):
-    season = season_of_region(world, 33, 73, 0.375)  # midsummer
+    season = season_of_region(world, 53, 85, 0.375)  # midsummer
     assert season.summer == 1.0 and season.snow == 0.0
     cold = season_of_region(world, 33, 2, 0.875)  # deep winter near the pole
     assert cold.winter == 1.0
@@ -123,12 +123,12 @@ def test_the_ground_soaks_up_the_rain_and_dries_afterwards():
     from pyreheart.game import Game
     from pyreheart.game.wetness import wetness_at
 
-    game = Game.new(4, weather_number=1)  # a long shower over this forest on day 47
+    game = Game.new(4, weather_number=1)  # a long shower over this forest on day 42
     world = game.world
-    day = 46 * 1440
-    before = wetness_at(world, 1, Clock(day - 36 * 60), 18, 34)
-    during = wetness_at(world, 1, Clock(day + 7 * 60), 18, 34)
-    after = [wetness_at(world, 1, Clock(day + hour * 60), 18, 34) for hour in (10, 12, 14)]
+    day = 41 * 1440
+    before = wetness_at(world, 1, Clock(day - 36 * 60), 62, 32)
+    during = wetness_at(world, 1, Clock(day + 7 * 60), 62, 32)
+    after = [wetness_at(world, 1, Clock(day + hour * 60), 62, 32) for hour in (10, 12, 14)]
     assert during > 0.9 > before
     assert during > after[0] > after[1] > after[2] > 0.0  # it dries slowly, not at once
 

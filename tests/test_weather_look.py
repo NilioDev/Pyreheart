@@ -562,14 +562,14 @@ def test_a_blizzard_or_a_sandstorm_takes_the_place_of_the_storm_wind(world):
             assert (with_gale == painted(world, weather_with(**own_look), frame)).all()
 
 
-SEA_STORM = 4 * MINUTES_PER_DAY + 15 * 60  # with weather number 1 a storm blows over land and sea here
+SEA_STORM = 109 * MINUTES_PER_DAY + 15 * 60  # with weather number 5 a storm blows over land and sea here
 
 
 def test_in_the_window_a_storm_blows_over_land_and_sea():
     seconds = [0.0]
-    screen = MapScreen(seed=4, weather_number=1, animate=True, real_time=lambda: seconds[0])
-    screen.game.player_x, screen.game.player_y = 26, 36
-    screen.camera_y = 19  # the storm lies over the north-west of this piece of the map
+    screen = MapScreen(seed=4, weather_number=5, animate=True, real_time=lambda: seconds[0])
+    screen.game.player_x, screen.game.player_y = 40, 47
+    screen.camera_y = 30  # the storm lies in this piece of the map
     screen.game.clock.minutes = SEA_STORM
     screen._lit_minutes = float(SEA_STORM)
     gale = screen._weather(screen.game.clock).gale
@@ -580,18 +580,18 @@ def test_in_the_window_a_storm_blows_over_land_and_sea():
         seconds[0] += 1.0 / FRAMES_PER_SECOND
         passed |= map_cells(screen)["ch"] == ord("-")
     land = np.zeros(passed.shape, dtype=bool)
-    land[8:72] = screen.world.land[:, screen.camera_y : screen.camera_y + MAP_AREA.height]
+    land[:] = screen.world.land[:, screen.camera_y : screen.camera_y + MAP_AREA.height]  # the world fills the width
     assert (passed & land).sum() > 10 and (passed & ~land).sum() > 10
     assert not passed[gale < 0.3].any()  # and nowhere outside the storm
 
 
-WINTER_STORM = 107 * MINUTES_PER_DAY + 15 * 60  # with weather number 1 a blizzard blows over the north of seed 4
+WINTER_STORM = 98 * MINUTES_PER_DAY + 10 * 60  # with weather number 1 a blizzard blows over the north of seed 4
 
 
 def test_in_the_window_a_blizzard_blows_while_the_game_waits():
     seconds = [0.0]
     screen = MapScreen(seed=4, weather_number=1, animate=True, real_time=lambda: seconds[0])
-    screen.game.player_x, screen.game.player_y = 26, 17
+    screen.game.player_x, screen.game.player_y = 30, 17
     screen.walk(0, 0)  # no step; only lets the view follow the player
     screen.game.clock.minutes = WINTER_STORM
     screen._lit_minutes = float(WINTER_STORM)

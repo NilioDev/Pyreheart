@@ -244,7 +244,7 @@ def test_the_1_key_throws_and_the_screen_shows_the_fireball_and_who_burns():
     now = [100.0]
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: now[0])
     game = screen.game
-    game.player_x, game.player_y = 33, 73  # the forest nearest to the start
+    game.player_x, game.player_y = 53, 85  # the forest nearest to the start
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.monsters.clear()
     hero = game.hero

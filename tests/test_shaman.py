@@ -296,7 +296,7 @@ def test_the_wolves_of_the_forest_have_a_shaman_that_follows_them(world):
     from pyreheart.local import generate_forest
     from pyreheart.worldgen.noise import derive_seed
 
-    local = generate_forest(world, 33, 73)
+    local = generate_forest(world, 53, 85)
     monsters = monsters_of(local, np.random.default_rng(derive_seed(local.seed, "creatures")))
     *wolves, shaman = monsters[0].pack
     assert shaman.kind is SHAMAN and [wolf.kind for wolf in wolves] == [WOLF] * 3
@@ -331,7 +331,7 @@ def screen_with_a_shaman(*others):
 
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: 100.0)
     game = screen.game
-    game.player_x, game.player_y = 33, 73
+    game.player_x, game.player_y = 53, 85
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     for monster in list(game.monsters):
         game.timeline.remove(monster)

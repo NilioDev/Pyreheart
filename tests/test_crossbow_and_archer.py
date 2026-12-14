@@ -255,7 +255,7 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
     now = [100.0]
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: now[0])
     game = screen.game
-    game.player_x, game.player_y = 33, 73  # the forest nearest to the start
+    game.player_x, game.player_y = 53, 85  # the forest nearest to the start
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.monsters.clear()
     hero = game.hero
@@ -297,7 +297,7 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
 def test_the_last_panel_tells_whether_an_archer_can_shoot():
     screen = MapScreen(seed=1, weather_number=1)
     game = screen.game
-    game.player_x, game.player_y = 33, 73
+    game.player_x, game.player_y = 53, 85
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.monsters.clear()
     archer = Creature(ARCHER, game.hero.x + 2, game.hero.y)

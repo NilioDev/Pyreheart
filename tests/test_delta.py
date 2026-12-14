@@ -144,4 +144,4 @@ def test_known_deltas_do_not_change_by_accident():
     """Seed 2 must keep giving exactly this delta and river (see the note in test_worldgen)."""
     world = generate_world(2)
     code = hashlib.sha256(world.delta.tobytes() + world.river.tobytes()).hexdigest()[:16]
-    assert code == "1fd230d29b42e3af"
+    assert code == "538627040cb95936"

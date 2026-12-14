@@ -99,9 +99,9 @@ def test_director_starts_with_the_mood_of_the_place_and_follows_the_player():
 
 
 def test_director_starts_with_the_night_and_the_weather_of_the_moment():
-    # With weather number 1, a thunderstorm stands over the start of seed 4 on the evening of day 15.
+    # With weather number 1, a thunderstorm stands over the start of seed 4 on the evening of day 5.
     game = Game.new(4, weather_number=1)
-    game.clock.minutes = 15 * MINUTES_PER_DAY + 19 * 60
+    game.clock.minutes = 5 * MINUTES_PER_DAY + 19 * 60
     assert not game.sun_is_up and game.weather_in_words == "Thunderstorm"
     soundscape = SilentSoundscape()
     SoundDirector(soundscape).follow(game)
