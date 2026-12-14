@@ -5,7 +5,9 @@ Two things change with the time of year:
 - **The plants.** Broadleaf forest turns orange, red and gold in autumn and
   stands bare in winter. Grassland yellows. Taiga, jungle and desert stay as
   they are. The warm south has no winter: its savanna and scrubland are
-  greener in the wet season and yellower in the dry season.
+  greener in the wet season and yellower in the dry season. Maquis is
+  the other way round: green in its wet winter, dry in summer. Heath
+  blooms purple late in summer.
 - **Snow.** Where it freezes the ground turns white. Trees stay dark against
   the snow, so a snowy wood still reads as a wood.
 
@@ -85,6 +87,20 @@ PLANT_YEAR = {
         ((0.92, 1.06, 0.80), (0.90, 1.08, 0.80)),
         ((1.2, 0.92, 0.70), (1.2, 0.92, 0.75)),
         SAME,
+    ),
+    # Heath is brown most of the year and turns purple when the heather blooms, late in summer.
+    Biome.HEATH: (
+        ((0.95, 1.08, 0.9), (0.95, 1.06, 0.9)),
+        ((1.15, 0.82, 1.25), (1.12, 0.86, 1.18)),
+        ((1.12, 0.9, 0.8), (1.1, 0.92, 0.82)),
+        ((0.95, 0.9, 1.0), (0.95, 0.9, 1.0)),
+    ),
+    # Maquis is green in its wet winter and spring and dries out in the hot summer.
+    Biome.MAQUIS: (
+        ((0.86, 1.08, 0.9), (0.84, 1.08, 0.9)),
+        ((1.16, 0.98, 0.84), (1.2, 0.97, 0.85)),
+        SAME,
+        ((0.9, 1.04, 0.95), (0.88, 1.05, 0.95)),
     ),
     # The warm lands have a wet season (their summer) and a dry season.
     Biome.SAVANNA: (

@@ -24,12 +24,13 @@ from pyreheart.worldgen.world import HILL_LEVEL, MOUNTAIN_LEVEL, World
 # peaks can only be crossed where a pass runs; their hours are for the pass.
 HOURS_TO_CROSS = {
     Biome.GRASSLAND: 3, Biome.STEPPE: 3, Biome.SAVANNA: 3, Biome.COLD_STEPPE: 3,
-    Biome.FOREST: 4, Biome.SCRUBLAND: 4, Biome.TUNDRA: 4, Biome.POLAR_BARRENS: 4,
+    Biome.HEATH: 3,
+    Biome.FOREST: 4, Biome.SCRUBLAND: 4, Biome.MAQUIS: 4, Biome.TUNDRA: 4, Biome.POLAR_BARRENS: 4,
     Biome.FROZEN_LAKE: 4,
     Biome.TAIGA: 5, Biome.DESERT: 5, Biome.ALPINE_MEADOW: 5,
     Biome.DEEP_FOREST: 6, Biome.ICE_SHEET: 6, Biome.FROZEN_BOG: 6,
     Biome.JUNGLE: 7, Biome.MARSH: 7, Biome.BOG: 7,
-    Biome.SWAMP: 8,
+    Biome.SWAMP: 8, Biome.MANGROVE: 8,
     Biome.MOUNTAINS: 9, Biome.GLACIER: 10, Biome.SNOW_PEAKS: 12,
 }  # fmt: skip
 HILLS_EXTRA_HOURS = 2  # hills slow you down, whatever grows on them

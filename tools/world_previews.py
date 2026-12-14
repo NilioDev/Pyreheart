@@ -143,6 +143,8 @@ LEGEND = [
         (Biome.FOREST, "leaf forest"),
         (Biome.DEEP_FOREST, "the wettest, oldest forest"),
         (Biome.MARSH, "lowland soaked by water"),
+        (Biome.HEATH, "heather on poor, windy land"),
+        (Biome.MAQUIS, "dry summers, wet winters"),
     ]),
     ("WARM", [
         (Biome.DESERT, "hardly any rain"),
@@ -150,6 +152,7 @@ LEGEND = [
         (Biome.SAVANNA, "grass with scattered trees"),
         (Biome.JUNGLE, "hot and very wet"),
         (Biome.SWAMP, "warm lowland under water"),
+        (Biome.MANGROVE, "trees standing in the sea"),
     ]),
     ("HIGH GROUND AND WATER", [
         (Biome.MOUNTAINS, "bare rock"),

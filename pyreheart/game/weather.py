@@ -117,7 +117,7 @@ EDGE = 6
 
 # Damp ground, where mist forms after a clear night.
 MIST_BIOMES = (
-    Biome.MARSH, Biome.SWAMP, Biome.BOG, Biome.FROZEN_BOG, Biome.JUNGLE, Biome.DEEP_FOREST,
+    Biome.MARSH, Biome.SWAMP, Biome.MANGROVE, Biome.BOG, Biome.FROZEN_BOG, Biome.JUNGLE, Biome.DEEP_FOREST,
 )  # fmt: skip
 DRY_BIOMES = (Biome.DESERT, Biome.SCRUBLAND)  # where a gale raises sand
 

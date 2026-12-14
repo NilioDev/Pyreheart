@@ -23,7 +23,7 @@ from pyreheart.worldgen.world import HILL_LEVEL, World
 # Landscapes without trees: a forest next to one of them is open at its edge.
 OPEN_LAND = frozenset({
     Biome.GRASSLAND, Biome.STEPPE, Biome.COLD_STEPPE, Biome.SAVANNA, Biome.SCRUBLAND,
-    Biome.ALPINE_MEADOW, Biome.TUNDRA, Biome.DESERT,
+    Biome.ALPINE_MEADOW, Biome.TUNDRA, Biome.DESERT, Biome.HEATH,
 })  # fmt: skip
 FORESTS = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
 # A region at least this much higher than its neighbours lies on a ridge.

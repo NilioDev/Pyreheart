@@ -282,6 +282,10 @@ def _cave(ground, spot, seed) -> Place:
         if ground[x + dx, below] in (Ground.GRASS, Ground.UNDERGROWTH) and hash01(seed, 90, dx)[0] < 0.7:
             ground[x + dx, below] = Ground.BOULDER
     door = (x, below + (1 if below > y else -1))
+    # A rock laid earlier must not close the way to the mouth.
+    for cell in ((x, below), door):
+        if ground[cell] in (Ground.BOULDER, Ground.DROP):
+            ground[cell] = Ground.UNDERGROWTH
     return Place(CAVE, x, y, door)
 
 

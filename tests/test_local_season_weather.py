@@ -31,9 +31,13 @@ def world():
 
 @pytest.fixture(scope="module")
 def forest(world):
-    """A mixed forest: it has broad-leaved trees as well as needle trees."""
+    """A mixed forest: it has broad-leaved trees as well as needle trees, and the first one with a brook."""
     xs, ys = np.nonzero(characters_of_world(world) == Character.MIXED)
-    return generate_forest(world, int(xs[0]), int(ys[0]))
+    for x, y in zip(xs, ys):
+        local = generate_forest(world, int(x), int(y))
+        if (local.ground == Ground.BROOK).any():
+            return local
+    raise AssertionError("world 1 has no mixed forest with a brook")
 
 
 def broadleaved_crown_cells(local):

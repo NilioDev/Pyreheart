@@ -117,6 +117,9 @@ BIOME_LOOK = {
     Biome.SWAMP: ('♣~"', (66, 138, 86), (20, 62, 50)),
     Biome.MOUNTAINS: ("▲", (150, 150, 156), (62, 60, 58)),
     Biome.SNOW_PEAKS: ("▲", (240, 240, 245), (92, 90, 92)),
+    Biome.MANGROVE: ("♣≈♣", (58, 132, 84), (22, 70, 70)),
+    Biome.MAQUIS: ('♠τ"', (124, 140, 70), (92, 92, 50)),
+    Biome.HEATH: ('"∙"', (150, 104, 140), (76, 62, 66)),
 }
 # The kinds of forest (Character in local/landscape.py, by number), each with its own signs and tint on the
 # map: a light hint of what lies there. Signs "" keep the signs of the biome.
