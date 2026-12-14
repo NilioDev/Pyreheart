@@ -8,7 +8,7 @@ from pyreheart.game import Game
 from pyreheart.game.creatures import ARCHER, PLAYER, TROLL, WOLF, Creature, Mood, form_pack
 from pyreheart.game.game import NO_CLEAR_SHOT, NOTHING_TO_AIM_AT, NOTHING_TO_SHOOT, YOU_RELOAD
 from pyreheart.local import Ground, LocalMap
-from pyreheart.local.sight import cells_between, line_of_fire
+from pyreheart.local.sight import DAY_SIGHT, cells_between, line_of_fire
 from pyreheart.ui.map_screen import TARGET_BACK, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
@@ -127,11 +127,12 @@ def test_a_trunk_a_wall_and_a_pillar_give_cover_and_low_things_do_not(world):
     assert troll.life < TROLL.life
 
 
-def test_the_crossbow_carries_nine_cells_and_no_further(world):
+def test_the_crossbow_carries_as_far_as_the_player_sees(world):
+    assert CROSSBOW.reach == BOW.reach == DAY_SIGHT
     game = game_on(world, field())
-    troll = resting(game, TROLL, 60, 10)  # ten cells off
+    troll = resting(game, TROLL, 50 + DAY_SIGHT + 1, 10)  # just out of sight, and so out of reach
     game.fire()
-    assert game.messages[-1] == NO_CLEAR_SHOT and troll.life == TROLL.life
+    assert game.messages[-1] == NOTHING_TO_SHOOT and troll.life == TROLL.life
     game.step(*EAST)
     game.fire()
     assert troll.life < TROLL.life
@@ -155,7 +156,7 @@ def test_a_shot_hits_whoever_stands_in_its_way(world):
 
 
 def hunting_archer(game, x, y, ticks_from_now=1) -> Creature:
-    archer = Creature(ARCHER, x, y, mood=Mood.HUNTING)
+    archer = Creature(ARCHER, x, y, mood=Mood.HUNTING, last_seen=game.hero.place)
     game.add_monster(archer, ticks_from_now=ticks_from_now)
     return archer
 
@@ -178,10 +179,10 @@ def test_an_archer_shoots_and_then_has_to_nock_an_arrow(world):
 def test_an_archer_out_of_reach_or_behind_cover_goes_where_it_can_shoot(world):
     # Too far: it comes closer until the player is in reach, and shoots from as far as it can.
     game = game_on(world, field())
-    archer = hunting_archer(game, 63, 10)
+    archer = hunting_archer(game, 50 + BOW.reach + 3, 10)
     for _ in range(6):
         game.wait()
-    assert game.hero.life < PLAYER.life and archer.x == 59
+    assert game.hero.life < PLAYER.life and archer.x == 50 + BOW.reach
     # It sees the player past a trunk, but the trunk is in its line: it steps aside to a cell
     # with a free line, and shoots from there.
     game = game_on(world, field(TRUNK=(55, 10)))
@@ -231,12 +232,13 @@ def test_an_archer_far_from_the_player_stays_where_it_is(world):
 
 def test_archers_call_each_other(world):
     game = game_on(world, field())
-    scout, other = Creature(ARCHER, 62, 10), Creature(ARCHER, 85, 10)
+    scout, other = Creature(ARCHER, 58, 10), Creature(ARCHER, 85, 10)
     form_pack([scout, other])
     game.add_monster(scout, ticks_from_now=1)
     game.add_monster(other, ticks_from_now=100_000)
     game.wait()
-    assert game.messages[-2:] == ["An archer has seen you.", "The archer shouts for help."]
+    seen = game.messages.index("An archer has seen you.")
+    assert game.messages[seen + 1] == "The archer shouts for help."
     assert other.mood is Mood.SEARCHING
 
 

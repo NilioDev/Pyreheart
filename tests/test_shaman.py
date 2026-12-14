@@ -54,7 +54,7 @@ def resting(game, kind, x, y, **more) -> Creature:
 
 def shaman_at(game, x, y, *pack: Creature) -> Creature:
     """A shaman that hunts the player and acts at tick 1, with these creatures as its pack."""
-    shaman = Creature(SHAMAN, x, y, mood=Mood.HUNTING)
+    shaman = Creature(SHAMAN, x, y, mood=Mood.HUNTING, last_seen=game.hero.place)
     game.add_monster(shaman, ticks_from_now=1)
     if pack:
         form_pack([*pack, shaman])
@@ -274,7 +274,7 @@ def test_a_shaman_steps_back_once_and_strikes_only_from_close_by(world):
 
 def test_a_shaman_too_far_off_for_its_spells_comes_closer(world):
     game = game_on(world, field())
-    shaman = shaman_at(game, 64, 10)  # it sees the player, but its spells carry ten cells
+    shaman = shaman_at(game, 62, 10)  # it sees the player, but its spells carry ten cells
     wait(game, 5)
     assert shaman.x == 60 and game.chant_of(shaman).spell is SLOW
 

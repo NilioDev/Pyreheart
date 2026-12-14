@@ -188,7 +188,7 @@ class Kind:
 # life back, and drinking one takes a beat in which the monsters go on.
 PLAYER = Kind(
     "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
-    shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
+    shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=12, reloads="reload your crossbow"),
     fireball=Fireball(cast_ticks=150, recover_ticks=800, damage=(3, 5), reach=8, burns_ticks=400),
     sweep=Sweep(ticks=150, damage=(4, 6), bleeds_for=4),
     potions=Potions(carried=3, heals=20, ticks=TICKS_PER_BEAT),
@@ -214,7 +214,7 @@ TROLL = Kind(
 ARCHER = Kind(
     "Archer", "a", (188, 216, 128), step_ticks=TICKS_PER_BEAT, sight=16, night_sight=8,
     life=14, call="shouts for help.",
-    shot=Shot("bow", shoot_ticks=100, reload_ticks=150, damage=(3, 6), reach=9, reloads="nocks an arrow"),
+    shot=Shot("bow", shoot_ticks=100, reload_ticks=150, damage=(3, 6), reach=12, reloads="nocks an arrow"),
 )  # fmt: skip
 
 

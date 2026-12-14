@@ -76,6 +76,7 @@ def test_open_ground_in_a_place_with_a_story_tells_its_story():
     local = screen.game.local
     place = local.places[0]
     local.explored[:] = True
+    screen.game.local_visible[:] = True  # the place may lie further off than the player sees
     for x in range(place.x - 2, place.x + 3):
         for y in range(place.y - 2, place.y + 3):
             if local.ground[x, y] in (Ground.GRASS, Ground.UNDERGROWTH) and local.crown_over(x, y) is None:

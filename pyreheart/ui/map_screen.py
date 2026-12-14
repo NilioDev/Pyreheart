@@ -129,6 +129,7 @@ LOCAL_KEY_HELP = [
     "Q potion   Tab aim   M log",
     "G glow   H numbers   C colours",
     "L look   W watch   Backspace leave",
+    "V hold: look under the trees",
 ]
 POTION = "δ"  # a potion the player still has, next to the bar of their life
 POTION_FULL = (150, 232, 132)
@@ -181,6 +182,7 @@ MOVE_KEYS = {
 WAIT_KEYS = (_KEY.PERIOD, _KEY.KP_5)
 ENTER_KEYS = (_KEY.RETURN, _KEY.KP_ENTER)
 LEAVE_KEYS = (_KEY.BACKSPACE,)  # from a local map back to the world map
+LOOK_UNDER_TREES_KEY = _KEY.V  # held down: the crowns of the trees are not drawn
 
 
 class MapScreen:
@@ -259,6 +261,8 @@ class MapScreen:
         self.watching = 0
         # True while the player looks closer with L: ``look`` is then the cell they look at.
         self.looking = False
+        # While the player holds V the crowns of the trees are not drawn: they look at the ground under them.
+        self.crowns_hidden = False
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
         self._local_cells_of = None
         self._local_cells_drawn: tuple | None = None
@@ -544,6 +548,12 @@ class MapScreen:
             # The message log is over the game: the keys scroll it until it closes.
             self.log_open = self.message_log.handle_event(event, self.game.messages)
             return
+        if isinstance(event, (tcod.event.KeyDown, tcod.event.KeyUp)) and event.sym == LOOK_UNDER_TREES_KEY:
+            # Held, not switched: it takes no time, and the crowns are back the moment the key is let go.
+            self.crowns_hidden = isinstance(event, tcod.event.KeyDown)
+            return
+        if isinstance(event, tcod.event.WindowEvent) and event.type == "WindowFocusLost":
+            self.crowns_hidden = False  # the key may be let go while another window has it
         if isinstance(event, tcod.event.KeyDown) and event.sym == _KEY.M and not event.repeat:
             self.lower_aim()
             self.message_log.open()
@@ -716,6 +726,7 @@ class MapScreen:
         draw_local(
             console, local, self._local_cells(), self.local_camera_x, self.local_camera_y,
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
+            no_crowns=self.crowns_hidden,
         )  # fmt: skip
         self._paint_water(console)
         # Blood belongs to the ground: it gets the weather and the light of the ground.
@@ -740,7 +751,7 @@ class MapScreen:
         light_local(
             console, self.world, local, game.local_visible, (game.local_x, game.local_y),
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
-            game.clock, self.combat_look.lights(fires, alight, campfires),
+            game.clock, self.combat_look.lights(fires, alight, campfires), sight=game.sight_here,
         )  # fmt: skip
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,

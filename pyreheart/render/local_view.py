@@ -242,8 +242,11 @@ LEAF_DARKER = 0.9  # a leaf character on a light ball is this much darker than t
 
 # The circle of see-through crowns around the player, in cells: inside the
 # first radius the crowns are as see-through as they get, at the second they
-# are whole again. In between they fade, so the circle has a soft edge.
-SEE_THROUGH_INNER = 2.5
+# are whole again. In between they fade, so the circle has a soft edge. It
+# is about as wide as the player sees (DAY_SIGHT in sight.py): what the
+# player sees under the trees, they see through the crowns. Beyond it the
+# crowns close again, also over what the player has seen there before.
+SEE_THROUGH_INNER = 9.0
 BARE_SHADOW = 0.3  # a bare tree throws this much of its summer shadow
 # A bare crown: boughs as lines from the trunk in a haze of twigs (see _bare_cell).
 BOUGH_LENGTH = (0.55, 0.6)  # a bough reaches this share of the crown, plus up to the second number by chance
@@ -252,13 +255,16 @@ TWIG_HAZE = 0.62  # the haze of twigs between the boughs is this dark
 TWIG_EDGE = 0.7  # the loose twigs at the edge of the crown are this dark
 TWIG_TONE = 0.2  # every cell of twigs is this much lighter or darker, by chance
 TWIG_CLUMPS = 0.25  # and this much by the soft noise of its tree, so the haze is not even
-SEE_THROUGH_OUTER = 5.5
-# How see-through a crown gets: 1.0 would take it away completely. A trace of
-# its green stays, so the player still knows they stand under a tree.
-SEE_THROUGH_MOST = 0.55
-# The edge of a crown (its half blocks) never fades, so a tree keeps its shape
-# and the circle does not look like a bite out of the forest.
+SEE_THROUGH_OUTER = 13.0
+# How see-through a crown gets: 1.0 would take it away completely. A haze of
+# its green stays, so the player still knows where the crowns hang.
+SEE_THROUGH_MOST = 0.7
+# The edge of a crown (its half blocks) does not fade like the full cells: it
+# keeps its character, so a tree keeps its shape, but in the circle it turns
+# see-through: its green lies this strongly over the floor, the floor shows
+# beside it. (A cell has one character, so the floor's own is not shown there.)
 KEEP_CROWN_EDGE = True
+EDGE_GREEN = 0.4
 # What stops you never hides under the leaves: a fallen tree under a crown
 # shows through it, a little darker, wherever the player stands.
 SHOWS_THROUGH = (Ground.LOG,)
@@ -284,6 +290,8 @@ class LocalLook(NamedTuple):
     bare_ground: np.ndarray
     # How see-through the crown over every cell gets in the see-through circle: 0 where there is none.
     crown: np.ndarray
+    # True where a half block at the edge of a crown is drawn (see EDGE_GREEN).
+    edge: np.ndarray
 
 
 def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_LIGHT) -> LocalLook:
@@ -295,13 +303,20 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
     with_crowns = _cells(local, True, season, sun)
     bare = _cells(local, False, season, sun)
     crown = (local.canopy >= 0) & (local.ground != Ground.TRUNK)
+    edge = np.zeros(crown.shape, dtype=bool)
     if KEEP_CROWN_EDGE:
-        # Only the cells that are all crown fade; the half blocks at the edge stay.
-        crown &= _full_crown_cells(local)
+        # Only the cells that are all crown fade; the half blocks at the edge keep their character.
+        full = _full_crown_cells(local)
+        edge = crown & ~full & np.isin(with_crowns[0], [ord(block) for block in HALF_BLOCKS])
+        crown &= full
         crown |= (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
     clears = np.where(crown, SEE_THROUGH_MOST, 0.0)
     clears[(local.canopy >= 0) & (local.ground == Ground.PATH)] = TRAIL_CLEARS
-    return LocalLook(*with_crowns, *bare, clears)
+    edge &= clears == 0.0
+    return LocalLook(*with_crowns, *bare, clears, edge)
+
+
+HALF_BLOCKS = "▄▀▌▐"
 
 
 def _full_crown_cells(local: LocalMap) -> np.ndarray:
@@ -645,6 +660,7 @@ def draw_local(
     width: int,
     height: int,
     see_through_at: tuple[int, int] | None = None,
+    no_crowns: bool = False,
 ) -> None:
     """Draw the part of a local map that starts at (camera_x, camera_y).
 
@@ -653,6 +669,9 @@ def draw_local(
 
     ``see_through_at`` is a cell of the map, normally where the player
     stands: the crowns around it turn see-through (see SEE_THROUGH_INNER).
+    With ``no_crowns`` no crown is drawn at all, only the trunks: for the
+    player who holds the key to look under the trees. What they have never
+    seen stays dark all the same (see ``light_local``).
     """
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
@@ -662,7 +681,11 @@ def draw_local(
     characters = cells.characters[source]
     text = cells.text[source].astype(np.float64)
     ground = cells.ground[source].astype(np.float64)
-    if see_through_at is not None:
+    if no_crowns:
+        characters = cells.bare_characters[source]
+        text = cells.bare_text[source].astype(np.float64)
+        ground = cells.bare_ground[source].astype(np.float64)
+    elif see_through_at is not None:
         xs = np.arange(camera_x, camera_x + shown_width)[:, np.newaxis]
         ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
         distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
@@ -673,6 +696,12 @@ def draw_local(
         ground = ground + (cells.bare_ground[source] - ground) * amount
         # A cell shows one character: the one of the ground once the crown is more than half gone.
         characters = np.where(clear > 0.5, cells.bare_characters[source], characters)
+        # The half blocks at a crown's edge keep their character, but see-through: floor beside and under them.
+        edge = (np.clip(fade, 0.0, 1.0) * cells.edge[source])[..., np.newaxis]
+        floor = cells.bare_ground[source].astype(np.float64)
+        green = text + (floor - text) * (1.0 - EDGE_GREEN)
+        text = text + (green - text) * edge
+        ground = ground + (floor - ground) * edge
     target = console.rgb[to_x : to_x + shown_width, to_y : to_y + shown_height]
     target["ch"] = characters
     target["fg"][..., :3] = np.round(text).astype(np.uint8)
@@ -714,6 +743,7 @@ def light_local(
     height: int,
     clock: Clock,
     lights: Sequence[tuple[float, float, float, float]] = (),
+    sight: float | None = None,
 ) -> None:
     """Give a drawn piece of local map its light and its darkness.
 
@@ -726,6 +756,8 @@ def light_local(
     (``visible``, see local/sight.py) and where the player stands.
     ``lights`` are the fires that burn: for each where it is, how many
     cells far it shines and how strong it is (1.0 is as light as day).
+    ``sight`` is how many cells far the player sees (see sight.py); left
+    out, it is worked out from the daylight alone.
     """
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
@@ -743,7 +775,9 @@ def light_local(
     lantern = lantern * lantern * (3.0 - 2.0 * lantern)  # a soft edge
     # Sight fades out over its last cells, so its edge is soft and not a hard ring.
     distance = np.hypot(xs - player[0], ys - player[1])
-    sharp = np.clip((sight_radius(daylight) + 0.5 - distance) / SIGHT_EDGE, 0.0, 1.0)[..., np.newaxis]
+    if sight is None:
+        sight = sight_radius(daylight)
+    sharp = np.clip((sight + 0.5 - distance) / SIGHT_EDGE, 0.0, 1.0)[..., np.newaxis]
     light = np.maximum(daylight, LANTERN_STRENGTH * lantern)
     warm = np.maximum(glow, LANTERN_WARMTH * lantern * (1.0 - daylight))
     firelight = None

@@ -54,9 +54,11 @@ def distance(game, monster) -> int:
 
 def test_a_wolf_catches_up_and_a_troll_falls_behind(world):
     game = game_on(world, field())
-    wolf, troll = Creature(WOLF, 62, 10), Creature(TROLL, 55, 10)
+    # Both stay within sight (DAY_SIGHT, 12 cells) all along.
+    wolf, troll = Creature(WOLF, 61, 10), Creature(TROLL, 55, 10)
     for monster in (wolf, troll):
         monster.mood = Mood.HUNTING  # they have seen the player already
+        monster.last_seen = game.hero.place
         game.add_monster(monster, ticks_from_now=1)
     wolf_gap, troll_gap = distance(game, wolf), distance(game, troll)
     for _ in range(15):  # the player runs away to the west
@@ -70,7 +72,7 @@ def test_a_monster_sees_the_player_is_startled_and_then_hunts(world):
     game = game_on(world, field())
     heard = []
     game.events.subscribe(CombatStarted, heard.append)
-    wolf = Creature(WOLF, 60, 10)
+    wolf = Creature(WOLF, 58, 10)  # eight cells off: close enough to be noticed (NOTICE_SIGHT)
     game.add_monster(wolf, ticks_from_now=10)
     game.wait()
     assert wolf.mood is Mood.HUNTING and wolf.last_seen == game.hero.place
@@ -78,7 +80,7 @@ def test_a_monster_sees_the_player_is_startled_and_then_hunts(world):
     assert len(heard) == 1 and game.in_a_fight
     # It was startled first: after one beat it has had time for one step only.
     steps = (100 - 10 - NOTICE_TICKS) // wolf.step_ticks + 1
-    assert distance(game, wolf) == 10 - steps
+    assert distance(game, wolf) == 8 - steps
     for _ in range(12):
         game.wait()
     # It comes up to the player and stays next to them.
@@ -104,7 +106,8 @@ def test_at_night_a_troll_sees_less_far(world):
     assert by_day.daylight_here == 1.0 and by_night.daylight_here == 0.0
     trolls = []
     for game in (by_day, by_night):
-        troll = Creature(TROLL, 50 + TROLL.night_sight + 3, 10)
+        # Eight cells off: by day it notices the player there, at night it does not.
+        troll = Creature(TROLL, 58, 10)
         game.add_monster(troll, ticks_from_now=1)
         game.wait()
         trolls.append(troll)
@@ -141,7 +144,7 @@ def test_nobody_walks_through_anybody(world):
 
 def test_a_pack_flows_around_whoever_is_in_front(world):
     game = game_on(world, field())
-    wolves = [Creature(WOLF, 60 + 2 * number, 10) for number in range(4)]
+    wolves = [Creature(WOLF, 54 + number, 10) for number in range(4)]
     for wolf in wolves:
         game.add_monster(wolf, ticks_from_now=1)
     for _ in range(25):
@@ -290,3 +293,28 @@ def test_the_screen_shows_a_monster_in_sight_and_who_is_next():
     lines = screen._location_lines()
     assert lines[0] == "Wolf" and lines[1] == "Hunts you" and lines[2].startswith("Acts in ")
     assert screen._monster_shown() is wolf
+
+
+def test_the_player_sees_a_calm_monster_before_it_notices_them(world):
+    from pyreheart.local.sight import DAY_SIGHT, NOTICE_SIGHT
+
+    game = game_on(world, field())
+    assert game.sight_here == DAY_SIGHT == 12
+    wolf = Creature(WOLF, 50 + NOTICE_SIGHT + 1, 10)  # ten cells off: in sight, but too far to notice the player
+    game.add_monster(wolf, ticks_from_now=1)
+    game.wait()
+    assert wolf.mood is Mood.WANDERING and wolf in game.monsters_in_sight
+    # One that hunts the player sees as far as the player does.
+    hunter = Creature(WOLF, 50 + DAY_SIGHT, 10, mood=Mood.SEARCHING, last_seen=(56, 10))
+    game.add_monster(hunter, ticks_from_now=1)
+    game.wait()
+    assert hunter.mood is Mood.HUNTING
+
+
+def test_mist_and_rain_take_up_to_half_of_sight():
+    from pyreheart.local.sight import DAY_SIGHT, sight_radius, weather_sight
+
+    assert weather_sight(0.0, 0.0, 0.0) == 1.0
+    assert weather_sight(0.0, 0.4, 0.0) == 1.0  # a shower takes nothing
+    assert weather_sight(1.0, 0.0, 0.0) == weather_sight(0.0, 1.0, 0.0) == weather_sight(0.0, 0.0, 1.0) == 0.5
+    assert sight_radius(1.0, weather_sight(1.0, 0.0, 0.0)) == DAY_SIGHT // 2

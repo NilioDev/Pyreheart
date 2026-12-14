@@ -357,3 +357,30 @@ def test_cells_never_seen_stay_black():
             mx, my = x + screen.local_camera_x, y + screen.local_camera_y
             if game.local.inside(mx, my) and never[mx, my]:
                 assert console.rgb["ch"][x, y] == ord(" ")
+
+
+def test_the_edge_of_a_crown_turns_see_through_and_v_takes_all_crowns_away(world):
+    from pyreheart.render.local_view import draw_local, local_cells
+
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    look = local_cells(local)
+    ex, ey = (int(value) for value in np.argwhere(look.edge)[0])
+    camera_x, camera_y = max(ex - 20, 0), max(ey - 10, 0)
+
+    def drawn(**how):
+        console = new_console()
+        draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, **how)
+        return console.rgb[ex - camera_x, ey - camera_y]
+
+    near, far = drawn(see_through_at=(ex, ey)), drawn(see_through_at=(ex + 30, ey))
+    # Close by the half block keeps its character, but its back is the floor and its green is faint.
+    assert near["ch"] == far["ch"] == look.characters[ex, ey]
+    assert tuple(near["bg"][:3]) == tuple(look.bare_ground[ex, ey])
+    assert tuple(near["fg"][:3]) != tuple(far["fg"][:3])
+    # Holding V: no crown anywhere, also far from the player.
+    covered = np.argwhere((look.crown > 0) & (look.characters != look.bare_characters))
+    cx, cy = (int(value) for value in covered[0])
+    camera_x, camera_y = max(cx - 20, 0), max(cy - 10, 0)
+    console = new_console()
+    draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, see_through_at=(cx + 30, cy), no_crowns=True)
+    assert console.rgb["ch"][cx - camera_x, cy - camera_y] == look.bare_characters[cx, cy]

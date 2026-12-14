@@ -73,7 +73,9 @@ from pyreheart.game.wetness import wetness_at
 from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.local_map import WATER, Ground, walking_graph
-from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
+from pyreheart.local.sight import (
+    DAY_SIGHT, FIRE_SEEN_FROM, FIRE_SHOWS_BELOW_DAYLIGHT, NOTICE_SIGHT, field_of_view, line_of_fire, sight_radius, weather_sight,
+)
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.noise import derive_seed
@@ -1330,15 +1332,40 @@ class Game:
         daylight, _ = sunlight(self.clock.hours, latitude, eastness, warmth)
         return float(daylight)
 
+    @property
+    def weather_sight_here(self) -> float:
+        """The share of sight the weather leaves where the player is: 1.0 clear, down to a half (see sight.py)."""
+        weather = self.weather_here
+        storm = max(float(weather.sandstorm[0, 0]), float(weather.blizzard[0, 0]))
+        return weather_sight(float(weather.mist[0, 0]), float(weather.rain[0, 0]), storm)
+
+    @property
+    def sight_here(self) -> int:
+        """How many cells far the player sees now: by the daylight and the weather. The same under trees."""
+        return sight_radius(self.daylight_here, self.weather_sight_here)
+
+    def sight_of(self, monster: Creature) -> float:
+        """How many cells far a monster sees the player now.
+
+        Never further than the player sees: who keeps their eyes open sees
+        a monster as soon as it can see them. A calm monster that is not
+        looking for anyone notices the player only closer, at NOTICE_SIGHT
+        in full day: so the player sees it first.
+        """
+        sight = min(monster.sight_in(self.daylight_here) * self.weather_sight_here, self.sight_here)
+        if monster.mood is Mood.WANDERING:
+            sight = min(sight, self.sight_here * NOTICE_SIGHT / DAY_SIGHT)
+        return sight
+
     def _look_around(self) -> None:
         """Work out what the player sees on the local map, and remember it."""
-        radius = sight_radius(self.daylight_here)
+        radius = self.sight_here
         visible = field_of_view(self.local, self.local_x, self.local_y, radius)
         lights = self.fire_lights
         self._fire_lit = bool(lights)
-        if lights and radius < DAY_SIGHT:
-            # In the dark a fire is seen from afar, with everything in its light.
-            far = field_of_view(self.local, self.local_x, self.local_y, DAY_SIGHT)
+        if lights and self.daylight_here < FIRE_SHOWS_BELOW_DAYLIGHT:
+            # Out of full day a fire is seen from afar, with everything in its light.
+            far = field_of_view(self.local, self.local_x, self.local_y, FIRE_SEEN_FROM)
             xs, ys = np.indices(visible.shape)
             lit = np.zeros(visible.shape, dtype=bool)
             for x, y, reach in lights:
