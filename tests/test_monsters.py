@@ -190,7 +190,7 @@ def test_a_searching_monster_that_finds_the_player_again_is_not_startled_twice(w
 
 def test_the_same_game_played_the_same_way_goes_the_same_way(world):
     def play():
-        game = Game(world, 33, 73)
+        game = Game(world, 53, 85)
         game.weather_number = 1
         game.enter_region()
         for step in [(1, 0)] * 12 + [(0, 1)] * 6 + [(-1, -1)] * 9:
@@ -201,7 +201,7 @@ def test_the_same_game_played_the_same_way_goes_the_same_way(world):
 
 
 def test_every_forest_has_three_groups_that_have_not_seen_the_player(world):
-    game = Game(world, 33, 73)
+    game = Game(world, 53, 85)
     game.enter_region()
     names = [monster.kind.name for monster in game.monsters]
     assert names == ["Wolf", "Wolf", "Wolf", "Shaman", "Troll", "Archer", "Archer", "Wolf", "Wolf"]
@@ -264,7 +264,7 @@ def key(sym):
 def test_the_screen_shows_a_monster_in_sight_and_who_is_next():
     screen = MapScreen(seed=1, weather_number=1)
     game = screen.game
-    game.player_x, game.player_y = 33, 73  # the forest nearest to the start
+    game.player_x, game.player_y = 53, 85  # the forest nearest to the start
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     wolf = next(monster for monster in game.monsters if monster.kind is WOLF)
 

@@ -60,7 +60,7 @@ def test_known_worlds_do_not_change_by_accident():
     worlds, update the codes below. If it fails for any other reason, worlds
     are no longer the same everywhere, and that must be fixed.
     """
-    assert fingerprint(generate_world(1)) == "6b8b33bb058cf4fa"  # the default size
+    assert fingerprint(generate_world(1)) == "73de39d3fb6fa383"  # the default size
     assert fingerprint(generate_world(1, 64, 64)) == "f5c905b9446c1576"
     assert fingerprint(generate_world(1, 48, 96)) == "063a076419515132"
 
@@ -95,7 +95,7 @@ def test_every_world_is_sound(width, height):
 
 def test_default_world_size():
     world = generate_world(1)
-    assert (world.width, world.height) == (64, 88)
+    assert (world.width, world.height) == (80, 110)
 
 
 def test_latitude_points_to_the_pole():

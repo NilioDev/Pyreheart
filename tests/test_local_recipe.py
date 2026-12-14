@@ -18,7 +18,8 @@ from pyreheart.worldgen import generate_world
 
 @pytest.fixture(scope="module")
 def world():
-    return generate_world(1)
+    """Seed 6: a world with forests of every character, the rare ancient forest too."""
+    return generate_world(6)
 
 
 @pytest.fixture(scope="module")
@@ -36,7 +37,7 @@ def test_every_kind_of_ground_has_a_rule():
     assert Ground.BOULDER in SOLID and Ground.DROP in SOLID
 
 
-def test_world_one_has_forests_of_every_character(characters):
+def test_this_world_has_forests_of_every_character(characters):
     for character in Character:
         assert (characters == int(character)).sum() >= 5, f"too few {CHARACTER_NAMES[character]}"
     # The ordinary forest is common, the ancient forest is rare.

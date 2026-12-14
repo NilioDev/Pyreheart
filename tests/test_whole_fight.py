@@ -277,7 +277,7 @@ def key(sym):
 def screen_in_the_forest(hour=12):
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: 100.0)
     game = screen.game
-    game.player_x, game.player_y = 33, 73
+    game.player_x, game.player_y = 53, 85
     game.clock.advance(hour * 60 - game.clock.minutes)
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     return screen

@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from pyreheart.game import Game
-from pyreheart.game.clock import MINUTES_PER_DAY
+from pyreheart.game.clock import DAYS_PER_YEAR, HOURS_PER_DAY, MINUTES_PER_DAY
 from pyreheart.game.seasons import world_in_season
 from pyreheart.game.events import WEATHER_KINDS, WeatherChanged
 from pyreheart.game.weather import (
@@ -205,9 +205,19 @@ def test_a_storm_is_rare_and_hail_is_rarer(world, a_summer):
         assert np.mean([weather.hail[today.land].mean() for weather in moments]) < 0.005
         assert np.mean([(weather.blizzard > 0.3)[today.land].mean() for weather in moments]) < 0.03
         assert np.mean([(weather.sandstorm > 0.3)[today.land].mean() for weather in moments]) < 0.03
-    # Rare is not never: this winter has a full storm somewhere, and it is stormier at sea than on land.
+    # Rare is not never: this winter has a full storm somewhere.
     assert max(weather.gale.max() for weather in a_winter) == 1.0
-    assert storm[:, ~winter_world.land].mean() > 1.5 * storm[:, winter_world.land].mean()
+    # Over a whole year it is far stormier at sea than on land, where the lows run: the middle third.
+    world_now = generate_world(4)
+    middle = (world_now.latitude >= 1.0 / 3.0) & (world_now.latitude < 2.0 / 3.0)
+    hours_a_year = DAYS_PER_YEAR * HOURS_PER_DAY
+    year = []
+    for moment in range(60):
+        hours = moment * hours_a_year / 60 + 5.3
+        phase = (hours / hours_a_year) % 1.0
+        year.append(weather_at(world_in_season(world_now, phase), NUMBER, hours, phase).gale > 0.45)
+    year = np.array(year)
+    assert year[:, ~world_now.land & middle].mean() > 1.5 * year[:, world_now.land & middle].mean()
 
 
 def blank(world) -> dict[str, np.ndarray]:

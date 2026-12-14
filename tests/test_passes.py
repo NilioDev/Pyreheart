@@ -89,4 +89,4 @@ def test_known_passes_do_not_change_by_accident():
     """Seed 2 must keep giving exactly these passes (see the note in test_worldgen)."""
     world = generate_world(2)
     code = hashlib.sha256(world.mountain_pass.tobytes()).hexdigest()[:16]
-    assert code == "54f5479cdaab0c62"
+    assert code == "8e4ace2e3783ef1e"

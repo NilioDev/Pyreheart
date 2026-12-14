@@ -47,7 +47,7 @@ def test_open_sea_is_drawn_beyond_the_world():
 
 
 def test_pack_ice_is_drawn_on_the_sea_beside_the_pole():
-    world = generate_world(1)  # the pole of this world is in the north
+    world = generate_world(1, 64, 88)  # the pole of this world is in the north
     ice_characters = {ord(character) for character in BIOME_LOOK[Biome.PACK_ICE][0]}
     console = tcod.console.Console(80, 35, order="F")
     # The world is 64 wide, so 8 cells of open sea are shown on each side.

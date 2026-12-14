@@ -10,7 +10,7 @@ from pyreheart.game.creatures import PLAYER
 from pyreheart.game.game import NO_MONSTER_LEFT
 from pyreheart.ui.map_screen import MapScreen
 
-FOREST = (33, 73)  # the forest nearest to where the journey of world 1 begins
+FOREST = (53, 85)  # the forest nearest to where the journey of world 1 begins
 
 
 def tool(name: str):

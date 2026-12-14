@@ -168,7 +168,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     now = [100.0]  # the seconds of the real world; the look of a blow takes a moment of them
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: now[0])
     game = screen.game
-    game.player_x, game.player_y = 33, 73  # the forest nearest to the start
+    game.player_x, game.player_y = 53, 85  # the forest nearest to the start
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.monsters.clear()
     east = (game.hero.x + 1, game.hero.y)
@@ -222,7 +222,7 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
 def test_the_number_pad_is_not_needed_to_strike_diagonally():
     screen = MapScreen(seed=1, weather_number=1)
     game = screen.game
-    game.player_x, game.player_y = 33, 73
+    game.player_x, game.player_y = 53, 85
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.monsters.clear()
     place = (game.hero.x + 1, game.hero.y + 1)
