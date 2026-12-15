@@ -33,7 +33,8 @@ so the same region always looks the same, on every computer. The hills and
 how thick the forest grows are worked out at the place of a cell in the whole
 world, so neighbouring regions run on into each other.
 
-Only forests can be entered so far. The other landscapes get their own
+Forests, jungles and swamps can be entered so far. A swamp is made by a
+recipe of its own (see swamp.py). The other landscapes get their own
 ingredients later.
 """
 
@@ -55,7 +56,7 @@ from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.noise import derive_seed, fractal_noise, hash01
 from pyreheart.worldgen.world import World
 
-ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE})
+ENTERABLE_BIOMES = frozenset({Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE, Biome.SWAMP})
 
 # A deep forest grows this many cells closer together than an ordinary forest of the same character.
 DEEPER = 1
@@ -95,7 +96,11 @@ def can_be_entered(world: World, x: int, y: int) -> bool:
 
 
 def generate_forest(world: World, region_x: int, region_y: int) -> LocalMap:
-    """Make the local map of the forest region (region_x, region_y)."""
+    """Make the local map of the forest region (region_x, region_y). A swamp has a recipe of its own."""
+    if Biome(int(world.biome[region_x, region_y])) is Biome.SWAMP:
+        from pyreheart.local.swamp import generate_swamp  # swamp.py uses the pieces of this recipe
+
+        return generate_swamp(world, region_x, region_y)
     brief = brief_of(world, region_x, region_y)
     biome = brief.biome if brief.biome in ENTERABLE_BIOMES else Biome.FOREST
     landscape = landscape_of(brief.character)

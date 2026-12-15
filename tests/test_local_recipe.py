@@ -7,7 +7,7 @@ from pyreheart.local import Ground, generate_forest
 from pyreheart.local.brief import brief_of, characters_of_world
 from pyreheart.local.forest import reachable_from
 from pyreheart.local.height import lay_height, open_the_way
-from pyreheart.local.landscape import CHARACTER_NAMES, Character, landscape_of
+from pyreheart.local.landscape import CHARACTER_NAMES, SWAMP_CHARACTERS, Character, landscape_of
 from pyreheart.local.local_map import GROUND_RULES, LOCAL_SIZE, SOLID, LocalMap
 from pyreheart.local.sight import field_of_view, line_of_fire
 from pyreheart.local.trees import TreeKind
@@ -27,6 +27,10 @@ def characters(world):
     return characters_of_world(world)
 
 
+# The forests and the jungles. The swamp has a recipe of its own, with tests of its own (see test_swamp.py).
+WOODS = [character for character in Character if character not in SWAMP_CHARACTERS]
+
+
 def region_of(characters, character, number=0):
     xs, ys = np.nonzero(characters == int(character))
     return int(xs[number]), int(ys[number])
@@ -38,14 +42,14 @@ def test_every_kind_of_ground_has_a_rule():
 
 
 def test_this_world_has_forests_of_every_character(characters):
-    for character in Character:
+    for character in WOODS:
         assert (characters == int(character)).sum() >= 5, f"too few {CHARACTER_NAMES[character]}"
     # The ordinary forest is common, the ancient forest is rare.
     assert (characters == Character.ANCIENT).sum() < (characters == Character.MIXED).sum()
 
 
 def test_the_character_follows_from_the_world(world, characters):
-    for character in Character:
+    for character in WOODS:
         x, y = region_of(characters, character)
         brief = brief_of(world, x, y)
         assert brief.character is character
@@ -124,7 +128,7 @@ def test_no_drop_is_shorter_than_the_shortest(world, characters):
         assert len(piece) >= 2
 
 
-@pytest.mark.parametrize("character", list(Character))
+@pytest.mark.parametrize("character", WOODS)
 def test_every_open_cell_of_every_character_can_be_reached(world, characters, character):
     local = generate_forest(world, *region_of(characters, character, 3))
     reach = reachable_from(local.ground, local.arrival)

@@ -8,7 +8,7 @@ it, gives cover or slows a step. That last part comes from ``GROUND_RULES``,
 so it always tells the truth.
 """
 
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, SWAMP_CHARACTERS, Character
 from pyreheart.local.local_map import GROUND_NAMES, GROUND_RULES, Ground, LocalMap
 from pyreheart.local.places import (
     BATTLEFIELD,
@@ -76,6 +76,12 @@ GROUND_WORDS = {
     Ground.CAPSTONE: "A great flat stone on three others: an old tomb. Older than any name.",
     Ground.PINNACLE: "A pinnacle of grey limestone, sharp as a blade at the top. Nobody sees past it.",
     Ground.PLANK_ROOT: "A root of the kapok, standing out from the trunk like a wall. Good cover.",
+    Ground.SUCKING_MUD: "Smooth, wet mud with a sheen on it. It holds on to every foot: three times as slow.",
+    Ground.PAPYRUS: "Papyrus, higher than a man. You push through it slowly, and see nothing beyond the next stem.",
+    Ground.FLOATING_MAT: "A mat of roots and grass that floats on deep water. It sways, but it carries you.",
+    Ground.CYPRESS_KNEES: "Knobs of cypress root sticking up out of the water. Slow to climb through.",
+    Ground.TRACKWAY: "Old planks laid over the water, long ago. Quick to walk, but you walk in the open.",
+    Ground.TERMITE_MOUND: "A termite mound, higher than a man and hard as stone. Good cover.",
 }
 
 # In the jungle some ground is something else than in a forest (see JUNGLE_GROUND in local_view.py).
@@ -93,6 +99,22 @@ JUNGLE_WORDS = {
     Ground.HEATHER: "Red and orange flowers in the light of a gap. Something buzzes in them.",
     Ground.TALL_GRASS: "Cane higher than a man. You hear it rattle before you see what moves in it.",
 }
+# In a swamp too (see SWAMP_GROUND in local_view.py). The seats of the forest are kept where they fit.
+SWAMP_NAMES = {
+    Ground.UNDERGROWTH: "Firm peat",
+    Ground.GRASS: "Sedge",
+    Ground.BANK: "Mud",
+    Ground.HEATHER: "Pitcher plants",
+    Ground.MOSS: "Bog moss",
+    Ground.FERNS: "Ferns",
+}
+SWAMP_WORDS = {
+    Ground.UNDERGROWTH: "Dark peat, springy underfoot. Firm enough to stand on, for now.",
+    Ground.GRASS: "Sedge and coarse grass on a rise above the water. Dry feet, for once.",
+    Ground.BANK: "Grey-brown mud at the edge of the water, full of tracks.",
+    Ground.HEATHER: "Pitcher plants, red and green, each a cup of water with drowned flies in it.",
+    Ground.MOSS: "A mat of bog moss over the water. It gives under you, and holds.",
+}
 # Where the river is brown with silt, the ford is a sandbank.
 SANDBANKS = frozenset((Character.DEEP_JUNGLE, Character.RIVER_JUNGLE, Character.BROKEN_JUNGLE))
 SANDBANK = "Sandbank"
@@ -105,6 +127,8 @@ def ground_name(local: LocalMap, ground: Ground) -> str:
         return SANDBANK
     if local.character in JUNGLE_CHARACTERS and ground in JUNGLE_NAMES:
         return JUNGLE_NAMES[ground]
+    if local.character in SWAMP_CHARACTERS and ground in SWAMP_NAMES:
+        return SWAMP_NAMES[ground]
     return GROUND_NAMES[ground]
 
 
@@ -114,6 +138,8 @@ def ground_words(local: LocalMap, ground: Ground) -> str:
         return SANDBANK_WORDS
     if local.character in JUNGLE_CHARACTERS and ground in JUNGLE_WORDS:
         return JUNGLE_WORDS[ground]
+    if local.character in SWAMP_CHARACTERS and ground in SWAMP_WORDS:
+        return SWAMP_WORDS[ground]
     return GROUND_WORDS[ground]
 
 
@@ -132,6 +158,13 @@ TREE_WORDS = {
     TreeKind.PALM: "A palm, its fronds rattling. You see through them.",
     TreeKind.MORICHE_PALM: "A moriche palm, standing in the water. Where it grows, the ground is drowned.",
     TreeKind.TRUMPET_TREE: "A trumpet tree, thin and pale. It grows fast where an old tree fell.",
+    TreeKind.BALD_CYPRESS: "A bald cypress, standing in the water. Grey moss hangs from it like a beard.",
+    TreeKind.OLD_BALD_CYPRESS: "An old bald cypress, wide and hollow. Its knees stand around it in the water.",
+    TreeKind.WATER_TUPELO: "A water tupelo, its foot swollen like a jar. Its crown hides what is below.",
+    TreeKind.SCREW_PINE: "A screw pine on stilt roots, its leaves long and spiked. You see through them.",
+    TreeKind.SAGO_PALM: "A sago palm, one of a clump. Where it grows, the ground is never dry.",
+    TreeKind.RAFFIA_PALM: "A raffia palm. Its leaves are longer than three men lying end to end.",
+    TreeKind.RAMIN: "A ramin, dark and straight. Its crown is part of the roof over the peat.",
 }
 
 PLACE_WORDS = {
