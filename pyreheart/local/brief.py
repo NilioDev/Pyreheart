@@ -17,7 +17,7 @@ import numpy as np
 
 from pyreheart.local.landscape import Character
 from pyreheart.worldgen.biomes import Biome
-from pyreheart.worldgen.noise import derive_seed
+from pyreheart.worldgen.noise import derive_seed, fractal_noise
 from pyreheart.worldgen.world import HILL_LEVEL, World
 
 # Landscapes without trees: a forest next to one of them is open at its edge.
@@ -26,6 +26,14 @@ OPEN_LAND = frozenset({
     Biome.ALPINE_MEADOW, Biome.TUNDRA, Biome.DESERT, Biome.HEATH,
 })  # fmt: skip
 FORESTS = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
+JUNGLES = frozenset({Biome.JUNGLE})
+# Land that is wet: a jungle next to it, and low, is a drowned forest.
+WET_LAND = frozenset({Biome.SWAMP, Biome.MANGROVE, Biome.MARSH})
+# Rain in millimetres a year from which a low jungle is a drowned forest.
+DROWNED_RAIN = 2400.0
+# Limestone lies in broad patches over the land: where a soft noise over the world lies above this.
+LIMESTONE_FROM = 0.15
+LIMESTONE_SCALE = 5.0  # how many regions wide such a patch is, about
 # A region at least this much higher than its neighbours lies on a ridge.
 RIDGE_ABOVE = 0.03
 # Rain in millimetres a year from which a low forest is a wet hollow.
@@ -70,7 +78,11 @@ def brief_of(world: World, region_x: int, region_y: int) -> RegionBrief:
     temperature = float(world.temperature[region_x, region_y])
     rainfall = float(world.rainfall[region_x, region_y])
     river = bool(world.river[region_x, region_y])
-    character = _character(biome, elevation, above_around, rainfall, river, neighbours)
+    if biome in JUNGLES:
+        limestone = _limestone(world.seed, region_x, region_y)
+        character = _jungle_character(elevation, above_around, rainfall, river, neighbours, limestone)
+    else:
+        character = _character(biome, elevation, above_around, rainfall, river, neighbours)
     return RegionBrief(
         region_x, region_y, world.seed,
         derive_seed(world.seed, "local", region_y * world.width + region_x),
@@ -98,10 +110,40 @@ def _character(
     return Character.MIXED
 
 
+def _limestone(world_seed: int, region_x: int, region_y: int) -> bool:
+    """True where the land of the region is limestone: it lies in broad patches, the same in every world size."""
+    seed = derive_seed(world_seed, "limestone")
+    patch = fractal_noise(np.array(region_x / LIMESTONE_SCALE), np.array(region_y / LIMESTONE_SCALE), seed, 2)
+    return bool(patch > LIMESTONE_FROM)
+
+
+def _jungle_character(
+    elevation: float, above_around: float, rainfall: float, river: bool, neighbours: list[Biome], limestone: bool
+) -> Character:
+    """The character of a jungle region, from what the world says about it.
+
+    The first rule that fits wins: high up it is a cloud forest; with a river
+    through it a river jungle; low and very wet, or next to a swamp, a drowned
+    forest; on limestone a karst jungle; beside open land a broken jungle (the
+    sea does not count: the roof closes right up to the beach); else deep jungle.
+    """
+    if elevation >= HILL_LEVEL or above_around >= RIDGE_ABOVE:
+        return Character.CLOUD_FOREST
+    if river:
+        return Character.RIVER_JUNGLE
+    if above_around <= 0.0 and (rainfall >= DROWNED_RAIN or any(neighbour in WET_LAND for neighbour in neighbours)):
+        return Character.DROWNED_FOREST
+    if limestone:
+        return Character.KARST
+    if any(neighbour in OPEN_LAND for neighbour in neighbours):
+        return Character.BROKEN_JUNGLE
+    return Character.DEEP_JUNGLE
+
+
 def characters_of_world(world: World) -> np.ndarray:
-    """The character of every forest region of the world, -1 elsewhere. For tools and tests."""
+    """The character of every forest and jungle region of the world, -1 elsewhere. For tools and tests."""
     found = np.full((world.width, world.height), -1, dtype=np.int8)
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS]))
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS | JUNGLES]))
     for x, y in zip(xs.tolist(), ys.tolist()):
         found[x, y] = int(brief_of(world, x, y).character)
     return found

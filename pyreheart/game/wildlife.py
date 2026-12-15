@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from pyreheart.local.landscape import Character
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
 from pyreheart.local.local_map import WATER, Ground, LocalMap
 from pyreheart.local.places import BATTLEFIELD, BONES, CAVE, GALLOWS, GRAVES, PLAGUE_PIT, STRUCK_TREE
 
@@ -42,6 +42,7 @@ SPRING, SUMMER, AUTUMN, WINTER = range(4)
 
 # Where a kind of animal likes to be.
 OPEN, UNDER_TREES, ROCKS, IN_A_TREE, AMONG_BONES = "open", "under trees", "rocks", "in a tree", "among bones"
+BY_WATER = "by the water"
 
 # What an animal is doing, as the look key tells it.
 GRAZING, FLEEING, DRINKING, RESTING, SLEEPING, STALKING, EATING, WATCHING, WALLOWING = (
@@ -113,7 +114,44 @@ PHEASANT = AnimalKind(
     "Pheasant", "p", (176, 96, 52), group=(1, 3), shy=2, walk_ticks=250, run_ticks=60,
     about=frozenset((DAWN, DAY, DUSK)), likes=OPEN, calm="pecking", bursts_up=True,
 )  # fmt: skip
-ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT, PHEASANT)
+# The animals of the jungle, in their own colours.
+TAPIR = AnimalKind(
+    "Tapir", "t", (92, 84, 80), group=(1, 2), shy=6, walk_ticks=320, run_ticks=70,
+    about=frozenset((DAWN, DUSK, NIGHT)), likes=UNDER_TREES, drinks=True, calm="browsing",
+)  # fmt: skip
+PECCARY = AnimalKind(
+    "Peccary", "p", (110, 96, 84), group=(4, 8), shy=5, walk_ticks=240, run_ticks=60,
+    about=frozenset((DAWN, DAY, DUSK)), likes=UNDER_TREES, drinks=True, calm="rooting",
+)  # fmt: skip
+AGOUTI = AnimalKind(
+    "Agouti", "a", (176, 128, 70), group=(1, 2), shy=6, walk_ticks=300, run_ticks=40,
+    about=frozenset((DAWN, DAY, DUSK)), likes=UNDER_TREES, calm="gnawing",
+)  # fmt: skip
+OCELOT = AnimalKind(
+    "Ocelot", "o", (196, 150, 84), group=(1, 1), shy=7, walk_ticks=210, run_ticks=40,
+    about=frozenset((DUSK, NIGHT)), likes=UNDER_TREES, hunts=("Agouti",), calm="prowling",
+)  # fmt: skip
+JAGUAR = AnimalKind(
+    "Jaguar", "j", (214, 168, 72), group=(1, 1), shy=9, walk_ticks=220, run_ticks=38,
+    about=frozenset((DAWN, DUSK, NIGHT)), likes=BY_WATER, hunts=("Peccary", "Agouti", "Tapir"), calm="prowling",
+)  # fmt: skip
+# A caiman lies by the water and slides into it when someone comes.
+CAIMAN = AnimalKind(
+    "Caiman", "c", (104, 112, 76), group=(1, 3), shy=3, walk_ticks=600, run_ticks=80,
+    about=ALWAYS, likes=BY_WATER, calm="basking",
+)  # fmt: skip
+# Howler monkeys sit in the crowns by day. Disturbed, they roar and go off through the roof:
+# in the jungle they are the warning that the birds are in a forest.
+HOWLER = AnimalKind(
+    "Howler monkey", "m", (150, 82, 46), group=(1, 1), shy=4, walk_ticks=10**9, run_ticks=10**9,
+    about=frozenset((DAWN, DAY, DUSK)), likes=IN_A_TREE, flies=True,
+)  # fmt: skip
+MACAW = AnimalKind(
+    "Macaw", "v", (220, 60, 48), group=(1, 1), shy=4, walk_ticks=10**9, run_ticks=10**9,
+    about=frozenset((DAWN, DAY, DUSK)), likes=IN_A_TREE, flies=True,
+)  # fmt: skip
+ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT, PHEASANT, TAPIR, PECCARY, AGOUTI, OCELOT, JAGUAR, CAIMAN,
+           HOWLER, MACAW)
 
 # How many groups of every kind live in a region of every character, in summer.
 ANIMALS_OF = {
@@ -123,6 +161,12 @@ ANIMALS_OF = {
     Character.OPEN_WOOD: {DEER: 3, BOAR: 1, HARE: 4, FOX: 2, OWL: 1, PHEASANT: 3},
     # Deep in the old forest it is quiet: few animals, and those keep away. The owls watch.
     Character.ANCIENT: {ELK: 1, BOAR: 1, LYNX: 1, OWL: 4},
+    Character.DEEP_JUNGLE: {TAPIR: 1, PECCARY: 2, AGOUTI: 3, OCELOT: 1, JAGUAR: 1, HOWLER: 3, MACAW: 2},
+    Character.RIVER_JUNGLE: {TAPIR: 2, PECCARY: 1, AGOUTI: 2, JAGUAR: 1, CAIMAN: 3, HOWLER: 2, MACAW: 3},
+    Character.DROWNED_FOREST: {TAPIR: 2, PECCARY: 1, CAIMAN: 3, JAGUAR: 1, HOWLER: 2, MACAW: 1},
+    Character.CLOUD_FOREST: {TAPIR: 1, AGOUTI: 2, OCELOT: 1, HOWLER: 2, MACAW: 1, OWL: 1},
+    Character.BROKEN_JUNGLE: {PECCARY: 2, AGOUTI: 3, OCELOT: 1, HOWLER: 2, MACAW: 3},
+    Character.KARST: {PECCARY: 1, AGOUTI: 2, JAGUAR: 1, HOWLER: 3, MACAW: 2},
 }
 # The share of those groups there is in every season.
 IN_SEASON = {SPRING: 1.0, SUMMER: 1.0, AUTUMN: 0.8, WINTER: 0.5}
@@ -132,6 +176,8 @@ RAT_PLACES = frozenset((PLAGUE_PIT, GRAVES, BONES))
 ROOSTS = {  # how many hidden flocks of small birds sit in the crowns, by character
     Character.MIXED: 10, Character.PINE_RIDGE: 6, Character.WET_HOLLOW: 12,
     Character.OPEN_WOOD: 10, Character.ANCIENT: 3,
+    Character.DEEP_JUNGLE: 8, Character.RIVER_JUNGLE: 12, Character.DROWNED_FOREST: 10,
+    Character.CLOUD_FOREST: 8, Character.BROKEN_JUNGLE: 12, Character.KARST: 8,
 }  # fmt: skip
 ROOSTS_IN_WINTER = 0.5
 FLUSH_REACH = 3  # birds fly up when anyone comes this close
@@ -149,6 +195,11 @@ CROW = AnimalKind(
 BAT = AnimalKind(
     "Bat", "^", (96, 86, 96), group=(4, 7), shy=0, walk_ticks=0, run_ticks=0,
     about=frozenset((DUSK, NIGHT)), likes=OPEN, flies=True,
+)  # fmt: skip
+# In the jungle the vultures come to the dead, not the crows.
+VULTURE = AnimalKind(
+    "Vulture", "V", (60, 56, 60), group=CROWS, shy=CROWS_FLY_AT, walk_ticks=0, run_ticks=0,
+    about=frozenset((DAWN, DAY, DUSK)), likes=OPEN, flies=True,
 )  # fmt: skip
 BIRD_COLOUR = (150, 140, 120)
 
@@ -170,6 +221,7 @@ CATCH_CHANCE = 0.5  # the chance that a hunter that reaches its prey catches it
 EATS_FOR = 36000  # an hour
 # What birds that fly up out of sight tell the player, with the way they go.
 BIRDS_FLY_UP = "Birds take flight, {way}."
+MONKEYS_ROAR = "Howler monkeys roar, {way}."
 WAYS = {
     (0, -1): "north", (1, -1): "north-east", (1, 0): "east", (1, 1): "south-east",
     (0, 1): "south", (-1, 1): "south-west", (-1, 0): "west", (-1, -1): "north-west",
@@ -221,8 +273,9 @@ class Flight:
     y: int
     way: tuple[int, int]
     birds: int
-    crows: bool = False
+    crows: bool = False  # crows or vultures: drawn by their letter (``letter``), not as small birds
     number: int = 0  # every flight of a map has its own number, so the screen can tell them apart
+    letter: str = "c"
 
 
 @dataclass
@@ -260,6 +313,8 @@ class Wildlife:
     _seen_at: dict = field(default_factory=dict)  # where every mover was at the last action
     _drinks: np.ndarray | None = None  # the cells next to water where an animal can drink
     _drink_mask: np.ndarray | None = None  # ... as a grid
+    scavenger: AnimalKind = CROW  # who comes to the dead: crows, or vultures in the jungle
+    alarm: str = BIRDS_FLY_UP  # what the player hears when something is disturbed out of sight
 
     def animal_at(self, x: int, y: int) -> Animal | None:
         for animal in self.animals:
@@ -282,7 +337,7 @@ class Wildlife:
         if any(_close((c.x, c.y), place, 2) and not c.gone for c in self.circles):
             return
         crows = (CROWS[0] + CROWS[1]) // 2
-        self.circles.append(Circle(place[0], place[1], crows, arrives_in=CROWS_COME_AFTER))
+        self.circles.append(Circle(place[0], place[1], crows, kind=self.scavenger, arrives_in=CROWS_COME_AFTER))
 
     def pass_time(self, local: LocalMap, movers: dict, ticks: int, moment: Moment, dice) -> list[Flight]:
         """Let ``ticks`` ticks go by. ``movers`` are the player and the monsters: {who: (x, y)}.
@@ -315,14 +370,14 @@ class Wildlife:
                 self._fly(roost, away_from=place, birds=int(dice.integers(*BIRDS_IN_A_FLOCK, endpoint=True)))
 
     def _flush_owls(self, place: tuple[int, int], moment: Moment) -> None:
-        for owl in [a for a in self.animals if a.kind is OWL and moment.part in OWL.about]:
-            if _close(owl.place, place, OWL.shy):
+        for owl in [a for a in self.animals if a.kind.likes == IN_A_TREE and moment.part in a.kind.about]:
+            if _close(owl.place, place, owl.kind.shy):
                 self.animals.remove(owl)
                 self._fly(owl.place, away_from=place, birds=1)
 
     def _flush_crows(self, place: tuple[int, int], moment: Moment) -> None:
         for circle in self.circles_now(moment.part):
-            if circle.kind is CROW and _close((circle.x, circle.y), place, CROWS_FLY_AT):
+            if circle.kind is self.scavenger and _close((circle.x, circle.y), place, CROWS_FLY_AT):
                 circle.gone = True
                 self._fly((circle.x, circle.y), away_from=place, birds=circle.crows, crows=True)
 
@@ -331,7 +386,7 @@ class Wildlife:
         if way == (0, 0):
             way = (0, -1)
         self.flown += 1
-        self.flights.append(Flight(start[0], start[1], way, birds, crows, self.flown))
+        self.flights.append(Flight(start[0], start[1], way, birds, crows, self.flown, self.scavenger.letter))
 
     # ----- Animals -----
 
@@ -477,15 +532,17 @@ class Wildlife:
         return (int(self._drinks[best][0]), int(self._drinks[best][1]))
 
 
-def birds_fly_up(way: str) -> str:
-    """What the player is told when birds fly up out of sight."""
-    return BIRDS_FLY_UP.format(way=way)
+def birds_fly_up(way: str, alarm: str = BIRDS_FLY_UP) -> str:
+    """What the player is told when birds fly up out of sight (or, in the jungle, the monkeys roar)."""
+    return alarm.format(way=way)
 
 
 def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
     """The animals and the birds of a local map when the player arrives."""
     wild = Wildlife()
     character = Character(local.character)
+    if character in JUNGLE_CHARACTERS:
+        wild.scavenger, wild.alarm = VULTURE, MONKEYS_ROAR
     free = _free_ground(local, monsters)
     share = IN_SEASON[season]
     group = 0
@@ -515,7 +572,8 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
             wild.roosts.append((int(trunks[index][0]), int(trunks[index][1])))
     for place in local.places:
         if place.kind in CROW_PLACES:
-            wild.circles.append(Circle(place.x, place.y, int(dice.integers(CROWS[0], CROWS[1], endpoint=True))))
+            crows = int(dice.integers(CROWS[0], CROWS[1], endpoint=True))
+            wild.circles.append(Circle(place.x, place.y, crows, kind=wild.scavenger))
         elif place.kind == CAVE:
             bats = int(dice.integers(BAT.group[0], BAT.group[1], endpoint=True))
             wild.circles.append(Circle(place.x, place.y, bats, kind=BAT))
@@ -540,8 +598,8 @@ def _liked_ground(local: LocalMap, kind: AnimalKind) -> np.ndarray:
         return local.canopy < 0
     if kind.likes == UNDER_TREES:
         return local.canopy >= 0
-    if kind.likes == ROCKS:
-        near = np.isin(local.ground, (Ground.BOULDER, Ground.DROP))
+    if kind.likes in (ROCKS, BY_WATER):
+        near = np.isin(local.ground, (Ground.BOULDER, Ground.DROP) if kind.likes == ROCKS else tuple(WATER))
         for _ in range(3):
             grown = near.copy()
             grown[1:, :] |= near[:-1, :]

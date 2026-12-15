@@ -99,7 +99,7 @@ def take_turn(game: "Game", monster: Creature) -> int:
 def sees(game: "Game", monster: Creature, other: Creature) -> bool:
     """True when the monster sees the other creature: close enough for the light, and nothing in between."""
     distance = np.hypot(other.x - monster.x, other.y - monster.y)
-    if distance > monster.sight_in(game.daylight_here):
+    if distance > game.sight_of(monster):
         return False
     return line_of_sight(game.local, monster.place, other.place)
 

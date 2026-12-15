@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 47"
-FILE_NAME = "playtest-47"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 48"
+FILE_NAME = "playtest-48"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -37,20 +37,55 @@ class PlayTest:
 
 TESTS = (
     PlayTest(
-        "Watch",
+        "Sight 12",
         (
-            "Press W in a forest: you keep still and watch for ten minutes; the forest goes on, live.",
-            "Any key stops it. It does not start, or it stops, when a monster is in sight or you are hurt.",
+            "By day you now see 12 cells everywhere, in the open and under the trees.",
+            "Mist, heavy rain and the cloud forest make it smaller. Does 12 feel right?",
+            "A calm monster notices you only at 9: you see it first. Did you?",
+            "Crossbow and bows reach 12 now. The fireball still reaches 8.",
         ),
     ),
     PlayTest(
-        "A day of animals",
+        "Crowns and V",
         (
-            "Drinking now takes half an hour, resting at noon an hour and a half, eating an hour.",
-            "Around 19:00 stand some ten cells from a brook or a pond and press W a few times.",
-            "Herds come down to drink, boars wallow on the bank. Press L on them to see what they do.",
-            "Around noon deer lie down under the trees. At dawn, dusk and night a fox or lynx hunts.",
-            "Did you see it this time? Which part not?",
+            "Walk under trees: in your sight the crowns are a haze, their edges see-through.",
+            "Walk on: behind you the crowns close again.",
+            "Hold V: all crowns are gone. Where you have been you see the floor, grey.",
+            "Let go of V: the crowns are back. It takes no time.",
+        ),
+    ),
+    PlayTest(
+        "Into the jungle",
+        (
+            "You start in the jungle: press Enter there now. Try several regions.",
+            "Six kinds: deep, river, drowned, cloud forest, broken and karst jungle.",
+            "Under the roof it is twilight, brown leaf litter; green where light falls.",
+            "Look (L) at the trees: kapok with plank roots, fig, palms, tree fern.",
+            "Rivers are brown with sandbanks, still pools black.",
+        ),
+    ),
+    PlayTest(
+        "Karst",
+        (
+            "Find a karst jungle (its name shows on the world map).",
+            "Grey pinnacles block sight; round sinkholes of black water lie in it.",
+            "Too many pinnacles, too few, or good?",
+        ),
+    ),
+    PlayTest(
+        "Jungle life",
+        (
+            "Animals: tapir, peccary, agouti, ocelot, jaguar, caiman, monkeys, macaws.",
+            "Out of sight the howler monkeys roar where birds would fly up.",
+            "Vultures circle the dead, not crows.",
+            "Monsters: shrike, knell, fevered and swollen. Same fight, other look.",
+        ),
+    ),
+    PlayTest(
+        "Night and rain",
+        (
+            "At night (W to wait) fungi glow under the roof, fireflies blink in gaps.",
+            "When it rains, it pours in the gaps and only drips under the roof.",
         ),
     ),
     PlayTest(

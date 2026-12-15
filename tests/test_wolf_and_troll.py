@@ -98,7 +98,7 @@ def test_whoever_steps_off_the_cells_is_missed(world):
         game.wait()
         game.step(*step)  # the last action before it lands
         assert game.hero.life == PLAYER.life and game.raised == []
-        assert game.messages[-1] == "The troll's club hits the ground."
+        assert game.messages[-1] == "The troll's club misses."
         assert [event.cells for event in landed] == [CELLS] and landed[0].attacker is troll
     assert troll.next_to(*game.hero.place)
 
@@ -227,7 +227,7 @@ def test_a_wolf_that_sees_the_player_calls_its_pack(world):
     started = []
     game.events.subscribe(CombatStarted, started.append)
     # One wolf close enough to see the player, two far out of sight.
-    scout, second, third = pack_on(game, (60, 10), (85, 8), (86, 12), awake=0)
+    scout, second, third = pack_on(game, (58, 10), (85, 8), (86, 12), awake=0)
     game.wait()
     assert scout.mood is Mood.HUNTING and len(started) == 1
     assert game.messages[-2:] == ["A wolf has seen you.", "The wolf howls. Its pack comes."]
@@ -253,7 +253,7 @@ def test_a_wolf_that_is_struck_calls_its_pack_too(world):
 
 def test_a_lone_wolf_calls_nobody(world):
     game = game_on(world, field())
-    wolf = Creature(WOLF, 60, 10)
+    wolf = Creature(WOLF, 58, 10)
     other = Creature(WOLF, 85, 10)  # another wolf, of no pack
     game.add_monster(wolf, ticks_from_now=1)
     game.add_monster(other, ticks_from_now=100_000)

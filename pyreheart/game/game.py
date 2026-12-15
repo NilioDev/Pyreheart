@@ -72,8 +72,11 @@ from pyreheart.game.weather import (
 from pyreheart.game.wetness import wetness_at
 from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
+from pyreheart.local.landscape import Character, landscape_of
 from pyreheart.local.local_map import WATER, Ground, walking_graph
-from pyreheart.local.sight import DAY_SIGHT, field_of_view, line_of_fire, sight_radius
+from pyreheart.local.sight import (
+    DAY_SIGHT, FIRE_SEEN_FROM, FIRE_SHOWS_BELOW_DAYLIGHT, NOTICE_SIGHT, field_of_view, line_of_fire, sight_radius, weather_sight,
+)
 from pyreheart.worldgen import World, generate_world
 from pyreheart.worldgen.biomes import BIOME_NAMES, Biome
 from pyreheart.worldgen.noise import derive_seed
@@ -87,7 +90,7 @@ ICE_BREAKS = "The ice breaks! You swim ashore."
 YOUR_JOURNEY_BEGINS = "Your journey begins."
 YOU_ENTER = "You enter the {biome}."
 YOU_WALK_INTO = "You walk into the {biome}."
-NO_WAY_IN_YET = "No way in here yet. Find a forest."
+NO_WAY_IN_YET = "No way in here yet. Find a wood."
 # A step on a local map is a few metres and takes a few seconds: one beat
 # of the timeline (see timeline.py). How many seconds of the clock a beat
 # is, is still open; this is a first guess, to be felt in play.
@@ -526,7 +529,7 @@ class Game:
             start = (flight.x, flight.y)
             far = max(abs(start[0] - hero[0]), abs(start[1] - hero[1]))
             if not self.local_visible[start] and far <= HEARD_WITHIN:
-                self._tell(birds_fly_up(way_from(hero, start)))
+                self._tell(birds_fly_up(way_from(hero, start), self.wildlife.alarm))
                 break
 
     # ----- Fighting from close by -----
@@ -968,7 +971,7 @@ class Game:
             self.blow(attacker, creature, blow.heavy)
         seen = self.local_visible[attacker.x, attacker.y] or any(self.local_visible[cell] for cell in blow.cells)
         if not struck and seen:
-            self._tell_again(f"The {attacker.kind.name.lower()}'s {blow.heavy.weapon} hits the ground.")
+            self._tell_again(f"The {attacker.kind.name.lower()}'s {blow.heavy.weapon} misses.")
 
     def actions_before(self, coming: RaisedBlow | Chant) -> int:
         """How many ordinary actions the player still has before a raised blow lands, or a chant is done.
@@ -1330,15 +1333,43 @@ class Game:
         daylight, _ = sunlight(self.clock.hours, latitude, eastness, warmth)
         return float(daylight)
 
+    @property
+    def weather_sight_here(self) -> float:
+        """The share of sight the weather leaves where the player is: 1.0 clear, down to a half (see sight.py)."""
+        weather = self.weather_here
+        storm = max(float(weather.sandstorm[0, 0]), float(weather.blizzard[0, 0]))
+        mist = float(weather.mist[0, 0])
+        if self.on_local_map:
+            mist = max(mist, landscape_of(Character(self.local.character)).mist)  # a cloud forest lies in the cloud
+        return weather_sight(mist, float(weather.rain[0, 0]), storm)
+
+    @property
+    def sight_here(self) -> int:
+        """How many cells far the player sees now: by the daylight and the weather. The same under trees."""
+        return sight_radius(self.daylight_here, self.weather_sight_here)
+
+    def sight_of(self, monster: Creature) -> float:
+        """How many cells far a monster sees the player now.
+
+        Never further than the player sees: who keeps their eyes open sees
+        a monster as soon as it can see them. A calm monster that is not
+        looking for anyone notices the player only closer, at NOTICE_SIGHT
+        in full day: so the player sees it first.
+        """
+        sight = min(monster.sight_in(self.daylight_here) * self.weather_sight_here, self.sight_here)
+        if monster.mood is Mood.WANDERING:
+            sight = min(sight, self.sight_here * NOTICE_SIGHT / DAY_SIGHT)
+        return sight
+
     def _look_around(self) -> None:
         """Work out what the player sees on the local map, and remember it."""
-        radius = sight_radius(self.daylight_here)
+        radius = self.sight_here
         visible = field_of_view(self.local, self.local_x, self.local_y, radius)
         lights = self.fire_lights
         self._fire_lit = bool(lights)
-        if lights and radius < DAY_SIGHT:
-            # In the dark a fire is seen from afar, with everything in its light.
-            far = field_of_view(self.local, self.local_x, self.local_y, DAY_SIGHT)
+        if lights and self.daylight_here < FIRE_SHOWS_BELOW_DAYLIGHT:
+            # Out of full day a fire is seen from afar, with everything in its light.
+            far = field_of_view(self.local, self.local_x, self.local_y, FIRE_SEEN_FROM)
             xs, ys = np.indices(visible.shape)
             lit = np.zeros(visible.shape, dtype=bool)
             for x, y, reach in lights:

@@ -31,6 +31,14 @@ class TreeKind(IntEnum):
     PINE = 4
     SPRUCE = 5
     TALL_SPRUCE = 6
+    # The trees of the jungle.
+    IRONWOOD = 7  # the roof: a dark, closed crown
+    STRANGLER_FIG = 8  # a fig that grew around a tree and took its place
+    KAPOK = 9  # a giant above the roof, standing on plank roots
+    TREE_FERN = 10  # a fern as high as a man, under the roof
+    PALM = 11  # in groups, where it is wet
+    MORICHE_PALM = 12  # a palm that stands in the water of a drowned forest
+    TRUMPET_TREE = 13  # thin and quick, it fills a gap where an old tree fell
 
 
 TREE_NAMES = {
@@ -41,7 +49,16 @@ TREE_NAMES = {
     TreeKind.PINE: "Pine",
     TreeKind.SPRUCE: "Spruce",
     TreeKind.TALL_SPRUCE: "Tall spruce",
+    TreeKind.IRONWOOD: "Ironwood",
+    TreeKind.STRANGLER_FIG: "Strangler fig",
+    TreeKind.KAPOK: "Kapok",
+    TreeKind.TREE_FERN: "Tree fern",
+    TreeKind.PALM: "Palm",
+    TreeKind.MORICHE_PALM: "Moriche palm",
+    TreeKind.TRUMPET_TREE: "Trumpet tree",
 }
+# The trees of the jungle (see JUNGLE in landscape.py): evergreen, so no bare branches in winter.
+JUNGLE_TREES = frozenset(range(TreeKind.IRONWOOD, TreeKind.TRUMPET_TREE + 1))
 
 _SMALL_ROUND = ("▄█▄", "█T█", "▀█▀")
 _ROUND = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
@@ -60,6 +77,21 @@ _UMBRELLA_WEST = (" ▄██▄", "▐██T█", " ▀█▀ ")
 _SMALL_STAR = (" ▄ ", "▐T▌", " ▀ ")
 _STAR = ("  ▄  ", " ▄█▄ ", "▐█T█▌", " ▀█▀ ", "  ▀  ")
 
+# The jungle: a giant that stands above the roof, palms with fronds, a fern, a thin umbrella.
+_EMERGENT = (
+    "   ▄███▄   ", " ▄███████▄ ", "▄█████████▄", "███████████", "█████T█████", "███████████",
+    "▀█████████▀", " ▀███████▀ ", "   ▀███▀   ",
+)  # fmt: skip
+_EMERGENT_LOBED = (
+    "  ▄██▄ ▄▄  ", " ▄████████▄", "▄█████████▀", "██████████ ", "████T█████▄", "▀██████████",
+    " ▀████████▀", "  ▀██▀▀█▀  ",
+)  # fmt: skip
+_WIDE = ("  ▄███▄  ", "▄███████▄", "█████████", "████T████", "█████████", "▀███████▀", "  ▀███▀  ")
+_PALM = ("▒ ▄ ▒", " ▀█▀ ", "▐█T█▌", " ▄█▄ ", "▒ ▀ ▒")
+_PALM_SMALL = ("▒▄▒", "▐T▌", "▒▀▒")
+_FERN = (" ▒ ", "▒T▒", " ▒ ")
+_UMBRELLA_THIN = (" ▄▒▄ ", "▒█▒█▒", "▄▒T▒▄", "▒█▒█▒", " ▀▒▀ ")
+
 # The crowns each kind of tree can have. A tree picks one of them. Many
 # shapes and sizes, lobed and lopsided too, so that in a closed forest one
 # crown can be told from the next.
@@ -71,9 +103,30 @@ CROWNS = {
     TreeKind.PINE: (_UMBRELLA, _UMBRELLA_WEST, _SMALL_ROUND, _PINE_FLAT),
     TreeKind.SPRUCE: (_SMALL_STAR,),
     TreeKind.TALL_SPRUCE: (_STAR,),
+    TreeKind.IRONWOOD: (_ROUND, _FULL_ROUND, _LOBED, _BROAD, _GIANT_LOBED, _GIANT),
+    TreeKind.STRANGLER_FIG: (_BROAD, _GIANT, _WIDE, _GIANT_LOBED),
+    TreeKind.KAPOK: (_EMERGENT, _EMERGENT_LOBED),
+    TreeKind.TREE_FERN: (_FERN, _THIN),
+    TreeKind.PALM: (_PALM, _PALM_SMALL, _PALM),
+    TreeKind.MORICHE_PALM: (_PALM, _PALM_SMALL),
+    TreeKind.TRUMPET_TREE: (_UMBRELLA_THIN,),
 }
 
 FULL_BLOCKS = "█T"  # cells that are all crown
+
+
+def crown_reach(kinds) -> int:
+    """How many cells the widest crown of these kinds of tree reaches from its trunk, in any direction."""
+    reach = 0
+    for kind in kinds:
+        for shape in CROWNS[kind]:
+            trunk_row = next(row for row, line in enumerate(shape) if "T" in line)
+            trunk_column = shape[trunk_row].index("T")
+            for row, line in enumerate(shape):
+                for column, block in enumerate(line):
+                    if block != " ":
+                        reach = max(reach, abs(row - trunk_row), abs(column - trunk_column))
+    return reach
 
 
 @dataclass(frozen=True)

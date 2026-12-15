@@ -65,6 +65,8 @@ class Ground(IntEnum):
     WELL = 40  # an old well: a deep, dark shaft
     CHARRED_TRUNK = 41  # the black, split trunk of a tree struck by lightning
     CAPSTONE = 42  # the great flat stone of a dolmen
+    PINNACLE = 43  # a grey limestone pinnacle, higher than a man: nobody sees past it
+    PLANK_ROOT = 44  # a plank root of a kapok, standing out from the trunk like a wall
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,8 @@ GROUND_RULES = {
     Ground.WELL: GroundRule(walk=False, sight=True, shot=True),
     Ground.CHARRED_TRUNK: GroundRule(walk=False, sight=False, shot=False),
     Ground.CAPSTONE: GroundRule(walk=False, sight=False, shot=False),
+    Ground.PINNACLE: GroundRule(walk=False, sight=False, shot=False),
+    Ground.PLANK_ROOT: GroundRule(walk=False, sight=True, shot=False),  # knee high: you see over it, it gives cover
 }
 
 # Water of every kind: it does not burn, and it freezes in a hard winter.
@@ -175,6 +179,8 @@ GROUND_NAMES = {
     Ground.WELL: "Old well",
     Ground.CHARRED_TRUNK: "Struck tree",
     Ground.CAPSTONE: "Dolmen",
+    Ground.PINNACLE: "Limestone pinnacle",
+    Ground.PLANK_ROOT: "Plank root",
 }
 
 # How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.

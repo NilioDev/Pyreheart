@@ -12,6 +12,7 @@ from pyreheart.game.minds import HOME_WANDERS_WITHIN
 from pyreheart.game.timeline import Rank
 from pyreheart.local import Ground, LocalMap, generate_forest
 from pyreheart.local.forest import CAMP_FROM_ARRIVAL, CAMP_SEATS, ENTERABLE_BIOMES, reachable_from
+from pyreheart.local.sight import NOTICE_SIGHT
 from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, KEYS_PANEL, POTION, POTION_FULL, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
@@ -244,7 +245,7 @@ def test_one_of_the_camp_that_sees_the_player_calls_the_others(world):
     for member in (troll, *archers):
         game.add_monster(member, ticks_from_now=100_000)
     # The player walks up until the troll sees them. (The archers see further: they are kept asleep here.)
-    while np.hypot(troll.x - game.hero.x, troll.y - game.hero.y) > TROLL.sight:
+    while np.hypot(troll.x - game.hero.x, troll.y - game.hero.y) > NOTICE_SIGHT:
         game.step(*EAST)
     game.timeline.remove(troll)
     game.timeline.put(troll, 1, Rank.MONSTER)

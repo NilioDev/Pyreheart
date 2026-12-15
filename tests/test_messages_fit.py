@@ -41,7 +41,8 @@ def test_the_longest_name_of_a_landscape_still_fits():
 def test_the_longest_name_of_a_tree_still_fits():
     assert TREE_NAMES
     for name in TREE_NAMES.values():
-        assert len(f"An {name.lower()} stands in the way.") <= MESSAGE_FITS
+        article = "An" if name[0] in "AEIOU" else "A"
+        assert len(f"{article} {name.lower()} stands in the way.") <= MESSAGE_FITS
 
 
 def test_what_a_kind_of_creature_brings_into_a_message_fits():
@@ -52,7 +53,7 @@ def test_what_a_kind_of_creature_brings_into_a_message_fits():
         told = [f"The {name} {kind.call}"] if kind.call else []
         if kind.heavy_blow is not None:
             weapon = kind.heavy_blow.weapon
-            told += [f"The {name} raises its {weapon}.", f"The {name}'s {weapon} hits the ground."]
+            told += [f"The {name} raises its {weapon}.", f"The {name}'s {weapon} misses."]
         if kind.shot is not None:
             told.append(f"The {name} {kind.shot.reloads}.")
         told += [f"The {name}'s chant finds nobody.", f"The {name} moves freely again.", f"The {name} bleeds to death."]

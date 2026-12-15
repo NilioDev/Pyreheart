@@ -8,11 +8,13 @@ from pyreheart.game import Game
 from pyreheart.game.creatures import Mood
 from pyreheart.game.game import LOCAL_STEP_SECONDS
 from pyreheart.local import Ground, can_be_entered, generate_forest
+from pyreheart.local.brief import FORESTS
 from pyreheart.local.forest import ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.local_map import LOCAL_SIZE, SOLID, WATER
-from pyreheart.ui.map_screen import MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
+from pyreheart.ui.map_screen import LOCATION_PANEL, MAP_AREA, MESSAGES_AREA, NO_LEAVING_IN_A_FIGHT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
+from pyreheart.worldgen.biomes import Biome
 
 
 @pytest.fixture(scope="module")
@@ -22,7 +24,7 @@ def world():
 
 def forest_regions(world, count):
     """A spread of forest regions of a world, to test more than one map."""
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS]))
     assert len(xs) >= count, "world 1 has too few forests"
     picks = np.linspace(0, len(xs) - 1, count).astype(int)
     return [(int(xs[i]), int(ys[i])) for i in picks]
@@ -99,18 +101,22 @@ def test_every_trunk_is_a_tree_and_no_two_trunks_touch(world):
 def game_in_a_forest():
     """A new game in world 1, with the player put down in the forest nearest the start."""
     game = Game.new(1, weather_number=1)
-    xs, ys = np.nonzero(np.isin(game.world.biome, [int(biome) for biome in ENTERABLE_BIOMES]))
+    xs, ys = np.nonzero(np.isin(game.world.biome, [int(biome) for biome in FORESTS]))
     nearest = int(((xs - game.player_x) ** 2 + (ys - game.player_y) ** 2).argmin())
     game.player_x, game.player_y = int(xs[nearest]), int(ys[nearest])
     return game
 
 
-def test_only_forests_can_be_entered():
+def test_only_forests_and_jungles_can_be_entered():
     game = Game.new(1, weather_number=1)  # the journey begins in the jungle
+    assert can_be_entered(game.world, game.player_x, game.player_y)
+    assert ENTERABLE_BIOMES == {Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE}
+    xs, ys = np.nonzero(game.world.biome == int(Biome.GRASSLAND))
+    game.player_x, game.player_y = int(xs[0]), int(ys[0])
     assert not can_be_entered(game.world, game.player_x, game.player_y)
     message = game.enter_region()
     assert not game.on_local_map
-    assert "Find a forest" in message
+    assert "Find a wood" in message
 
 
 def test_entering_a_forest_puts_the_player_on_its_local_map():
@@ -254,7 +260,10 @@ def test_the_location_panel_names_the_crown_overhead_with_the_right_article():
             seen.add(crown.name)
             screen.look = (x, y)
             article = "an" if crown.name[0] in "AEIOU" else "a"
-            assert screen._location_lines()[1] == f"Under {article} {crown.name.lower()}"
+            line = f"Under {article} {crown.name.lower()}"
+            if len(line) > LOCATION_PANEL.inner.width - 2:
+                line = f"Under {crown.name.lower()}"  # too long for the panel: the article goes
+            assert screen._location_lines()[1] == line
     assert any(name[0] in "AEIOU" for name in seen), "no tree in this forest starts with a vowel"
 
 
@@ -357,3 +366,30 @@ def test_cells_never_seen_stay_black():
             mx, my = x + screen.local_camera_x, y + screen.local_camera_y
             if game.local.inside(mx, my) and never[mx, my]:
                 assert console.rgb["ch"][x, y] == ord(" ")
+
+
+def test_the_edge_of_a_crown_turns_see_through_and_v_takes_all_crowns_away(world):
+    from pyreheart.render.local_view import draw_local, local_cells
+
+    local = generate_forest(world, *forest_regions(world, 1)[0])
+    look = local_cells(local)
+    ex, ey = (int(value) for value in np.argwhere(look.edge)[0])
+    camera_x, camera_y = max(ex - 20, 0), max(ey - 10, 0)
+
+    def drawn(**how):
+        console = new_console()
+        draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, **how)
+        return console.rgb[ex - camera_x, ey - camera_y]
+
+    near, far = drawn(see_through_at=(ex, ey)), drawn(see_through_at=(ex + 30, ey))
+    # Close by the half block keeps its character, but its back is the floor and its green is faint.
+    assert near["ch"] == far["ch"] == look.characters[ex, ey]
+    assert tuple(near["bg"][:3]) == tuple(look.bare_ground[ex, ey])
+    assert tuple(near["fg"][:3]) != tuple(far["fg"][:3])
+    # Holding V: no crown anywhere, also far from the player.
+    covered = np.argwhere((look.crown > 0) & (look.characters != look.bare_characters))
+    cx, cy = (int(value) for value in covered[0])
+    camera_x, camera_y = max(cx - 20, 0), max(cy - 10, 0)
+    console = new_console()
+    draw_local(console, local, look, camera_x, camera_y, 0, 0, 40, 20, see_through_at=(cx + 30, cy), no_crowns=True)
+    assert console.rgb["ch"][cx - camera_x, cy - camera_y] == look.bare_characters[cx, cy]

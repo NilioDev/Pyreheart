@@ -8,14 +8,17 @@ Without that every far trunk would cut a long dark streak through the forest. Cr
 bushes, fallen trees and water do not block sight: the map is seen from
 above, and you can look past a fallen tree.
 
-How far the player sees depends on the light. In full day the whole screen
-is in sight; at night only a small circle around the player, as far as the
-lantern reaches and a little beyond in the moonlight.
+How far the player sees is the same everywhere, in the open and under the
+trees: by day DAY_SIGHT cells, at night less, as far as the lantern reaches
+and a little beyond in the moonlight. Mist, heavy rain and storms take up to
+half of it away. Only a fire is seen from further, in the dark.
 
 What the player has seen once is remembered: it stays on the screen, dimmed,
 as the player last saw it.
 
-Monsters see by the same rules (``line_of_sight``). Because a trunk hides
+Monsters see by the same rules (``line_of_sight``), and never further than
+the player: a calm monster even notices the player only from NOTICE_SIGHT
+on, so the player who keeps their eyes open sees it first. Because a trunk hides
 only what stands close behind it, whoever stands behind a tree sees further
 than they are seen: a tree is a place to hide, for the player and for a wolf.
 """
@@ -32,17 +35,41 @@ OPAQUE = tuple(ground for ground, rule in GROUND_RULES.items() if not rule.sight
 # Of those, all but the trunk hide everything behind them.
 HIDES_ALL = tuple(ground for ground in OPAQUE if ground is not Ground.TRUNK)
 # How far the player sees, in cells: in full day, and in the darkest night.
-# In twilight it lies in between.
-DAY_SIGHT = 60
+# In twilight it lies in between. It is the same in the open and under trees.
+DAY_SIGHT = 12
 NIGHT_SIGHT = 8
+# A calm monster notices the player only this close, at most; one that hunts sees as far as the player.
+NOTICE_SIGHT = 9
+# How far a fire in the dark is seen, with everything in its light; in full
+# day (from this much daylight on) a fire is not seen from further than the rest.
+FIRE_SEEN_FROM = 60
+FIRE_SHOWS_BELOW_DAYLIGHT = 0.99
+# Weather can take away at most this share of sight (thick mist, a downpour, a storm).
+WEATHER_TAKES_AT_MOST = 0.5
+# Rain takes sight only from this much on (0.0 dry to 1.0 pouring): a shower does not.
+RAIN_HIDES_FROM = 0.5
 # How many cells behind a trunk its shadow reaches.
 TRUNK_SHADOW = 4
 
 
-def sight_radius(daylight: float) -> int:
-    """How many cells far the player sees in this much daylight (0.0 night to 1.0 day)."""
+def sight_radius(daylight: float, weather: float = 1.0) -> int:
+    """How many cells far the player sees in this much daylight (0.0 night to 1.0 day).
+
+    ``weather`` is the share of sight the weather leaves (see ``weather_sight``).
+    """
     daylight = min(max(daylight, 0.0), 1.0)
-    return round(NIGHT_SIGHT + (DAY_SIGHT - NIGHT_SIGHT) * daylight**2)
+    return max(1, round((NIGHT_SIGHT + (DAY_SIGHT - NIGHT_SIGHT) * daylight**2) * weather))
+
+
+def weather_sight(mist: float, rain: float, storm: float) -> float:
+    """The share of sight the weather leaves: 1.0 in clear weather, down to a half.
+
+    ``mist``, ``storm`` (a sandstorm or a blizzard) and ``rain`` go from
+    0.0 to 1.0; rain counts only when it is heavy. The worst of them counts.
+    """
+    heavy_rain = min(max((rain - RAIN_HIDES_FROM) / (1.0 - RAIN_HIDES_FROM), 0.0), 1.0)
+    worst = min(max(mist, heavy_rain, storm, 0.0), 1.0)
+    return 1.0 - WEATHER_TAKES_AT_MOST * worst
 
 
 def transparency(local: LocalMap, opaque=OPAQUE) -> np.ndarray:
@@ -84,13 +111,20 @@ def _in_a_trunk_shadow(cells: np.ndarray, trunks: np.ndarray, x: int, y: int) ->
 
 
 def _fov(transparent: np.ndarray, x: int, y: int, radius: int) -> np.ndarray:
-    return tcod.map.compute_fov(
+    """What is seen from (x, y): every cell no further than ``radius`` cells, the last one included.
+
+    (tcod leaves out the cells at exactly ``radius``: it is asked one cell
+    further, and what lies beyond ``radius`` is taken off again.)
+    """
+    seen = tcod.map.compute_fov(
         transparent,
         (x, y),
-        radius=radius,
+        radius=radius + 1,
         light_walls=True,
         algorithm=libtcodpy.FOV_SYMMETRIC_SHADOWCAST,
     )
+    xs, ys = np.indices(transparent.shape, sparse=True)
+    return seen & ((xs - x) ** 2 + (ys - y) ** 2 <= radius * radius)
 
 
 def line_of_sight(local: LocalMap, eye: tuple[int, int], target: tuple[int, int]) -> bool:

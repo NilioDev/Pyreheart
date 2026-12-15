@@ -4,6 +4,8 @@ import numpy as np
 import pytest
 import tcod.event
 
+from pyreheart.local.brief import brief_of
+from pyreheart.local.landscape import CHARACTER_NAMES
 from pyreheart.render.world_view import VIEWS, describe_terrain, slope_shade, terrain_cells
 from pyreheart.ui.map_screen import (
     JOURNEY_PANEL,
@@ -132,7 +134,9 @@ def test_screen_shows_the_player_the_time_and_the_messages(screen):
     location = text_in(console, LOCATION_PANEL)
     game = screen.game
     assert "LOCATION" in location
-    assert describe_terrain(screen.world, game.player_x, game.player_y) in location
+    # The journey begins in the jungle, which says what kind of jungle it is.
+    kind = CHARACTER_NAMES[brief_of(screen.world, game.player_x, game.player_y).character]
+    assert kind in location and describe_terrain(screen.world, game.player_x, game.player_y) == "Jungle"
     assert "Cross" in location
     assert "Sun    06:" in location  # sunrise and sunset of the region
     # After a step the clock on the screen has moved on.

@@ -12,7 +12,7 @@ import math
 import numpy as np
 import tcod.console
 
-from pyreheart.game.wildlife import BIRD_COLOUR, OWL, Carcass, Circle, Flight
+from pyreheart.game.wildlife import BAT, BIRD_COLOUR, IN_A_TREE, Carcass, Circle, Flight
 from pyreheart.render.local_view import draw_creatures
 
 CIRCLE_RADIUS = 2.6  # cells: how wide the crows circle
@@ -48,10 +48,10 @@ def paint_wildlife(
     ``flights`` are the flights with the moment (in seconds) each began.
     Call this after ``light_local`` and before the monsters are drawn.
     """
-    # An owl is only seen when it is about: by day it sleeps, still and hidden in its tree.
+    # What lives in a tree is only seen when it is about: an owl by day sleeps, still and hidden in its tree.
     seen = [
         animal for animal in animals
-        if visible[animal.x, animal.y] and (animal.kind is not OWL or part_of_day in OWL.about)
+        if visible[animal.x, animal.y] and (animal.kind.likes != IN_A_TREE or part_of_day in animal.kind.about)
     ]  # fmt: skip
     draw_creatures(console, seen, camera_x, camera_y, x, y, width, height)
 
@@ -71,7 +71,7 @@ def paint_wildlife(
     for carcass in carcasses:
         put(carcass.x, carcass.y, CARCASS, CARCASS_COLOUR)
     for circle in circles:
-        bats = circle.kind.letter != "c"
+        bats = circle.kind is BAT
         for number in range(circle.crows):
             angle = 2 * math.pi * (seconds * CIRCLE_TURNS + number / circle.crows)
             # Not all on one ring: every crow flies its own width.
@@ -98,7 +98,7 @@ def paint_wildlife(
             put(
                 flight.x + way_x / length * along + across[0] * side * (1 + age),
                 flight.y + way_y / length * along + across[1] * side * (1 + age),
-                "c" if flight.crows else BIRD,
+                flight.letter if flight.crows else BIRD,
                 None if flight.crows else BIRD_COLOUR,
                 fade,
             )

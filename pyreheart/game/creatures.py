@@ -41,7 +41,7 @@ that takes a few beats. Everyone can see a chant, and it can be broken:
 when the shaman loses life while it chants, the chant is lost.
 """
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from enum import Enum
 
 from pyreheart.game.timeline import TICKS_PER_BEAT
@@ -188,7 +188,7 @@ class Kind:
 # life back, and drinking one takes a beat in which the monsters go on.
 PLAYER = Kind(
     "You", "@", (255, 255, 255), step_ticks=TICKS_PER_BEAT, life=40, blow="hit", damage=(6, 9),
-    shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=9, reloads="reload your crossbow"),
+    shot=Shot("crossbow", shoot_ticks=50, reload_ticks=150, damage=(8, 12), reach=12, reloads="reload your crossbow"),
     fireball=Fireball(cast_ticks=150, recover_ticks=800, damage=(3, 5), reach=8, burns_ticks=400),
     sweep=Sweep(ticks=150, damage=(4, 6), bleeds_for=4),
     potions=Potions(carried=3, heals=20, ticks=TICKS_PER_BEAT),
@@ -214,7 +214,7 @@ TROLL = Kind(
 ARCHER = Kind(
     "Archer", "a", (188, 216, 128), step_ticks=TICKS_PER_BEAT, sight=16, night_sight=8,
     life=14, call="shouts for help.",
-    shot=Shot("bow", shoot_ticks=100, reload_ticks=150, damage=(3, 6), reach=9, reloads="nocks an arrow"),
+    shot=Shot("bow", shoot_ticks=100, reload_ticks=150, damage=(3, 6), reach=12, reloads="nocks an arrow"),
 )  # fmt: skip
 
 
@@ -230,6 +230,24 @@ SHAMAN = Kind(
 )  # fmt: skip
 # When its chant is broken, a shaman needs this long to collect itself.
 CHANT_BROKEN_TICKS = TICKS_PER_BEAT
+
+# In the jungle the four do the same, in another skin and under another name.
+# A shrike (a butcherbird) as high as a man, that cannot fly: it hunts in a
+# flock and hangs what it kills on the thorns.
+SHRIKE = replace(WOLF, name="Shrike", letter="s", colour=(206, 190, 168), blow="tears at", call="calls its flock.")
+# An old, bald bird with a throat like a bell: its song is the chant.
+KNELL = replace(SHAMAN, name="Knell", letter="k", colour=(170, 220, 200), blow="pecks", call="tolls for its flock.")
+# A marksman of the lost inland column of the expedition, mad with fever.
+FEVERED = replace(
+    ARCHER, name="Fevered", letter="f", colour=(220, 206, 120), call="shrieks for help.",
+    shot=replace(ARCHER.shot, weapon="musket", reloads="rams a ball home"),
+)  # fmt: skip
+# A giant, swollen with water, that drags a ship's anchor on a chain.
+SWOLLEN = replace(
+    TROLL, name="Swollen", letter="S", colour=(186, 176, 160), call="bellows for its camp.",
+    heavy_blow=replace(TROLL.heavy_blow, weapon="anchor"),
+)  # fmt: skip
+JUNGLE_SKINS = {WOLF: SHRIKE, SHAMAN: KNELL, ARCHER: FEVERED, TROLL: SWOLLEN}
 
 
 def _normal_speeds() -> dict[Speed, int]:

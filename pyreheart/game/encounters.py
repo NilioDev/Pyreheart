@@ -19,7 +19,8 @@ each other, so the player can take them on one at a time.
 
 import numpy as np
 
-from pyreheart.game.creatures import ARCHER, SHAMAN, TROLL, WOLF, Creature, Kind, form_pack
+from pyreheart.game.creatures import ARCHER, JUNGLE_SKINS, SHAMAN, TROLL, WOLF, Creature, Kind, form_pack
+from pyreheart.local.landscape import JUNGLE_CHARACTERS
 from pyreheart.local.local_map import LocalMap
 
 WOLVES_IN_A_PACK = 3
@@ -38,7 +39,11 @@ def monsters_of(local: LocalMap, dice: np.random.Generator) -> list[Creature]:
     """Return the monsters of a local map, each on a free cell of its own."""
     monsters: list[Creature] = []
 
+    jungle = local.character in JUNGLE_CHARACTERS
+
     def place(kind: Kind, **where) -> Creature:
+        # In the jungle the same monsters wear another skin (see JUNGLE_SKINS).
+        kind = JUNGLE_SKINS[kind] if jungle else kind
         monsters.append(_placed(kind, local, dice, {monster.place for monster in monsters}, **where))
         return monsters[-1]
 
