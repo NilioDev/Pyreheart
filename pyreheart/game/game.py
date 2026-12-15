@@ -152,6 +152,7 @@ BACK_WHERE_YOU_CAME_IN = "You are back where you came in."
 DUCKWEED_HIDES_BEYOND = 3
 # Where someone waded through duckweed, the carpet is torn open; it closes again over this many ticks.
 DUCKWEED_CLOSES_TICKS = 40 * TICKS_PER_BEAT
+WAKE_TICKS = 16 * TICKS_PER_BEAT  # a wake in the water of a mangrove glows for this long behind whoever waded
 NEVER = -(10**9)  # in ``waded``: nobody waded here this visit
 TOO_DEEP = "The water is too deep there."
 # Swamp gas that catches fire bursts like a ball of fire. On land the ground burns on;
@@ -555,9 +556,18 @@ class Game:
         return ticks
 
     def _wades(self, place: tuple[int, int]) -> None:
-        """Someone stepped onto ``place``: in duckweed that tears the carpet open, and it closes again slowly."""
-        if self.local.duckweed[place]:
+        """Someone stepped onto ``place``: in duckweed that tears the carpet open, and it closes again slowly.
+
+        In the water of a mangrove it leaves a wake, which glows at night (the sea sparkle).
+        """
+        local = self.local
+        if local.duckweed[place] or (local.tide_height is not None and local.ground[place] in WATER):
             self.waded[place] = self.timeline.now
+
+    def wakes(self) -> np.ndarray:
+        """How fresh the wake in every cell of a mangrove is: 1.0 where someone waded just now, 0.0 where none is."""
+        since = self.timeline.now - self.waded
+        return np.clip(1.0 - since / WAKE_TICKS, 0.0, 1.0)
 
     def torn_open(self) -> np.ndarray:
         """How far the duckweed is torn open in every cell: 1.0 where someone waded just now, 0.0 where it is whole."""

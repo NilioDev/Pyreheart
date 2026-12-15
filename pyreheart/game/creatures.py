@@ -255,6 +255,12 @@ KEPT = replace(WOLF, name="Kept", letter="k", colour=(150, 110, 74), blow="claws
 # A drowned one with a pale flame for a head: its chant hums like gas in the reeds. Wisps give it away at night.
 WICK = replace(SHAMAN, name="Wick", letter="w", colour=(190, 255, 226), blow="burns", call="flares for its pack.")
 SWAMP_SKINS = {WOLF: KEPT, SHAMAN: WICK, ARCHER: FEVERED, TROLL: SWOLLEN}
+# In the mangrove crabs take the place of the birds of the jungle (Niels chose 8B).
+# A robber crab as big as a dog, that hunts the mud in packs. Called Robber: "robber crab" is too long a message.
+ROBBER_CRAB = replace(WOLF, name="Robber", letter="r", colour=(196, 84, 56), blow="pinches", call="clacks for its pack.")
+# A crab with one giant claw that it drums on the roots: the drumming is the chant.
+DRUMMER = replace(SHAMAN, name="Drummer", letter="D", colour=(214, 150, 92), blow="claws", call="drums for its pack.")
+MANGROVE_SKINS = {WOLF: ROBBER_CRAB, SHAMAN: DRUMMER, ARCHER: FEVERED, TROLL: SWOLLEN}
 
 
 def _normal_speeds() -> dict[Speed, int]:

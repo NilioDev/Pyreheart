@@ -42,13 +42,16 @@ from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
 from pyreheart.game.tide import tide_line
-from pyreheart.local.landscape import CHARACTER_NAMES, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
+from pyreheart.local.landscape import (
+    CHARACTER_NAMES, MANGROVE_CHARACTERS, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character,
+)  # fmt: skip
 from pyreheart.local import descriptions as about
 from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_jungle import drips_only, paint_cloud, paint_night_life
+from pyreheart.render.local_mangrove import paint_crabs, paint_fireflies, paint_sea_sparkle
 from pyreheart.render.local_swamp import (
     RING_SECONDS, paint_duckweed, paint_frogs, paint_gas, paint_wisps, quake_mat, sway_papyrus, wisps_of,
 )  # fmt: skip
@@ -782,6 +785,14 @@ class MapScreen:
                 console, local, game.local_visible, game.daylight_here, self.local_camera_x, self.local_camera_y,
                 area.x, area.y, area.width, area.height, self._real_time() if self.animate else 0.0,
             )  # fmt: skip
+        if local.character in MANGROVE_CHARACTERS:
+            # At night the water of a mangrove glows where it is stirred, and fireflies blink along the creeks.
+            seconds = self._real_time() if self.animate else 0.0
+            for paint, *more in ((paint_sea_sparkle, game.wakes()), (paint_fireflies,)):
+                paint(
+                    console, local, *more, game.local_visible, game.daylight_here, self.local_camera_x,
+                    self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
+                )  # fmt: skip
         if swamp:
             # Over the water of a swamp pale wisps wander at night; they shun the player and seek the dead.
             seconds = self._real_time() if self.animate else 0.0
@@ -868,6 +879,12 @@ class MapScreen:
                 # In a picture that does not move, the birds are shown just after they flew up.
                 self._flights.append((flight, seconds if self.animate else seconds - STILL_AT))
         self._flights = [(flight, began) for flight, began in self._flights if seconds - began <= FLIGHT_SECONDS]
+        if wild.crabs:
+            # The fiddler crabs that are still out, on the bare mud; where anything moved, the mud lies empty.
+            paint_crabs(
+                console, game.local, wild.roosts, game.local_visible, self.local_camera_x, self.local_camera_y,
+                area.x, area.y, area.width, area.height,
+            )  # fmt: skip
         if wild.frogs:
             # The frogs do not fly up: they fall silent. Those still calling are heard and shown.
             paint_frogs(
@@ -876,7 +893,7 @@ class MapScreen:
             )  # fmt: skip
         paint_wildlife(
             console, wild.animals, wild.circles_now(game.part_of_day), wild.carcasses, game.part_of_day,
-            [] if wild.frogs else self._flights, game.local_visible,
+            [] if wild.frogs or wild.crabs else self._flights, game.local_visible,
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
         )  # fmt: skip
 

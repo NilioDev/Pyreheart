@@ -225,6 +225,8 @@ MONSTER_WORDS = {
     "Swollen": "A swollen giant, dragging an anchor. You see its blow coming, if you look.",
     "Kept": "One of the Kept: a body the peat kept, brown as old leather. They hunt as a pack.",
     "Wick": "A drowned one with a pale flame for a head. It hums. Break its chant before it ends.",
+    "Robber": "A robber crab as big as a dog, blue-black and red. They hunt the mud as a pack.",
+    "Drummer": "A crab with one giant claw, drumming on the roots. Break its drumming before it ends.",
 }
 
 ANIMAL_WORDS = {
@@ -254,6 +256,10 @@ ANIMAL_WORDS = {
     "Crocodile": "A crocodile on the bank, longer than two men. It watches you with one eye.",
     "Turtle": "A turtle sunning on a log. It drops into the water at the first sound.",
     "Water snake": "A water snake, olive and thick, swimming with its head just above the weed.",
+    "Scarlet ibis": "Scarlet ibises, red as blood, probing the mud with their curved bills.",
+    "Proboscis monkey": "A proboscis monkey in the crown, with a long drooping nose and a pot belly.",
+    "Flying fox": "A flying fox hanging upside down in the crown, wrapped in its wings.",
+    "Sea cow": "A sea cow, grey and slow, grazing the weed at the edge of the water.",
 }
 CARCASS_WORDS = "What a {hunter} left of a {prey}. Flies already, and the crows will come."
 

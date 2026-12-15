@@ -185,8 +185,27 @@ WATER_SNAKE = AnimalKind(
     "Water snake", "s", (84, 96, 64), group=(1, 1), shy=4, walk_ticks=250, run_ticks=60,
     about=ALWAYS, likes=BY_WATER, calm="hunting",
 )  # fmt: skip
+# The animals of the mangrove (Niels chose 7 yes). Its warning is the fiddler crabs on the mud.
+SCARLET_IBIS = AnimalKind(
+    "Scarlet ibis", "i", (226, 70, 52), group=(2, 5), shy=6, walk_ticks=500, run_ticks=50,
+    about=frozenset((DAWN, DAY, DUSK)), likes=BY_WATER, calm="probing", bursts_up=True,
+)  # fmt: skip
+PROBOSCIS_MONKEY = AnimalKind(
+    "Proboscis monkey", "m", (196, 132, 84), group=(1, 1), shy=4, walk_ticks=10**9, run_ticks=10**9,
+    about=frozenset((DAWN, DAY, DUSK)), likes=IN_A_TREE, flies=True,
+)  # fmt: skip
+# Flying foxes hang in the crowns by day; at dusk they fly off to feed.
+FLYING_FOX = AnimalKind(
+    "Flying fox", "x", (112, 84, 66), group=(1, 1), shy=3, walk_ticks=10**9, run_ticks=10**9,
+    about=frozenset((DAWN, DAY)), likes=IN_A_TREE, flies=True,
+)  # fmt: skip
+SEA_COW = AnimalKind(
+    "Sea cow", "w", (140, 140, 130), group=(1, 2), shy=3, walk_ticks=800, run_ticks=200,
+    about=ALWAYS, likes=BY_WATER, calm="grazing",
+)  # fmt: skip
 ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT, PHEASANT, TAPIR, PECCARY, AGOUTI, OCELOT, JAGUAR, CAIMAN,
-           HOWLER, MACAW, SITATUNGA, HIPPO, SHOEBILL, HERON, OTTER, CROCODILE, TURTLE, WATER_SNAKE)
+           HOWLER, MACAW, SITATUNGA, HIPPO, SHOEBILL, HERON, OTTER, CROCODILE, TURTLE, WATER_SNAKE,
+           SCARLET_IBIS, PROBOSCIS_MONKEY, FLYING_FOX, SEA_COW)
 
 # How many groups of every kind live in a region of every character, in summer.
 ANIMALS_OF = {
@@ -210,11 +229,12 @@ ANIMALS_OF = {
     Character.PALM_SWAMP: {TAPIR: 2, CAIMAN: 2, HERON: 1, TURTLE: 2, MACAW: 2},
     Character.FLOOD_PLAIN: {SITATUNGA: 3, HIPPO: 1, SHOEBILL: 1, HERON: 2, CROCODILE: 2},
     Character.QUAKING_BOG: {SITATUNGA: 1, SHOEBILL: 1, WATER_SNAKE: 1},
-    # The mangrove, until its own animals come (fiddler crabs, ibis, proboscis monkeys ...).
-    Character.CREEK_MAZE: {HERON: 2, OTTER: 1, CROCODILE: 1},
-    Character.TIDAL_FRINGE: {HERON: 3, CROCODILE: 1},
-    Character.RIVER_MOUTH: {HERON: 2, OTTER: 2, CROCODILE: 2},
-    Character.SALT_FLATS: {HERON: 2},
+    Character.CREEK_MAZE: {
+        HERON: 1, SCARLET_IBIS: 2, OTTER: 1, CROCODILE: 1, PROBOSCIS_MONKEY: 2, FLYING_FOX: 1, SEA_COW: 1,
+    },
+    Character.TIDAL_FRINGE: {HERON: 2, SCARLET_IBIS: 3, CROCODILE: 1, SEA_COW: 1},
+    Character.RIVER_MOUTH: {HERON: 1, SCARLET_IBIS: 2, OTTER: 2, CROCODILE: 2, PROBOSCIS_MONKEY: 2, FLYING_FOX: 1},
+    Character.SALT_FLATS: {HERON: 1, SCARLET_IBIS: 2},
 }
 # The share of those groups there is in every season.
 IN_SEASON = {SPRING: 1.0, SUMMER: 1.0, AUTUMN: 0.8, WINTER: 0.5}
@@ -275,6 +295,9 @@ EATS_FOR = 36000  # an hour
 BIRDS_FLY_UP = "Birds take flight, {way}."
 MONKEYS_ROAR = "Howler monkeys roar, {way}."
 FROGS_FALL_SILENT = "The frogs fall silent, {way}."
+CRABS_SCUTTLE = "Crabs scuttle away, {way}."
+CRABS_PER_ROOST = 4  # a mangrove has this many times as many patches of fiddler crabs as a wood has roosts
+CRABS_SHY_OF = 6  # the crabs go down their holes when anyone comes this close
 WAYS = {
     (0, -1): "north", (1, -1): "north-east", (1, 0): "east", (1, 1): "south-east",
     (0, 1): "south", (-1, 1): "south-west", (-1, 0): "west", (-1, -1): "north-west",
@@ -370,6 +393,8 @@ class Wildlife:
     alarm: str = BIRDS_FLY_UP  # what the player hears when something is disturbed out of sight
     # In a swamp the roosts are frogs at the water's edge, not birds in the crowns: they fall silent, they fly nowhere.
     frogs: bool = False
+    # In a mangrove the roosts are fiddler crabs on the mud: they vanish down their holes, further off than birds.
+    crabs: bool = False
 
     def animal_at(self, x: int, y: int) -> Animal | None:
         for animal in self.animals:
@@ -420,7 +445,7 @@ class Wildlife:
 
     def _flush_roosts(self, place: tuple[int, int], dice) -> None:
         for roost in list(self.roosts):
-            if _close(roost, place, FLUSH_REACH):
+            if _close(roost, place, CRABS_SHY_OF if self.crabs else FLUSH_REACH):
                 self.roosts.remove(roost)
                 self._fly(roost, away_from=place, birds=int(dice.integers(*BIRDS_IN_A_FLOCK, endpoint=True)))
 
@@ -600,6 +625,8 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
         wild.scavenger, wild.alarm = VULTURE, MONKEYS_ROAR
     if character in SWAMP_CHARACTERS:
         wild.alarm = FROGS_FALL_SILENT
+    if character in MANGROVE_CHARACTERS:
+        wild.alarm = CRABS_SCUTTLE
     free = _free_ground(local, monsters)
     share = IN_SEASON[season]
     group = 0
@@ -632,6 +659,16 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
         if len(cells):
             for index in dice.choice(len(cells), size=min(roosts * FROGS_PER_ROOST, len(cells)), replace=False):
                 wild.roosts.append((int(cells[index][0]), int(cells[index][1])))
+    elif character in MANGROVE_CHARACTERS:
+        # Fiddler crabs, thousands of them, on the mud the tide leaves bare. Around anything that moves
+        # they go down their holes, and the mud lies empty.
+        wild.crabs = True
+        mud = np.isin(local.dry_ground, [Ground.MUDFLAT, Ground.BREATHING_ROOTS])
+        mud &= _away_from_arrival(local, CRABS_SHY_OF + 2)
+        cells = np.argwhere(mud)
+        if len(cells):
+            for index in dice.choice(len(cells), size=min(roosts * CRABS_PER_ROOST, len(cells)), replace=False):
+                wild.roosts.append((int(cells[index][0]), int(cells[index][1])))
     elif len(trunks):
         for index in dice.choice(len(trunks), size=min(roosts, len(trunks)), replace=False):
             wild.roosts.append((int(trunks[index][0]), int(trunks[index][1])))
@@ -654,10 +691,16 @@ def _water_edge(local: LocalMap) -> np.ndarray:
     near[:, 1:] |= water[:, :-1]
     near[:, :-1] |= water[:, 1:]
     edge = near & local.walkable & ~water
-    edge[:4, :] = edge[-4:, :] = edge[:, :4] = edge[:, -4:] = False
+    return edge & _away_from_arrival(local)
+
+
+def _away_from_arrival(local: LocalMap, reach: int = FLUSH_REACH + 2) -> np.ndarray:
+    """The cells not too close to where the player arrives, nor to the edge of the map."""
+    away = np.ones(local.ground.shape, dtype=bool)
+    away[:4, :] = away[-4:, :] = away[:, :4] = away[:, -4:] = False
     ax, ay = local.arrival
-    xs, ys = np.indices(edge.shape)
-    return edge & (np.hypot(xs - ax, ys - ay) > FLUSH_REACH + 2)
+    xs, ys = np.indices(away.shape)
+    return away & (np.hypot(xs - ax, ys - ay) > reach)
 
 
 def _put_group(wild: Wildlife, kind: AnimalKind, x: int, y: int, group: int, free, season: int, dice) -> None:
