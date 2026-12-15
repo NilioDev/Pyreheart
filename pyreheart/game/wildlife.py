@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
+from pyreheart.local.landscape import TROPICAL_CHARACTERS, Character
 from pyreheart.local.local_map import WATER, Ground, LocalMap
 from pyreheart.local.places import BATTLEFIELD, BONES, CAVE, GALLOWS, GRAVES, PLAGUE_PIT, STRUCK_TREE
 
@@ -167,6 +167,14 @@ ANIMALS_OF = {
     Character.CLOUD_FOREST: {TAPIR: 1, AGOUTI: 2, OCELOT: 1, HOWLER: 2, MACAW: 1, OWL: 1},
     Character.BROKEN_JUNGLE: {PECCARY: 2, AGOUTI: 3, OCELOT: 1, HOWLER: 2, MACAW: 3},
     Character.KARST: {PECCARY: 1, AGOUTI: 2, JAGUAR: 1, HOWLER: 3, MACAW: 2},
+    # The swamp borrows the animals of the jungle until it gets its own (frogs, herons, hippos ...).
+    Character.GHOST_FOREST: {CAIMAN: 2, MACAW: 1},
+    Character.REED_SEA: {CAIMAN: 3, TAPIR: 1, MACAW: 1},
+    Character.CYPRESS_SWAMP: {CAIMAN: 3, TAPIR: 1, HOWLER: 2, MACAW: 1},
+    Character.PEAT_SWAMP: {TAPIR: 1, PECCARY: 1, HOWLER: 2, MACAW: 1},
+    Character.PALM_SWAMP: {CAIMAN: 2, TAPIR: 2, HOWLER: 1, MACAW: 3},
+    Character.FLOOD_PLAIN: {CAIMAN: 2, TAPIR: 1, PECCARY: 2, MACAW: 2},
+    Character.QUAKING_BOG: {TAPIR: 1, MACAW: 1},
 }
 # The share of those groups there is in every season.
 IN_SEASON = {SPRING: 1.0, SUMMER: 1.0, AUTUMN: 0.8, WINTER: 0.5}
@@ -178,6 +186,8 @@ ROOSTS = {  # how many hidden flocks of small birds sit in the crowns, by charac
     Character.OPEN_WOOD: 10, Character.ANCIENT: 3,
     Character.DEEP_JUNGLE: 8, Character.RIVER_JUNGLE: 12, Character.DROWNED_FOREST: 10,
     Character.CLOUD_FOREST: 8, Character.BROKEN_JUNGLE: 12, Character.KARST: 8,
+    Character.GHOST_FOREST: 2, Character.REED_SEA: 6, Character.CYPRESS_SWAMP: 10, Character.PEAT_SWAMP: 8,
+    Character.PALM_SWAMP: 10, Character.FLOOD_PLAIN: 6, Character.QUAKING_BOG: 3,
 }  # fmt: skip
 ROOSTS_IN_WINTER = 0.5
 FLUSH_REACH = 3  # birds fly up when anyone comes this close
@@ -541,7 +551,7 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
     """The animals and the birds of a local map when the player arrives."""
     wild = Wildlife()
     character = Character(local.character)
-    if character in JUNGLE_CHARACTERS:
+    if character in TROPICAL_CHARACTERS:
         wild.scavenger, wild.alarm = VULTURE, MONKEYS_ROAR
     free = _free_ground(local, monsters)
     share = IN_SEASON[season]

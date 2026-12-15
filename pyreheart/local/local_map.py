@@ -67,6 +67,13 @@ class Ground(IntEnum):
     CAPSTONE = 42  # the great flat stone of a dolmen
     PINNACLE = 43  # a grey limestone pinnacle, higher than a man: nobody sees past it
     PLANK_ROOT = 44  # a plank root of a kapok, standing out from the trunk like a wall
+    # The swamp.
+    SUCKING_MUD = 45  # soft mud that holds on to every foot: slow, and you see it by its sheen
+    PAPYRUS = 46  # papyrus, higher than a man: you push through it slowly and see nothing through it
+    FLOATING_MAT = 47  # a mat of roots and grass that floats on deep water and carries you, swaying
+    CYPRESS_KNEES = 48  # the knees of a bald cypress, sticking up out of the water: slow to climb through
+    TRACKWAY = 49  # an old road of planks laid over water and mud
+    TERMITE_MOUND = 50  # a termite mound, hard as stone and higher than a man
 
 
 @dataclass(frozen=True)
@@ -127,6 +134,12 @@ GROUND_RULES = {
     Ground.CAPSTONE: GroundRule(walk=False, sight=False, shot=False),
     Ground.PINNACLE: GroundRule(walk=False, sight=False, shot=False),
     Ground.PLANK_ROOT: GroundRule(walk=False, sight=True, shot=False),  # knee high: you see over it, it gives cover
+    Ground.SUCKING_MUD: GroundRule(walk=True, sight=True, shot=True, step=3.0),  # it holds every foot
+    Ground.PAPYRUS: GroundRule(walk=True, sight=False, shot=False, step=2.0),  # the hiding place of the swamp
+    Ground.FLOATING_MAT: GroundRule(walk=True, sight=True, shot=True, step=2.0),  # it sways under you
+    Ground.CYPRESS_KNEES: GroundRule(walk=True, sight=True, shot=True, step=2.0),  # like brambles
+    Ground.TRACKWAY: GroundRule(walk=True, sight=True, shot=True),  # quick, but out in the open
+    Ground.TERMITE_MOUND: GroundRule(walk=False, sight=False, shot=False),
 }
 
 # Water of every kind: it does not burn, and it freezes in a hard winter.
@@ -181,6 +194,12 @@ GROUND_NAMES = {
     Ground.CAPSTONE: "Dolmen",
     Ground.PINNACLE: "Limestone pinnacle",
     Ground.PLANK_ROOT: "Plank root",
+    Ground.SUCKING_MUD: "Sucking mud",
+    Ground.PAPYRUS: "Papyrus",
+    Ground.FLOATING_MAT: "Floating mat",
+    Ground.CYPRESS_KNEES: "Cypress knees",
+    Ground.TRACKWAY: "Old trackway",
+    Ground.TERMITE_MOUND: "Termite mound",
 }
 
 # How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.

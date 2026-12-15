@@ -41,7 +41,7 @@ from pyreheart.game.weather import Weather, weather_at
 from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
-from pyreheart.local.landscape import CHARACTER_NAMES, JUNGLE_CHARACTERS, Character
+from pyreheart.local.landscape import CHARACTER_NAMES, TROPICAL_CHARACTERS, Character
 from pyreheart.local import descriptions as about
 from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import cells_between
@@ -738,7 +738,7 @@ class MapScreen:
         )  # fmt: skip
         # First the weather, then the light: at night the rain is dark too.
         frame = self._weather_frame()
-        jungle = local.character in JUNGLE_CHARACTERS
+        jungle = local.character in TROPICAL_CHARACTERS  # the swamp has the drips and the night lights too
         before_the_rain = console.rgb.copy() if jungle else None
         weather = paint_local_weather(
             console, self.world, local, game.weather_here, self.local_camera_x,

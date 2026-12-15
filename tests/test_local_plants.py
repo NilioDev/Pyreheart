@@ -6,7 +6,7 @@ import pytest
 from pyreheart.local import Ground
 from pyreheart.local.brief import characters_of_world
 from pyreheart.local.forest import generate_forest, reachable_from
-from pyreheart.local.landscape import Character
+from pyreheart.local.landscape import SWAMP_CHARACTERS, Character
 from pyreheart.local.local_map import GROUND_RULES
 from pyreheart.local.plants import shade_of
 from pyreheart.render.local_season import LocalSeason
@@ -28,6 +28,8 @@ def forests(world):
     characters = characters_of_world(world)
     found = {}
     for character in Character:
+        if character in SWAMP_CHARACTERS:
+            continue  # the swamp has a recipe of its own (see test_swamp.py)
         xs, ys = np.nonzero(characters == int(character))
         found[character] = generate_forest(world, int(xs[0]), int(ys[0]))
     return found

@@ -38,6 +38,14 @@ class Character(IntEnum):
     CLOUD_FOREST = 8  # high in the hills: tree ferns and moss in the mist
     BROKEN_JUNGLE = 9  # beside open land: gaps, young trees, thickets of lianas and cane
     KARST = 10  # limestone: grey pinnacles between the trees, round sinkholes of black water, caves
+    # The swamp (see swamp.py).
+    GHOST_FOREST = 11  # where the sea came in: grey brackish water, dead trees, far sight
+    REED_SEA = 12  # by a lake or dry land: walls of papyrus, open lagoons, floating mats
+    CYPRESS_SWAMP = 13  # a river runs through it: shallow water everywhere, bald cypresses, low islands
+    PEAT_SWAMP = 14  # still and far from all: a closed roof, firm peat, pools black as ink
+    PALM_SWAMP = 15  # between jungles: moriche and sago palms in shallow water brown as tea
+    FLOOD_PLAIN = 16  # by savanna or grassland: flooded grass, round islands on termite mounds
+    QUAKING_BOG = 17  # deep in a wide swamp: a floating mat over deep water, with holes in it
 
 
 CHARACTER_NAMES = {
@@ -52,8 +60,18 @@ CHARACTER_NAMES = {
     Character.CLOUD_FOREST: "Cloud forest",
     Character.BROKEN_JUNGLE: "Broken jungle",
     Character.KARST: "Karst jungle",
+    Character.GHOST_FOREST: "Ghost forest",
+    Character.REED_SEA: "Reed sea",
+    Character.CYPRESS_SWAMP: "Cypress swamp",
+    Character.PEAT_SWAMP: "Peat swamp",
+    Character.PALM_SWAMP: "Palm swamp",
+    Character.FLOOD_PLAIN: "Flood plain",
+    Character.QUAKING_BOG: "Quaking bog",
 }
 JUNGLE_CHARACTERS = frozenset(range(Character.DEEP_JUNGLE, Character.KARST + 1))
+SWAMP_CHARACTERS = frozenset(range(Character.GHOST_FOREST, Character.QUAKING_BOG + 1))
+# The warm, wet lands: under their trees it is twilight, the rain only drips, and they share their monsters.
+TROPICAL_CHARACTERS = JUNGLE_CHARACTERS | SWAMP_CHARACTERS
 
 
 @dataclass(frozen=True)
@@ -213,6 +231,28 @@ JUNGLE = {
 }  # fmt: skip
 
 
+def _swamp(trees: tuple[tuple[TreeKind, int], ...], places: tuple[tuple[str, int], ...]) -> Landscape:
+    """The ingredients of a swamp. Its land is laid by swamp.py; this keeps what the rest of the game asks."""
+    return Landscape(
+        spacing=5, tree_share=0.8, broadleaved=trees, needles=trees, needle_patches=1.0, clearings=2,
+        relief=0.0, rocks=0.0, drops_from=None, pools=-0.004, places=places,
+    )  # fmt: skip
+
+
+_DROWNED = ((DROWNED_CHAPEL, 4), (PLAGUE_PIT, 2), (GRAVES, 3), (TOTEMS, 3), (BURNT_HUT, 2))
+SWAMP = {
+    Character.GHOST_FOREST: _swamp(((TreeKind.WATER_TUPELO, 60), (TreeKind.SAGO_PALM, 40)), _DROWNED),
+    Character.REED_SEA: _swamp(((TreeKind.RAFFIA_PALM, 60), (TreeKind.WATER_TUPELO, 40)), _DROWNED),
+    Character.CYPRESS_SWAMP: _swamp(((TreeKind.BALD_CYPRESS, 60), (TreeKind.WATER_TUPELO, 40)), _DROWNED),
+    Character.PEAT_SWAMP: _swamp(((TreeKind.RAMIN, 60), (TreeKind.SCREW_PINE, 40)), _DROWNED),
+    Character.PALM_SWAMP: _swamp(((TreeKind.MORICHE_PALM, 60), (TreeKind.SAGO_PALM, 40)), _DROWNED),
+    Character.FLOOD_PLAIN: _swamp(((TreeKind.RAFFIA_PALM, 50), (TreeKind.WATER_TUPELO, 50)), _DROWNED),
+    Character.QUAKING_BOG: _swamp(((TreeKind.RAMIN, 50), (TreeKind.SCREW_PINE, 50)), _DROWNED),
+}
+
+
 def landscape_of(character: Character) -> Landscape:
-    """The ingredients of a forest or a jungle of this character."""
+    """The ingredients of a forest, a jungle or a swamp of this character."""
+    if character in SWAMP_CHARACTERS:
+        return SWAMP[character]
     return JUNGLE[character] if character in JUNGLE_CHARACTERS else FOREST[character]

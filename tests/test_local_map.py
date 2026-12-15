@@ -107,10 +107,10 @@ def game_in_a_forest():
     return game
 
 
-def test_only_forests_and_jungles_can_be_entered():
+def test_only_forests_jungles_and_swamps_can_be_entered():
     game = Game.new(1, weather_number=1)  # the journey begins in the jungle
     assert can_be_entered(game.world, game.player_x, game.player_y)
-    assert ENTERABLE_BIOMES == {Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE}
+    assert ENTERABLE_BIOMES == {Biome.FOREST, Biome.DEEP_FOREST, Biome.JUNGLE, Biome.SWAMP}
     xs, ys = np.nonzero(game.world.biome == int(Biome.GRASSLAND))
     game.player_x, game.player_y = int(xs[0]), int(ys[0])
     assert not can_be_entered(game.world, game.player_x, game.player_y)

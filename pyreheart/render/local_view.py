@@ -38,7 +38,7 @@ import tcod.console
 
 from pyreheart.game.clock import Clock
 from pyreheart.local.height import above_around, slopes
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, Character
+from pyreheart.local.landscape import SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.forest import _distance_to
 from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
@@ -163,6 +163,23 @@ LOOKS = {
         [("│", 0.4), ("|", 0.3), ("'", 0.2), (",", 0.1)], _rgb(160, 168, 86),
         (_rgb(40, 58, 38), _rgb(50, 68, 42)), False,
     ),
+    # The ground of the swamp (see SWAMP_GROUND for the rest of its look).
+    # Sucking mud: smooth and wet, with a sheen; you see it before you step in it.
+    Ground.SUCKING_MUD: (
+        [("~", 0.16), ("-", 0.10), ("°", 0.03)], _rgb(126, 132, 84), (_rgb(58, 62, 40), _rgb(66, 70, 44)), False,
+    ),
+    # Papyrus: calm, one stem in three cells shows, close in colour to its ground (Niels: not restless).
+    Ground.PAPYRUS: ([("¥", 0.22), ("│", 0.10)], _rgb(120, 158, 74), (_rgb(52, 92, 42), _rgb(58, 100, 46)), False),
+    Ground.FLOATING_MAT: (
+        [('"', 0.22), ("≈", 0.10), (",", 0.12)], _rgb(140, 160, 80), (_rgb(62, 78, 46), _rgb(72, 88, 50)), False,
+    ),
+    Ground.CYPRESS_KNEES: (
+        [("^", 0.5), ("▲", 0.12), (".", 0.1)], _rgb(160, 120, 88), (_rgb(46, 52, 38), _rgb(54, 60, 42)), False,
+    ),
+    Ground.TRACKWAY: (
+        [("═", 0.55), ("╪", 0.15), ("─", 0.3)], _rgb(176, 148, 104), (_rgb(84, 66, 44), _rgb(96, 76, 50)), True,
+    ),
+    Ground.TERMITE_MOUND: ([("▲", 1.0)], _rgb(190, 120, 84), (_rgb(74, 92, 44), _rgb(88, 106, 50)), True),
 }  # fmt: skip
 
 # Hills: the slopes towards the light are lighter, the slopes away from it darker.
@@ -251,11 +268,76 @@ JUNGLE_WATER = {
 }
 
 
+# The swamp. Its firm ground is peat, its banks are mud, its islands sedge.
+_PEAT = (_rgb(52, 40, 30), _rgb(62, 48, 34))  # firm peat: dark, red-brown, springy
+_MUD = (_rgb(82, 72, 54), _rgb(94, 82, 60))  # mud at the water line
+_SEDGE = (_rgb(74, 92, 44), _rgb(88, 106, 50))  # an island of sedge and grass
+_SALT = (_rgb(140, 138, 122), _rgb(154, 152, 136))  # grey silt with a crust of salt
+SWAMP_GROUND = {
+    Ground.UNDERGROWTH: ([(",", 0.08), (".", 0.08), ("'", 0.03)], _rgb(132, 100, 70), _PEAT, False),
+    Ground.GRASS: ([('"', 0.20), (",", 0.10), ("'", 0.06)], _rgb(150, 176, 86), _SEDGE, False),
+    Ground.TRUNK: ([], _rgb(0, 0, 0), _PEAT, False),
+    Ground.BANK: ([(".", 0.16), (",", 0.10), ("-", 0.03)], _rgb(132, 116, 88), _MUD, False),
+    Ground.HEATHER: ([("∩", 0.12), ("τ", 0.12), (",", 0.10)], _rgb(196, 84, 72), _PEAT, False),  # pitcher plants
+    Ground.FERNS: ([("τ", 0.36), ("'", 0.08), (",", 0.06)], _rgb(92, 160, 84), _PEAT, False),
+    Ground.DEAD_TREE: ([("¥", 1.0)], _rgb(206, 204, 190), _SALT, True),
+    Ground.LOG: ([("═", 1.0)], _rgb(150, 140, 110), _MUD, True),
+    Ground.PATH: ([("·", 0.22), (".", 0.16), (",", 0.04)], _rgb(150, 124, 90), (_rgb(70, 56, 38), _rgb(80, 64, 42)), False),
+    # Bog moss: the floating mat of a quaking bog, rust and green.
+    Ground.MOSS: ([('"', 0.12), (",", 0.10), ("∙", 0.04)], _rgb(170, 150, 84), (_rgb(86, 82, 44), _rgb(100, 90, 46)), False),
+}  # fmt: skip
+
+
+def _water(shallow: tuple, deep: tuple, text: tuple) -> dict:
+    """The water of a kind of swamp: still, from its colour where it is shallow and where it is deep."""
+    lighter = lambda colour, by: _rgb(*(min(255, value + by) for value in colour))  # noqa: E731
+    return {
+        Ground.BROOK: ([("~", 0.3), ("≈", 0.1)], _rgb(*text), (_rgb(*shallow), lighter(shallow, 8)), False),
+        Ground.SHALLOWS: ([("~", 0.14), ("≈", 0.04)], _rgb(*text), (_rgb(*shallow), lighter(shallow, 8)), False),
+        Ground.DEEP_WATER: ([("≈", 0.12), ("~", 0.06)], lighter(deep, 62), (_rgb(*deep), lighter(deep, 6)), True),
+        Ground.STEPPING_STONES: ([("•", 0.6), ("●", 0.4)], _rgb(128, 132, 110), (_rgb(*shallow), lighter(shallow, 8)), True),
+    }  # fmt: skip
+
+
+# Every kind of swamp has its own water (Niels chose 5B): black in the peat, dark green under the
+# cypresses, blue-grey in the reed sea, grey and brackish in the ghost forest, brown as tea under the palms.
+_FLOOD = _water((66, 96, 78), (30, 54, 62), (150, 196, 120))  # a hand of clear water over grass
+_FLOOD[Ground.SHALLOWS] = ([('"', 0.09), (",", 0.05), ("~", 0.02)], _rgb(140, 184, 96), (_rgb(60, 92, 70), _rgb(68, 102, 74)), False)  # fmt: skip
+_BLACK = _water((30, 32, 24), (9, 11, 13), (104, 116, 96))
+SWAMP_WATER = {
+    Character.PEAT_SWAMP: _BLACK,
+    Character.QUAKING_BOG: _BLACK,
+    Character.CYPRESS_SWAMP: _water((44, 58, 36), (16, 28, 24), (120, 146, 96)),
+    Character.REED_SEA: _water((70, 92, 84), (28, 50, 58), (160, 188, 168)),
+    Character.GHOST_FOREST: _water((84, 100, 96), (40, 58, 64), (160, 180, 172)),
+    Character.PALM_SWAMP: _water((58, 46, 30), (24, 18, 14), (150, 128, 92)),
+    Character.FLOOD_PLAIN: _FLOOD,
+}
+# What only some kinds of swamp have: the salt crust of the ghost forest.
+_GREY = (_rgb(84, 100, 96), _rgb(92, 108, 104))
+SWAMP_KIND_GROUND = {
+    Character.GHOST_FOREST: {
+        Ground.DEAD_TREE: ([("¥", 1.0)], _rgb(222, 220, 206), _GREY, True),
+        Ground.SUCKING_MUD: ([("~", 0.16), ("-", 0.10), ("°", 0.03)], _rgb(120, 124, 104), (_rgb(70, 74, 62), _rgb(78, 82, 68)), False),
+        Ground.LOG: ([("═", 1.0)], _rgb(200, 196, 180), _SALT, True),
+        Ground.UNDERGROWTH: ([("·", 0.14), (".", 0.10), ("°", 0.02)], _rgb(214, 212, 200), _SALT, False),
+        Ground.BANK: ([(".", 0.16), ("~", 0.06), ("-", 0.03)], _rgb(140, 136, 120), (_rgb(96, 94, 82), _rgb(108, 104, 90)), False),
+    },
+    Character.QUAKING_BOG: {
+        Ground.SUCKING_MUD: ([("~", 0.14), (",", 0.08)], _rgb(150, 120, 80), (_rgb(104, 70, 46), _rgb(114, 78, 48)), False),
+    },
+}  # fmt: skip
+
+
 def looks_of(local: LocalMap) -> dict:
-    """How every kind of ground of this map is drawn: as in a forest, or as in a jungle of its kind."""
-    if local.character not in JUNGLE_CHARACTERS:
+    """How every kind of ground of this map is drawn: as in a forest, or as in a jungle or a swamp of its kind."""
+    character = Character(local.character) if local.character in TROPICAL_CHARACTERS else None
+    if character is None:
         return LOOKS
-    return {**LOOKS, **JUNGLE_GROUND, **JUNGLE_WATER[Character(local.character)]}
+    if character in SWAMP_CHARACTERS:
+        own = SWAMP_KIND_GROUND.get(character, {})
+        return {**LOOKS, **JUNGLE_GROUND, **SWAMP_GROUND, **own, **SWAMP_WATER[character]}
+    return {**LOOKS, **JUNGLE_GROUND, **JUNGLE_WATER[character]}
 
 
 @dataclass(frozen=True)
@@ -302,6 +384,29 @@ TREE_LOOKS = {
     ),
     TreeKind.TRUMPET_TREE: TreeLook(
         _rgb(132, 168, 112), _rgb(78, 112, 76), "+", trunk="•", trunk_colour=(196, 190, 172),
+    ),
+    # The swamp. No shadows of their own either: the water is dark enough.
+    # A bald cypress is grey-green, with beards of moss hanging in it.
+    TreeKind.BALD_CYPRESS: TreeLook(
+        _rgb(96, 128, 92), _rgb(50, 80, 62), "≈'", leafy=0.2, trunk="▲", trunk_colour=(150, 112, 84), shadow=1.0,
+    ),
+    TreeKind.OLD_BALD_CYPRESS: TreeLook(
+        _rgb(104, 132, 100), _rgb(52, 80, 66), "≈'", leafy=0.26, trunk="▲", trunk_colour=(164, 124, 92), shadow=1.0,
+    ),
+    TreeKind.WATER_TUPELO: TreeLook(
+        _rgb(70, 130, 62), _rgb(34, 80, 44), "♣'", trunk="●", trunk_colour=(132, 110, 90), shadow=1.0,
+    ),
+    TreeKind.SCREW_PINE: TreeLook(
+        _rgb(124, 168, 66), _rgb(70, 112, 48), "*", trunk="╪", trunk_colour=(170, 140, 96), shadow=1.0,
+    ),
+    TreeKind.SAGO_PALM: TreeLook(
+        _rgb(92, 148, 70), _rgb(46, 94, 50), "*", trunk="○", trunk_colour=(140, 118, 88), shadow=1.0,
+    ),
+    TreeKind.RAFFIA_PALM: TreeLook(
+        _rgb(118, 160, 64), _rgb(60, 104, 46), "*", trunk="○", trunk_colour=(168, 140, 96), shadow=1.0,
+    ),
+    TreeKind.RAMIN: TreeLook(
+        _rgb(38, 102, 60), _rgb(14, 56, 40), "♣•", trunk="•", trunk_colour=(120, 100, 80), shadow=1.0,
     ),
 }  # fmt: skip
 # No two trees of a kind have exactly the same green: each is this much lighter or darker,
@@ -406,7 +511,7 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
     clears[(local.canopy >= 0) & (local.ground == Ground.PATH)] = TRAIL_CLEARS
     edge &= clears == 0.0
     spill = None
-    if local.character in JUNGLE_CHARACTERS:
+    if local.character in TROPICAL_CHARACTERS:
         open_sky = (local.canopy < 0) & (local.ground != Ground.TRUNK)
         from_sky = _distance_to(open_sky, TWILIGHT_SPILL + 2)
         spill = np.clip(1.0 - (from_sky - 1) / TWILIGHT_SPILL, 0.0, 1.0)

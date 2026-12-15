@@ -27,6 +27,19 @@ OPEN_LAND = frozenset({
 })  # fmt: skip
 FORESTS = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
 JUNGLES = frozenset({Biome.JUNGLE})
+SWAMPS = frozenset({Biome.SWAMP})
+# A swamp next to these lies where the sea came in: its trees died of the salt.
+SALT_WATER = frozenset({Biome.OCEAN, Biome.MANGROVE})
+GRASSLANDS = frozenset({Biome.SAVANNA, Biome.GRASSLAND})  # a swamp beside them is a flooded plain
+DRY_LANDS = frozenset({Biome.DESERT, Biome.SCRUBLAND})  # a swamp beside them is a sea of papyrus
+# A swamp without a river with at least this many swamp neighbours lies deep inside a great swamp ...
+SWAMP_HEART = 7
+# ... and with at least this many it is still and far from all.
+SWAMP_INSIDE = 4
+GRASS_AROUND = 3  # a swamp with at least this many grassland neighbours is a flooded plain
+# Palms take the swamps along a river in the jungle in patches: where a soft noise lies above this.
+PALMS_FROM = 0.15
+PALMS_SCALE = 5.0  # how many regions wide such a patch is, about
 # Land that is wet: a jungle next to it, and low, is a drowned forest.
 WET_LAND = frozenset({Biome.SWAMP, Biome.MANGROVE, Biome.MARSH})
 # Rain in millimetres a year from which a low jungle is a drowned forest.
@@ -81,6 +94,8 @@ def brief_of(world: World, region_x: int, region_y: int) -> RegionBrief:
     if biome in JUNGLES:
         limestone = _limestone(world.seed, region_x, region_y)
         character = _jungle_character(elevation, above_around, rainfall, river, neighbours, limestone)
+    elif biome in SWAMPS:
+        character = _swamp_character(river, neighbours, _palms(world.seed, region_x, region_y))
     else:
         character = _character(biome, elevation, above_around, rainfall, river, neighbours)
     return RegionBrief(
@@ -117,6 +132,44 @@ def _limestone(world_seed: int, region_x: int, region_y: int) -> bool:
     return bool(patch > LIMESTONE_FROM)
 
 
+def _palms(world_seed: int, region_x: int, region_y: int) -> bool:
+    """True where palms take the swamp: they grow in broad patches, the same in every world size."""
+    seed = derive_seed(world_seed, "palm swamps")
+    patch = fractal_noise(np.array(region_x / PALMS_SCALE), np.array(region_y / PALMS_SCALE), seed, 2)
+    return bool(patch > PALMS_FROM)
+
+
+def _swamp_character(river: bool, neighbours: list[Biome], palms: bool) -> Character:
+    """The character of a swamp region, from what the world says about it.
+
+    The first rule that fits wins: next to the sea or a mangrove it is a ghost
+    forest; by a lake a reed sea; deep inside a great swamp, without a river,
+    a quaking bog; further in, without a river, a peat swamp; where the jungle
+    is its main neighbour a palm swamp or a cypress swamp (palms grow in
+    patches); beside grassland a flood plain; beside dry land a reed sea;
+    along a river a cypress swamp; else a peat swamp.
+    """
+    around = set(neighbours)
+    swamps = sum(neighbour in SWAMPS for neighbour in neighbours)
+    jungles = sum(neighbour in JUNGLES for neighbour in neighbours)
+    grass = sum(neighbour in GRASSLANDS for neighbour in neighbours)
+    if around & SALT_WATER:
+        return Character.GHOST_FOREST
+    if Biome.LAKE in around:
+        return Character.REED_SEA
+    if not river and swamps >= SWAMP_HEART:
+        return Character.QUAKING_BOG
+    if not river and swamps >= SWAMP_INSIDE:
+        return Character.PEAT_SWAMP
+    if jungles and jungles >= grass:
+        return Character.PALM_SWAMP if palms else Character.CYPRESS_SWAMP
+    if grass >= GRASS_AROUND:
+        return Character.FLOOD_PLAIN
+    if around & DRY_LANDS:
+        return Character.REED_SEA
+    return Character.CYPRESS_SWAMP if river else Character.PEAT_SWAMP
+
+
 def _jungle_character(
     elevation: float, above_around: float, rainfall: float, river: bool, neighbours: list[Biome], limestone: bool
 ) -> Character:
@@ -141,9 +194,9 @@ def _jungle_character(
 
 
 def characters_of_world(world: World) -> np.ndarray:
-    """The character of every forest and jungle region of the world, -1 elsewhere. For tools and tests."""
+    """The character of every forest, jungle and swamp region of the world, -1 elsewhere. For tools and tests."""
     found = np.full((world.width, world.height), -1, dtype=np.int8)
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS | JUNGLES]))
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS | JUNGLES | SWAMPS]))
     for x, y in zip(xs.tolist(), ys.tolist()):
         found[x, y] = int(brief_of(world, x, y).character)
     return found

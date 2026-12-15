@@ -39,6 +39,14 @@ class TreeKind(IntEnum):
     PALM = 11  # in groups, where it is wet
     MORICHE_PALM = 12  # a palm that stands in the water of a drowned forest
     TRUMPET_TREE = 13  # thin and quick, it fills a gap where an old tree fell
+    # The trees of the swamp.
+    BALD_CYPRESS = 14  # stands in the water, a thin crown hung with moss, knees around its foot
+    OLD_BALD_CYPRESS = 15  # the same, centuries old and wide
+    WATER_TUPELO = 16  # a swollen foot in shallow water, a round crown
+    SCREW_PINE = 17  # a pandanus on stilt roots, a crown of long spiky leaves
+    SAGO_PALM = 18  # a palm of wet ground, in clumps
+    RAFFIA_PALM = 19  # a palm with the longest leaves there are, on the islands
+    RAMIN = 20  # the roof of the peat swamp forest
 
 
 TREE_NAMES = {
@@ -56,9 +64,18 @@ TREE_NAMES = {
     TreeKind.PALM: "Palm",
     TreeKind.MORICHE_PALM: "Moriche palm",
     TreeKind.TRUMPET_TREE: "Trumpet tree",
+    TreeKind.BALD_CYPRESS: "Bald cypress",
+    TreeKind.OLD_BALD_CYPRESS: "Old cypress",  # "old bald cypress" does not fit in a message
+    TreeKind.WATER_TUPELO: "Water tupelo",
+    TreeKind.SCREW_PINE: "Screw pine",
+    TreeKind.SAGO_PALM: "Sago palm",
+    TreeKind.RAFFIA_PALM: "Raffia palm",
+    TreeKind.RAMIN: "Ramin",
 }
 # The trees of the jungle (see JUNGLE in landscape.py): evergreen, so no bare branches in winter.
 JUNGLE_TREES = frozenset(range(TreeKind.IRONWOOD, TreeKind.TRUMPET_TREE + 1))
+# The trees of the swamp (see swamp.py): evergreen too. The swamp also has strangler figs and moriche palms.
+SWAMP_TREES = frozenset(range(TreeKind.BALD_CYPRESS, TreeKind.RAMIN + 1))
 
 _SMALL_ROUND = ("▄█▄", "█T█", "▀█▀")
 _ROUND = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
@@ -92,6 +109,12 @@ _PALM_SMALL = ("▒▄▒", "▐T▌", "▒▀▒")
 _FERN = (" ▒ ", "▒T▒", " ▒ ")
 _UMBRELLA_THIN = (" ▄▒▄ ", "▒█▒█▒", "▄▒T▒▄", "▒█▒█▒", " ▀▒▀ ")
 
+# The swamp: a cypress has a thin, feathery crown; a screw pine a few spiky tufts.
+_FEATHER = (" ▒▄▒ ", "▒███▒", "▄█T█▄", "▒███▒", " ▒▀▒ ")
+_FEATHER_BIG = ("  ▒▄▒  ", " ▄███▄ ", "▒█████▒", "▄██T██▄", "▒█████▒", " ▀███▀ ", "  ▒▀▒  ")
+_FEATHER_SMALL = ("▒▄▒", "█T█", "▒▀▒")
+_SCREW = ("▒ ▒", " T ", "▒ ▒")
+
 # The crowns each kind of tree can have. A tree picks one of them. Many
 # shapes and sizes, lobed and lopsided too, so that in a closed forest one
 # crown can be told from the next.
@@ -110,6 +133,13 @@ CROWNS = {
     TreeKind.PALM: (_PALM, _PALM_SMALL, _PALM),
     TreeKind.MORICHE_PALM: (_PALM, _PALM_SMALL),
     TreeKind.TRUMPET_TREE: (_UMBRELLA_THIN,),
+    TreeKind.BALD_CYPRESS: (_FEATHER, _FEATHER_SMALL, _FEATHER),
+    TreeKind.OLD_BALD_CYPRESS: (_FEATHER_BIG,),
+    TreeKind.WATER_TUPELO: (_ROUND, _SMALL_ROUND, _LOBED),
+    TreeKind.SCREW_PINE: (_SCREW, _THIN_SMALL),
+    TreeKind.SAGO_PALM: (_PALM, _PALM_SMALL),
+    TreeKind.RAFFIA_PALM: (_PALM,),
+    TreeKind.RAMIN: (_ROUND, _FULL_ROUND, _LOBED, _BROAD, _GIANT_LOBED),
 }
 
 FULL_BLOCKS = "█T"  # cells that are all crown
