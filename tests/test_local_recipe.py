@@ -7,7 +7,7 @@ from pyreheart.local import Ground, generate_forest
 from pyreheart.local.brief import brief_of, characters_of_world
 from pyreheart.local.forest import reachable_from
 from pyreheart.local.height import lay_height, open_the_way
-from pyreheart.local.landscape import CHARACTER_NAMES, SWAMP_CHARACTERS, Character, landscape_of
+from pyreheart.local.landscape import CHARACTER_NAMES, MANGROVE_CHARACTERS, SWAMP_CHARACTERS, Character, landscape_of
 from pyreheart.local.local_map import GROUND_RULES, LOCAL_SIZE, SOLID, LocalMap
 from pyreheart.local.sight import field_of_view, line_of_fire
 from pyreheart.local.trees import TreeKind
@@ -28,7 +28,7 @@ def characters(world):
 
 
 # The forests and the jungles. The swamp has a recipe of its own, with tests of its own (see test_swamp.py).
-WOODS = [character for character in Character if character not in SWAMP_CHARACTERS]
+WOODS = [character for character in Character if character not in SWAMP_CHARACTERS | MANGROVE_CHARACTERS]
 
 
 def region_of(characters, character, number=0):

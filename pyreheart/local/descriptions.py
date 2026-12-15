@@ -8,7 +8,7 @@ it, gives cover or slows a step. That last part comes from ``GROUND_RULES``,
 so it always tells the truth.
 """
 
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, SWAMP_CHARACTERS, Character
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, MANGROVE_CHARACTERS, SWAMP_CHARACTERS, Character
 from pyreheart.local.local_map import GROUND_NAMES, GROUND_RULES, Ground, LocalMap
 from pyreheart.local.places import (
     BATTLEFIELD,
@@ -82,6 +82,13 @@ GROUND_WORDS = {
     Ground.CYPRESS_KNEES: "Knobs of cypress root sticking up out of the water. Slow to climb through.",
     Ground.TRACKWAY: "Old planks laid over the water, long ago. Quick to walk, but you walk in the open.",
     Ground.TERMITE_MOUND: "A termite mound, higher than a man and hard as stone. Good cover.",
+    Ground.MUDFLAT: "Grey mud the tide has just left, shining. Small holes everywhere: crabs.",
+    Ground.BREATHING_ROOTS: "Thousands of roots stick up out of the mud like pencils. The trees breathe through them.",
+    Ground.SHELL_RIDGE: "A ridge of sand and broken shells. The tide never comes up here.",
+    Ground.SALT_CRUST: "A white crust of salt that cracks under your boots. Nothing lives on it.",
+    Ground.GLASSWORT: "Glasswort, low and fleshy, red and green: the only thing that grows on the salt.",
+    Ground.OYSTER_BAR: "A bar of oyster shells across the creek: the place to cross, while the tide is low.",
+    Ground.STILT_ROOTS: "The roots of a red mangrove, arching into the mud like a cage. You see through, not past.",
 }
 
 # In the jungle some ground is something else than in a forest (see JUNGLE_GROUND in local_view.py).
@@ -115,6 +122,19 @@ SWAMP_WORDS = {
     Ground.HEATHER: "Pitcher plants, red and green, each a cup of water with drowned flies in it.",
     Ground.MOSS: "A mat of bog moss over the water. It gives under you, and holds.",
 }
+# In a mangrove (see MANGROVE_GROUND in local_view.py).
+MANGROVE_NAMES = {
+    Ground.UNDERGROWTH: "Mangrove floor",
+    Ground.TALL_GRASS: "Cordgrass",
+    Ground.LOG: "Driftwood",
+    Ground.DEAD_TREE: "Dead mangrove",
+}
+MANGROVE_WORDS = {
+    Ground.UNDERGROWTH: "Dark mud full of roots and fallen leaves. The high tides still come here.",
+    Ground.TALL_GRASS: "Cordgrass at the edge of the ridge, stiff and grey-green, up to your waist.",
+    Ground.LOG: "A trunk the sea brought in, bleached white. Too high to step over.",
+    Ground.DEAD_TREE: "A mangrove the salt killed, silver-grey. Its roots still hold it up.",
+}
 # Where the river is brown with silt, the ford is a sandbank.
 SANDBANKS = frozenset((Character.DEEP_JUNGLE, Character.RIVER_JUNGLE, Character.BROKEN_JUNGLE))
 SANDBANK = "Sandbank"
@@ -129,6 +149,8 @@ def ground_name(local: LocalMap, ground: Ground) -> str:
         return JUNGLE_NAMES[ground]
     if local.character in SWAMP_CHARACTERS and ground in SWAMP_NAMES:
         return SWAMP_NAMES[ground]
+    if local.character in MANGROVE_CHARACTERS and ground in MANGROVE_NAMES:
+        return MANGROVE_NAMES[ground]
     return GROUND_NAMES[ground]
 
 
@@ -140,6 +162,8 @@ def ground_words(local: LocalMap, ground: Ground) -> str:
         return JUNGLE_WORDS[ground]
     if local.character in SWAMP_CHARACTERS and ground in SWAMP_WORDS:
         return SWAMP_WORDS[ground]
+    if local.character in MANGROVE_CHARACTERS and ground in MANGROVE_WORDS:
+        return MANGROVE_WORDS[ground]
     return GROUND_WORDS[ground]
 
 
@@ -165,6 +189,12 @@ TREE_WORDS = {
     TreeKind.SAGO_PALM: "A sago palm, one of a clump. Where it grows, the ground is never dry.",
     TreeKind.RAFFIA_PALM: "A raffia palm. Its leaves are longer than three men lying end to end.",
     TreeKind.RAMIN: "A ramin, dark and straight. Its crown is part of the roof over the peat.",
+    TreeKind.RED_MANGROVE: "A red mangrove on a cage of stilt roots, standing in the tide.",
+    TreeKind.OLD_RED_MANGROVE: "An old red mangrove on a wide cage of roots, older than the ruins.",
+    TreeKind.GREY_MANGROVE: "A grey mangrove, its leaves white with salt underneath.",
+    TreeKind.BUTTONWOOD: "A buttonwood on the dry ridge, low and crooked from the wind off the sea.",
+    TreeKind.NIPA_PALM: "A nipa palm: no stem, only long leaves straight up out of the mud.",
+    TreeKind.COCONUT_PALM: "A coconut palm, leaning towards the sea.",
 }
 
 PLACE_WORDS = {

@@ -74,6 +74,14 @@ class Ground(IntEnum):
     CYPRESS_KNEES = 48  # the knees of a bald cypress, sticking up out of the water: slow to climb through
     TRACKWAY = 49  # an old road of planks laid over water and mud
     TERMITE_MOUND = 50  # a termite mound, hard as stone and higher than a man
+    # The mangrove.
+    MUDFLAT = 51  # bare grey mud the tide has just left, shining
+    BREATHING_ROOTS = 52  # mud full of the pencil roots of the grey mangrove
+    SHELL_RIDGE = 53  # a ridge of sand and shells: the tide never comes up here
+    SALT_CRUST = 54  # a crust of salt on a pan that dried in the sun
+    GLASSWORT = 55  # a low, fleshy, red-green plant: the only thing that grows on salt
+    OYSTER_BAR = 56  # a bar of oyster shells across a creek: the ford
+    STILT_ROOTS = 57  # the cage of roots a red mangrove stands on: you see through it, you do not get through
 
 
 @dataclass(frozen=True)
@@ -140,6 +148,13 @@ GROUND_RULES = {
     Ground.CYPRESS_KNEES: GroundRule(walk=True, sight=True, shot=True, step=2.0),  # like brambles
     Ground.TRACKWAY: GroundRule(walk=True, sight=True, shot=True),  # quick, but out in the open
     Ground.TERMITE_MOUND: GroundRule(walk=False, sight=False, shot=False),
+    Ground.MUDFLAT: GroundRule(walk=True, sight=True, shot=True),
+    Ground.BREATHING_ROOTS: GroundRule(walk=True, sight=True, shot=True),
+    Ground.SHELL_RIDGE: GroundRule(walk=True, sight=True, shot=True),
+    Ground.SALT_CRUST: GroundRule(walk=True, sight=True, shot=True),
+    Ground.GLASSWORT: GroundRule(walk=True, sight=True, shot=True),
+    Ground.OYSTER_BAR: GroundRule(walk=True, sight=True, shot=True),
+    Ground.STILT_ROOTS: GroundRule(walk=False, sight=True, shot=False),  # the rule of a boulder: cover, no wall
 }
 
 # Water of every kind: it does not burn, and it freezes in a hard winter.
@@ -200,6 +215,13 @@ GROUND_NAMES = {
     Ground.CYPRESS_KNEES: "Cypress knees",
     Ground.TRACKWAY: "Old trackway",
     Ground.TERMITE_MOUND: "Termite mound",
+    Ground.MUDFLAT: "Mudflat",
+    Ground.BREATHING_ROOTS: "Breathing roots",
+    Ground.SHELL_RIDGE: "Shell ridge",
+    Ground.SALT_CRUST: "Salt crust",
+    Ground.GLASSWORT: "Glasswort",
+    Ground.OYSTER_BAR: "Oyster bar",
+    Ground.STILT_ROOTS: "Stilt roots",
 }
 
 # How long a step onto every kind of ground takes, against a step on open ground: 0 where nobody walks.
@@ -245,6 +267,11 @@ class LocalMap:
     duckweed: np.ndarray = field(default=None, repr=False)
     # Where swamp gas bubbles up out of the mud: (x, y) cells. Fire sets it alight.
     vents: tuple = ()
+    # The mangrove: how high every cell lies between the tides, [x, y]: 0.0 is the low water line,
+    # 1.0 the high water line (see mangrove.py). None on every other map.
+    tide_height: np.ndarray | None = field(default=None, repr=False)
+    # The mangrove: what every cell is when the water has gone, [x, y] (see mangrove.at_tide).
+    dry_ground: np.ndarray | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if self.current is None:

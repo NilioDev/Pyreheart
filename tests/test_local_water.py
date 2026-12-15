@@ -13,6 +13,7 @@ from pyreheart.local.local_map import GROUND_RULES, WATER
 from pyreheart.local.water import crossing, edge_cell
 from pyreheart.worldgen import generate_world
 from pyreheart.worldgen.water import DIRECTIONS, NO_FLOW
+from pyreheart.worldgen.biomes import Biome
 
 
 @pytest.fixture(scope="module")
@@ -32,15 +33,19 @@ def field(water_from=55, water_to=61, kind=Ground.SHALLOWS) -> LocalMap:
 
 
 def river_regions(world):
-    """Forest regions with a river whose water flows on into another forest region."""
+    """Forest regions with a river whose water flows on into another forest region.
+
+    A mangrove is left out: there the tide lays the water (see test_mangrove.py).
+    """
     pairs = []
+    mangrove = world.biome == int(Biome.MANGROVE)
     for x in range(world.width):
         for y in range(world.height):
-            if not (can_be_entered(world, x, y) and world.river[x, y]) or world.downstream[x, y] == NO_FLOW:
+            if not (can_be_entered(world, x, y) and world.river[x, y]) or world.downstream[x, y] == NO_FLOW or mangrove[x, y]:
                 continue
             step = DIRECTIONS[int(world.downstream[x, y])]
             nx, ny = x + step[0], y + step[1]
-            if can_be_entered(world, nx, ny) and world.river[nx, ny]:
+            if can_be_entered(world, nx, ny) and world.river[nx, ny] and not mangrove[nx, ny]:
                 pairs.append(((x, y), (nx, ny), step))
     return pairs
 
@@ -108,6 +113,7 @@ def test_a_deep_river_has_fords_and_everything_can_be_reached(world):
     deep = [
         (x, y) for x in range(world.width) for y in range(world.height)
         if can_be_entered(world, x, y) and world.river[x, y] and world.flow[x, y] >= 14
+        and world.biome[x, y] != Biome.MANGROVE  # in a mangrove the tide lays the water
     ]  # fmt: skip
     local = generate_forest(world, *deep[0])
     assert (local.ground == Ground.DEEP_WATER).sum() > 100
@@ -137,6 +143,7 @@ def test_the_stones_of_a_ford_do_not_lie_in_a_straight_row(world):
     deep = [
         (x, y) for x in range(world.width) for y in range(world.height)
         if can_be_entered(world, x, y) and world.river[x, y] and world.flow[x, y] >= 14
+        and world.biome[x, y] != Biome.MANGROVE  # in a mangrove the tide lays the water
     ]  # fmt: skip
     local = generate_forest(world, *deep[0])
     stones = np.argwhere(local.ground == Ground.STEPPING_STONES)

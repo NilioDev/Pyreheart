@@ -6,7 +6,7 @@ import pytest
 from pyreheart.local import Ground
 from pyreheart.local.brief import characters_of_world
 from pyreheart.local.forest import generate_forest, reachable_from
-from pyreheart.local.landscape import SWAMP_CHARACTERS, Character
+from pyreheart.local.landscape import MANGROVE_CHARACTERS, SWAMP_CHARACTERS, Character
 from pyreheart.local.local_map import GROUND_RULES, LOCAL_SIZE
 from pyreheart.local.paths import trail_crossings
 from pyreheart.local.places import _STAMPS, BONES, BONES_FROM_CAMP, ROOM, UNKNOWN
@@ -24,7 +24,7 @@ def forests(world):
     characters = characters_of_world(world)
     found = {}
     for character in Character:
-        if character in SWAMP_CHARACTERS:
+        if character in SWAMP_CHARACTERS | MANGROVE_CHARACTERS:
             continue  # the swamp has a recipe of its own (see test_swamp.py)
         xs, ys = np.nonzero(characters == int(character))
         found[character] = generate_forest(world, int(xs[0]), int(ys[0]))

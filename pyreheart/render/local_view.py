@@ -38,11 +38,11 @@ import tcod.console
 
 from pyreheart.game.clock import Clock
 from pyreheart.local.height import above_around, slopes
-from pyreheart.local.landscape import SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
+from pyreheart.local.landscape import MANGROVE_CHARACTERS, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.forest import _distance_to
 from pyreheart.local.local_map import Ground, LocalMap
 from pyreheart.local.sight import sight_radius
-from pyreheart.local.trees import FULL_BLOCKS, TreeKind
+from pyreheart.local.trees import FULL_BLOCKS, STILT_TREES, TreeKind
 from pyreheart.render.light import light_of_cells, lit
 from pyreheart.render.local_sun import FIXED_LIGHT, Sun, shade_of_crowns
 from pyreheart.render.local_places import paint_places
@@ -180,6 +180,18 @@ LOOKS = {
         [("═", 0.55), ("╪", 0.15), ("─", 0.3)], _rgb(176, 148, 104), (_rgb(84, 66, 44), _rgb(96, 76, 50)), True,
     ),
     Ground.TERMITE_MOUND: ([("▲", 1.0)], _rgb(190, 120, 84), (_rgb(74, 92, 44), _rgb(88, 106, 50)), True),
+    # The ground of the mangrove (see MANGROVE_GROUND for the rest of its look).
+    Ground.MUDFLAT: ([("~", 0.05), (".", 0.10), ("-", 0.03)], _rgb(150, 138, 118), (_rgb(98, 88, 74), _rgb(110, 99, 83)), False),
+    Ground.BREATHING_ROOTS: (
+        [("'", 0.32), ("¦", 0.16), (",", 0.08)], _rgb(158, 136, 108), (_rgb(54, 48, 40), _rgb(64, 56, 46)), False,
+    ),
+    Ground.SHELL_RIDGE: (
+        [('"', 0.10), ("∙", 0.07), (".", 0.10), (",", 0.05)], _rgb(112, 136, 78), (_rgb(170, 156, 118), _rgb(184, 170, 130)), False,
+    ),
+    Ground.SALT_CRUST: ([("·", 0.16), (".", 0.10), ("°", 0.03)], _rgb(236, 234, 224), (_rgb(176, 172, 158), _rgb(192, 188, 174)), False),
+    Ground.GLASSWORT: ([('"', 0.20), ("∙", 0.14), (",", 0.10)], _rgb(178, 84, 70), (_rgb(128, 118, 98), _rgb(140, 128, 106)), False),
+    Ground.OYSTER_BAR: ([(".", 0.3), ("∙", 0.2), (",", 0.1)], _rgb(226, 214, 176), (_rgb(176, 162, 122), _rgb(190, 176, 134)), False),
+    Ground.STILT_ROOTS: ([("╬", 1.0)], _rgb(168, 112, 80), (_rgb(54, 48, 40), _rgb(64, 56, 46)), True),
 }  # fmt: skip
 
 # Hills: the slopes towards the light are lighter, the slopes away from it darker.
@@ -329,8 +341,32 @@ SWAMP_KIND_GROUND = {
 }  # fmt: skip
 
 
+# The mangrove: its floor is dark mud full of roots, its ridges sand and shells; its leaves are all much
+# the same green. The water is grey-green and brackish, between the brown river and the blue sea (3B).
+_MANGROVE_FLOOR = (_rgb(54, 48, 40), _rgb(64, 56, 46))
+MANGROVE_GROUND = {
+    Ground.UNDERGROWTH: ([(",", 0.08), (".", 0.08), ("'", 0.03)], _rgb(126, 108, 84), _MANGROVE_FLOOR, False),
+    Ground.TRUNK: ([], _rgb(0, 0, 0), _MANGROVE_FLOOR, False),
+    Ground.TALL_GRASS: ([("|", 0.20), ('"', 0.26), ("'", 0.12)], _rgb(150, 170, 96), (_rgb(120, 122, 84), _rgb(132, 134, 92)), False),
+    Ground.DEAD_TREE: ([("¥", 1.0)], _rgb(214, 210, 198), (_rgb(176, 172, 158), _rgb(192, 188, 174)), True),
+    Ground.LOG: ([("═", 1.0)], _rgb(190, 180, 160), (_rgb(98, 88, 74), _rgb(110, 99, 83)), True),  # driftwood
+    Ground.PATH: ([("·", 0.22), (".", 0.16)], _rgb(150, 132, 100), (_rgb(84, 74, 58), _rgb(94, 82, 64)), False),
+}  # fmt: skip
+_BRACKISH = _water((78, 112, 100), (34, 64, 68), (156, 190, 172))
+# The river mouth: the brown of the river's silt runs into the grey-green of the tide.
+_SILTY = _water((96, 100, 74), (56, 58, 44), (190, 180, 136))
+MANGROVE_WATER = {
+    Character.CREEK_MAZE: _BRACKISH,
+    Character.TIDAL_FRINGE: _BRACKISH,
+    Character.RIVER_MOUTH: _SILTY,
+    Character.SALT_FLATS: _BRACKISH,
+}
+
+
 def looks_of(local: LocalMap) -> dict:
-    """How every kind of ground of this map is drawn: as in a forest, or as in a jungle or a swamp of its kind."""
+    """How every kind of ground of this map is drawn: as in a forest, or as in a jungle, swamp or mangrove of its kind."""
+    if local.character in MANGROVE_CHARACTERS:
+        return {**LOOKS, **MANGROVE_GROUND, **MANGROVE_WATER[Character(local.character)]}
     character = Character(local.character) if local.character in TROPICAL_CHARACTERS else None
     if character is None:
         return LOOKS
@@ -407,6 +443,25 @@ TREE_LOOKS = {
     ),
     TreeKind.RAMIN: TreeLook(
         _rgb(38, 102, 60), _rgb(14, 56, 40), "♣•", trunk="•", trunk_colour=(120, 100, 80), shadow=1.0,
+    ),
+    # The mangrove. Its roof is low and open: the trees throw their shadow on the mud.
+    TreeKind.RED_MANGROVE: TreeLook(
+        _rgb(44, 118, 64), _rgb(18, 68, 46), "♣", trunk="╬", trunk_colour=(168, 112, 80), shadow=0.8,
+    ),
+    TreeKind.OLD_RED_MANGROVE: TreeLook(
+        _rgb(40, 110, 60), _rgb(16, 62, 44), "♣•", trunk="╬", trunk_colour=(168, 112, 80), shadow=0.75,
+    ),
+    TreeKind.GREY_MANGROVE: TreeLook(
+        _rgb(96, 128, 88), _rgb(54, 84, 64), '"♣', trunk="•", trunk_colour=(96, 90, 84), shadow=0.8,
+    ),
+    TreeKind.BUTTONWOOD: TreeLook(
+        _rgb(132, 158, 112), _rgb(82, 110, 82), "♣'", trunk="•", trunk_colour=(150, 140, 120), shadow=0.75,
+    ),
+    TreeKind.NIPA_PALM: TreeLook(
+        _rgb(118, 160, 60), _rgb(64, 106, 44), "*", trunk="*", trunk_colour=(150, 176, 70), shadow=0.85,
+    ),
+    TreeKind.COCONUT_PALM: TreeLook(
+        _rgb(122, 166, 66), _rgb(62, 108, 46), "*", trunk="○", trunk_colour=(176, 150, 104), shadow=0.75,
     ),
 }  # fmt: skip
 # No two trees of a kind have exactly the same green: each is this much lighter or darker,
@@ -570,6 +625,7 @@ def _cells(
         ground_colour[here] = dark + (light - dark) * patch[here]
         crisp[here] = sharp
     _turn_plank_roots(local, characters)
+    _turn_stilt_roots(local, characters)
     season_the_ground(
         season, local.biome, local.ground, variety, characters, text, ground_colour,
         GROWS_WITH_THE_YEAR, FREEZES, (Ground.DEEP_WATER,),
@@ -673,6 +729,20 @@ def _turn_plank_roots(local: LocalMap, characters: np.ndarray) -> None:
     along[1:, 1:] |= trunk[:-1, :-1]
     along[:-1, :-1] |= trunk[1:, 1:]
     characters[root & along] = ord("\\")
+
+
+def _turn_stilt_roots(local: LocalMap, characters: np.ndarray) -> None:
+    """The stilt roots of a red mangrove arch out from its trunk: each root is drawn pointing its own way."""
+    if local.tide_height is None:
+        return
+    from pyreheart.local.mangrove import OLD_STILTS, STILTS  # the mangrove knows where it put the roots
+
+    for tree in local.trees:
+        if tree.kind in STILT_TREES:
+            for step_x, step_y, root in OLD_STILTS if tree.kind == TreeKind.OLD_RED_MANGROVE else STILTS:
+                x, y = tree.x + step_x, tree.y + step_y
+                if 0 <= x < local.width and 0 <= y < local.height and local.ground[x, y] == Ground.STILT_ROOTS:
+                    characters[x, y] = ord(root)
 
 
 def _turn_logs(local: LocalMap, characters: np.ndarray) -> None:

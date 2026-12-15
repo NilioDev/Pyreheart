@@ -166,6 +166,7 @@ BLOCKED_BY = {
     Ground.DROP: "A steep drop blocks the way.",
     Ground.DEEP_WATER: "The water is too deep there.",
     Ground.TERMITE_MOUND: "A termite mound blocks the way.",
+    Ground.STILT_ROOTS: "Stilt roots block the way.",
 }
 
 

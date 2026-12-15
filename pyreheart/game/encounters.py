@@ -22,7 +22,7 @@ import numpy as np
 from pyreheart.game.creatures import (
     ARCHER, JUNGLE_SKINS, SHAMAN, SWAMP_SKINS, TROLL, WOLF, Creature, Kind, form_pack,
 )  # fmt: skip
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, SWAMP_CHARACTERS
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, MANGROVE_CHARACTERS, SWAMP_CHARACTERS
 from pyreheart.local.local_map import LocalMap
 
 WOLVES_IN_A_PACK = 3
@@ -43,7 +43,7 @@ def monsters_of(local: LocalMap, dice: np.random.Generator) -> list[Creature]:
 
     # In the jungle and the swamp the same monsters wear another skin.
     skins = {}
-    if local.character in JUNGLE_CHARACTERS:
+    if local.character in JUNGLE_CHARACTERS or local.character in MANGROVE_CHARACTERS:  # crabs come later
         skins = JUNGLE_SKINS
     elif local.character in SWAMP_CHARACTERS:
         skins = SWAMP_SKINS

@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from pyreheart.local.landscape import SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
+from pyreheart.local.landscape import MANGROVE_CHARACTERS, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.local_map import WATER, Ground, LocalMap
 from pyreheart.local.places import BATTLEFIELD, BONES, CAVE, GALLOWS, GRAVES, PLAGUE_PIT, STRUCK_TREE
 
@@ -210,6 +210,11 @@ ANIMALS_OF = {
     Character.PALM_SWAMP: {TAPIR: 2, CAIMAN: 2, HERON: 1, TURTLE: 2, MACAW: 2},
     Character.FLOOD_PLAIN: {SITATUNGA: 3, HIPPO: 1, SHOEBILL: 1, HERON: 2, CROCODILE: 2},
     Character.QUAKING_BOG: {SITATUNGA: 1, SHOEBILL: 1, WATER_SNAKE: 1},
+    # The mangrove, until its own animals come (fiddler crabs, ibis, proboscis monkeys ...).
+    Character.CREEK_MAZE: {HERON: 2, OTTER: 1, CROCODILE: 1},
+    Character.TIDAL_FRINGE: {HERON: 3, CROCODILE: 1},
+    Character.RIVER_MOUTH: {HERON: 2, OTTER: 2, CROCODILE: 2},
+    Character.SALT_FLATS: {HERON: 2},
 }
 # The share of those groups there is in every season.
 IN_SEASON = {SPRING: 1.0, SUMMER: 1.0, AUTUMN: 0.8, WINTER: 0.5}
@@ -223,6 +228,7 @@ ROOSTS = {  # how many hidden flocks of small birds sit in the crowns, by charac
     Character.CLOUD_FOREST: 8, Character.BROKEN_JUNGLE: 12, Character.KARST: 8,
     Character.GHOST_FOREST: 2, Character.REED_SEA: 6, Character.CYPRESS_SWAMP: 10, Character.PEAT_SWAMP: 8,
     Character.PALM_SWAMP: 10, Character.FLOOD_PLAIN: 6, Character.QUAKING_BOG: 3,
+    Character.CREEK_MAZE: 8, Character.TIDAL_FRINGE: 6, Character.RIVER_MOUTH: 8, Character.SALT_FLATS: 3,
 }  # fmt: skip
 ROOSTS_IN_WINTER = 0.5
 FROGS_PER_ROOST = 3  # a swamp has this many times as many places where frogs call as a wood has roosts
@@ -590,7 +596,7 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
     """The animals and the birds of a local map when the player arrives."""
     wild = Wildlife()
     character = Character(local.character)
-    if character in TROPICAL_CHARACTERS:
+    if character in TROPICAL_CHARACTERS or character in MANGROVE_CHARACTERS:
         wild.scavenger, wild.alarm = VULTURE, MONKEYS_ROAR
     if character in SWAMP_CHARACTERS:
         wild.alarm = FROGS_FALL_SILENT

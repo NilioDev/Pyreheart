@@ -47,6 +47,13 @@ class TreeKind(IntEnum):
     SAGO_PALM = 18  # a palm of wet ground, in clumps
     RAFFIA_PALM = 19  # a palm with the longest leaves there are, on the islands
     RAMIN = 20  # the roof of the peat swamp forest
+    # The trees of the mangrove.
+    RED_MANGROVE = 21  # stands in the tide on a cage of stilt roots
+    OLD_RED_MANGROVE = 22  # the same, old and wide, on a wider cage
+    GREY_MANGROVE = 23  # higher up the mud, among thousands of breathing roots that stick up like pencils
+    BUTTONWOOD = 24  # on the ridges, where the tide hardly comes
+    NIPA_PALM = 25  # a palm without a stem, in the soft mud of a creek or a river mouth
+    COCONUT_PALM = 26  # on the sand towards the sea
 
 
 TREE_NAMES = {
@@ -71,11 +78,20 @@ TREE_NAMES = {
     TreeKind.SAGO_PALM: "Sago palm",
     TreeKind.RAFFIA_PALM: "Raffia palm",
     TreeKind.RAMIN: "Ramin",
+    TreeKind.RED_MANGROVE: "Red mangrove",
+    TreeKind.OLD_RED_MANGROVE: "Old mangrove",  # "old red mangrove" does not fit in a message
+    TreeKind.GREY_MANGROVE: "Grey mangrove",
+    TreeKind.BUTTONWOOD: "Buttonwood",
+    TreeKind.NIPA_PALM: "Nipa palm",
+    TreeKind.COCONUT_PALM: "Coconut palm",
 }
 # The trees of the jungle (see JUNGLE in landscape.py): evergreen, so no bare branches in winter.
 JUNGLE_TREES = frozenset(range(TreeKind.IRONWOOD, TreeKind.TRUMPET_TREE + 1))
 # The trees of the swamp (see swamp.py): evergreen too. The swamp also has strangler figs and moriche palms.
 SWAMP_TREES = frozenset(range(TreeKind.BALD_CYPRESS, TreeKind.RAMIN + 1))
+# The trees of the mangrove (see mangrove.py). The red mangroves stand on a cage of stilt roots.
+MANGROVE_TREES = frozenset(range(TreeKind.RED_MANGROVE, TreeKind.COCONUT_PALM + 1))
+STILT_TREES = frozenset({TreeKind.RED_MANGROVE, TreeKind.OLD_RED_MANGROVE})
 
 _SMALL_ROUND = ("▄█▄", "█T█", "▀█▀")
 _ROUND = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
@@ -115,6 +131,11 @@ _FEATHER_BIG = ("  ▒▄▒  ", " ▄███▄ ", "▒█████▒", "
 _FEATHER_SMALL = ("▒▄▒", "█T█", "▒▀▒")
 _SCREW = ("▒ ▒", " T ", "▒ ▒")
 
+# The mangrove: a red mangrove is a small crown on a cage of roots; the corners stay open, so the roots show.
+_STILT = (" ▄ ", "▐T▌", " ▀ ")
+_OLD_STILT = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
+_NIPA = ("▒ ▒", " T ", "▒ ▒")
+
 # The crowns each kind of tree can have. A tree picks one of them. Many
 # shapes and sizes, lobed and lopsided too, so that in a closed forest one
 # crown can be told from the next.
@@ -140,6 +161,12 @@ CROWNS = {
     TreeKind.SAGO_PALM: (_PALM, _PALM_SMALL),
     TreeKind.RAFFIA_PALM: (_PALM,),
     TreeKind.RAMIN: (_ROUND, _FULL_ROUND, _LOBED, _BROAD, _GIANT_LOBED),
+    TreeKind.RED_MANGROVE: (_STILT,),
+    TreeKind.OLD_RED_MANGROVE: (_OLD_STILT,),
+    TreeKind.GREY_MANGROVE: (_SMALL_ROUND, _SMALL_OVAL, _ROUND, _LOPSIDED),
+    TreeKind.BUTTONWOOD: (_ROUND, _LOBED, _SMALL_ROUND),
+    TreeKind.NIPA_PALM: (_PALM_SMALL, _NIPA),
+    TreeKind.COCONUT_PALM: (_PALM, _PALM_SMALL),
 }
 
 FULL_BLOCKS = "█T"  # cells that are all crown
