@@ -71,6 +71,7 @@ from pyreheart.game.events import (
     ChantBroken,
     EventBus,
     FireballBurst,
+    GasFlared,
     HeavyBlowLanded,
     PotionDrunk,
     SpellWoreOff,
@@ -158,6 +159,7 @@ BALL_LIGHT = (5.0, 0.8)  # the light it carries: how many cells far, and how str
 BLAST_FRONT = 0.07  # for this long the front of the blast shows as strokes pointing outward
 BLAST_BOILS = 0.5  # ... and for this long the cloud boils
 BLAST_SECONDS = 1.5
+GAS_AFTER = 0.25  # swamp gas flares up this many seconds after the fire that lit it
 BLAST_LIGHT = (9.0, 1.0)
 # The ground that burns.
 FIRE_GROWS = 0.3  # a fire spreads from its middle in this many seconds
@@ -461,6 +463,7 @@ class CombatLook:
         events.subscribe(BlowLanded, self.blow_landed)
         events.subscribe(HeavyBlowLanded, self.heavy_blow_landed)
         events.subscribe(FireballBurst, self.fireball_burst)
+        events.subscribe(GasFlared, self.gas_flared)
         events.subscribe(Burned, self.burned)
         events.subscribe(SweepMade, self.sweep_made)
         events.subscribe(Bled, self.bled)
@@ -692,6 +695,20 @@ class CombatLook:
             # The ground under the fire turns black, and stays black.
             soot = 0.6 * (0.6 + 0.4 * _chance(1, x, y))
             self._stain(Stain(x, y, None, SOOT, lands + SOOT_AFTER, soot, SOOT_SECONDS))
+
+    def gas_flared(self, event: GasFlared) -> None:
+        """Swamp gas caught fire: a blast like that of a ball of fire, a moment after the fire that lit it."""
+        now = self._real_time()
+        self._forget_what_is_over(now)
+        bursts = max(now, self._ball_lands) + GAS_AFTER
+        centre, cells = event.vent, event.cells
+        self._playing.append((bursts, BLAST_SECONDS, lambda canvas, seconds: _blast(canvas, seconds, centre, cells)))
+        reach, strength = BLAST_LIGHT
+        self._lights.append(
+            (bursts, 0.9, lambda seconds: (*centre, reach + 1, strength * envelope(seconds, 0.02, 0.1, 0.8)))
+        )
+        if event.burning:
+            self._flames[centre] = _Flames(event.burning, bursts)
 
     def burned(self, event: Burned) -> None:
         """Fire took life from someone: the blast of a ball of fire, or the flames they are in."""

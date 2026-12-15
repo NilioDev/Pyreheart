@@ -28,6 +28,8 @@ The recipe, in order:
 8. Last, every cell one can stand on is made reachable: a piece of land cut
    off by deep water gets a few planks over it (or, in a reed sea and a
    quaking bog, a floating mat).
+9. On still water a carpet of duckweed (where the kind has it), and the
+   vents where swamp gas bubbles up out of the mud.
 """
 
 from dataclasses import replace
@@ -176,10 +178,15 @@ def generate_swamp(world: World, region_x: int, region_y: int) -> LocalMap:
     # 8. Every cell where one can stand can be reached.
     _join_up(ground, arrival, character)
 
+    # 9. Duckweed and swamp gas.
+    duckweed = _duckweed(character, ground, current, world.seed, world_x, world_y)
+    vents = _vents(character, ground, arrival, camp, world.seed, world_x, world_y, seed, xs, ys)
+
     variety = hash01(derive_seed(seed, "variety"), xs, ys)
     return LocalMap(
         region_x, region_y, seed, int(Biome.SWAMP), ground, variety, arrival, ruin, trees, canopy, camp=camp,
         elevation=np.zeros((size, size), dtype=np.float32), character=int(character), current=current,
+        duckweed=duckweed, vents=vents,
     )  # fmt: skip
 
 
@@ -491,6 +498,50 @@ def _dress(character, ground, keep_open, height, trees, canopy, world_seed, worl
         for x, y, reach in mounds(seed, ground.shape[0]):
             if reach > 5.0 and height[x, y] > 0.1 and free[x, y] and ground[x, y] == Ground.GRASS:
                 ground[x, y] = Ground.TERMITE_MOUND
+
+
+# ----- 9. Duckweed and swamp gas -----
+
+# How much of the still water has duckweed, by kind: it lies where this soft noise is above the number.
+# The cypress swamp is carpeted, the peat swamp has patches, the palm swamp a few; the others have none
+# (the reed sea is too open and stirred, the ghost forest too salt, the flood plain and the bog too clear).
+DUCKWEED_FROM = {C.CYPRESS_SWAMP: -0.22, C.PEAT_SWAMP: 0.1, C.PALM_SWAMP: 0.3}
+# Where swamp gas rises: how many vents a map of each kind has, about, and how far apart they lie at least.
+VENTS = {
+    C.PEAT_SWAMP: 14, C.QUAKING_BOG: 12, C.CYPRESS_SWAMP: 10, C.PALM_SWAMP: 6, C.GHOST_FOREST: 6, C.REED_SEA: 5,
+}  # fmt: skip
+VENTS_APART = 7
+VENTS_FROM_ARRIVAL = 10  # no gas rises this close to where the player arrives, or to the campfire
+VENT_GROUND = (Ground.SHALLOWS, Ground.SUCKING_MUD, Ground.BANK)
+
+
+def _duckweed(character, ground, current, world_seed, world_x, world_y) -> np.ndarray:
+    """Where a carpet of duckweed lies: on still water, in patches, by the kind of swamp."""
+    still = np.isin(ground, [Ground.SHALLOWS, Ground.DEEP_WATER]) & (current == 0).all(axis=-1)
+    if character not in DUCKWEED_FROM:
+        return np.zeros(ground.shape, dtype=bool)
+    patches = _noise(world_seed, "duckweed", world_x, world_y, 6.0, 2)
+    return still & (patches > DUCKWEED_FROM[character])
+
+
+def _vents(character, ground, arrival, camp, world_seed, world_x, world_y, seed, xs, ys) -> tuple:
+    """Where swamp gas bubbles up: cells of mud and shallow water, in the rotten parts of the swamp."""
+    wanted = VENTS.get(character, 0)
+    if not wanted:
+        return ()
+    rotten = _noise(world_seed, "gas", world_x, world_y, 12.0, 2) > -0.1
+    away = np.hypot(xs - arrival[0], ys - arrival[1]) > VENTS_FROM_ARRIVAL
+    away &= np.hypot(xs - camp[0], ys - camp[1]) > VENTS_FROM_ARRIVAL
+    inside = (xs >= 4) & (xs < ground.shape[0] - 4) & (ys >= 4) & (ys < ground.shape[1] - 4)
+    cells = np.argwhere(np.isin(ground, VENT_GROUND) & rotten & away & inside)
+    order = np.argsort(hash01(derive_seed(seed, "vents"), cells[:, 0], cells[:, 1]))
+    found: list[tuple[int, int]] = []
+    for x, y in cells[order]:
+        if all(max(abs(int(x) - fx), abs(int(y) - fy)) >= VENTS_APART for fx, fy in found):
+            found.append((int(x), int(y)))
+            if len(found) == wanted:
+                break
+    return tuple(found)
 
 
 # ----- 8. Every cell can be reached -----

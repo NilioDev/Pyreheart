@@ -119,6 +119,7 @@ def paint_water(
     raining: bool,
     wind_east: bool = True,
     visible: np.ndarray | None = None,
+    covered: np.ndarray | None = None,
 ) -> None:
     """Paint the life of the water over a drawn piece of a local map.
 
@@ -127,7 +128,8 @@ def paint_water(
     shows only the mist. ``frozen`` is True when the brooks and pools are
     frozen over: then only the deep water still flows. ``visible`` tells which
     cells the player sees now: only there the water moves. Mist lies only
-    on ground the player has explored.
+    on ground the player has explored. ``covered`` (the size of the piece drawn) is True where
+    something lies on the water, as duckweed: there it does not ripple or glint.
     """
     shown_width = min(width, local.width - camera_x)
     shown_height = min(height, local.height - camera_y)
@@ -141,6 +143,8 @@ def paint_water(
     seen = np.ones(ground.shape, dtype=bool) if visible is None else visible[source]
     # What is not seen now does not move: it is shown as it was remembered.
     ground[~seen] = Ground.GRASS
+    if covered is not None:
+        ground[covered] = Ground.GRASS
     if moving:
         _flow(cells, local, ground, local.current[source], columns, rows, seconds, frozen)
         _foam(cells, local, source, ground, columns, rows, seconds, frozen)
