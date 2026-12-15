@@ -240,6 +240,11 @@ class LocalMap:
     current: np.ndarray = field(default=None, repr=False)
     # The places with a story (see places.py).
     places: tuple = ()
+    # Where a carpet of duckweed lies on still water: True there, [x, y]. Only a swamp has it.
+    # From further off than a few cells it hides how deep the water under it is.
+    duckweed: np.ndarray = field(default=None, repr=False)
+    # Where swamp gas bubbles up out of the mud: (x, y) cells. Fire sets it alight.
+    vents: tuple = ()
 
     def __post_init__(self) -> None:
         if self.current is None:
@@ -248,6 +253,8 @@ class LocalMap:
             self.explored = np.zeros(self.ground.shape, dtype=bool)
         if self.elevation is None:
             self.elevation = np.zeros(self.ground.shape, dtype=np.float32)
+        if self.duckweed is None:
+            self.duckweed = np.zeros(self.ground.shape, dtype=bool)
 
     @property
     def width(self) -> int:

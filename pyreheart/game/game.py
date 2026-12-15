@@ -42,6 +42,7 @@ from pyreheart.game.events import (
     DayBroke,
     EventBus,
     FireballBurst,
+    GasFlared,
     HeavyBlowLanded,
     LandscapeChanged,
     NightFell,
@@ -133,6 +134,19 @@ FIRE_LIGHTS = 5.0
 BURNING_LIGHTS = 2.0
 CAMPFIRE_LIGHTS = 6.0
 BACK_WHERE_YOU_CAME_IN = "You are back where you came in."
+# The swamp. Duckweed hides how deep the water under it is, from further off than this many cells.
+# Once seen from close by, the depth is remembered for the rest of the visit (Niels: fair, not frustrating).
+DUCKWEED_HIDES_BEYOND = 3
+# Where someone waded through duckweed, the carpet is torn open; it closes again over this many ticks.
+DUCKWEED_CLOSES_TICKS = 40 * TICKS_PER_BEAT
+NEVER = -(10**9)  # in ``waded``: nobody waded here this visit
+TOO_DEEP = "The water is too deep there."
+# Swamp gas that catches fire bursts like a ball of fire. On land the ground burns on;
+# over the water the gas burns for a short while on the surface.
+GAS_DAMAGE = (3, 5)
+GAS_BURNS_TICKS = 400
+GAS_BURNS_ON_WATER_TICKS = 150
+GAS_FLARES = "Swamp gas flares up!"
 BLOCKED_BY = {
     Ground.LOG: "A fallen tree lies in the way.",
     Ground.WALL: "A wall blocks the way.",
@@ -140,6 +154,8 @@ BLOCKED_BY = {
     Ground.CAMPFIRE: "A campfire burns in the way.",
     Ground.BOULDER: "A rock blocks the way.",
     Ground.DROP: "A steep drop blocks the way.",
+    Ground.DEEP_WATER: "The water is too deep there.",
+    Ground.TERMITE_MOUND: "A termite mound blocks the way.",
 }
 
 
@@ -389,6 +405,7 @@ class Game:
         if monster is not None:
             return self._strike(monster)
         self.local_x, self.local_y = x, y
+        self._wades((x, y))
         self._steps_to_hero = {}  # the player moved: the ways to them are others now
         # Wading through water takes longer than a step on dry ground.
         if local.ground_at(x, y) == Ground.BRAMBLES and self.dice is not None and self.dice.random() < THORNS_CHANCE:
@@ -445,6 +462,11 @@ class Game:
         self.target = None
         self.fallen = False
         self._steps_to_hero = {}
+        # The swamp: which depths under the duckweed the player knows, where someone waded
+        # (the tick of the timeline), and the vents of swamp gas that have not burnt yet.
+        self.depth_known = np.zeros(local.ground.shape, dtype=bool)
+        self.waded = np.full(local.ground.shape, NEVER, dtype=np.int64)
+        self.vents_left = set(local.vents)
         for monster in monsters_of(local, self.dice) if monsters is None else monsters:
             self.add_monster(monster)
         weights = season_weights(self.clock.year_phase)
@@ -473,7 +495,18 @@ class Game:
         ticks = take_turn(self, monster)
         if monster.place != was:
             ticks = round(ticks * self.local.step_cost_at(*monster.place))
+            self._wades(monster.place)
         return ticks
+
+    def _wades(self, place: tuple[int, int]) -> None:
+        """Someone stepped onto ``place``: in duckweed that tears the carpet open, and it closes again slowly."""
+        if self.local.duckweed[place]:
+            self.waded[place] = self.timeline.now
+
+    def torn_open(self) -> np.ndarray:
+        """How far the duckweed is torn open in every cell: 1.0 where someone waded just now, 0.0 where it is whole."""
+        since = self.timeline.now - self.waded
+        return np.clip(1.0 - since / DUCKWEED_CLOSES_TICKS, 0.0, 1.0)
 
     def _hero_acted(self, ticks: int) -> int:
         """The player did something that takes ``ticks`` ticks: now the others act.
@@ -866,6 +899,43 @@ class Game:
             self._set_alight(creature, told=False)
             self._fire_takes(creature, int(self.dice.integers(least, most + 1)), blast=True)
         self._keep_the_fire_burning()
+        self._gas_catches_fire(cells_of_blast(centre))
+
+    # ----- Swamp gas: fire sets it alight -----
+
+    def _gas_catches_fire(self, cells) -> None:
+        """Every vent of swamp gas in ``cells`` or right next to them flares up; a flare can set off the next."""
+        cells = set(cells)
+        near = {(x + dx, y + dy) for x, y in cells for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+        lit = [vent for vent in self.vents_left if vent in near]
+        while lit:
+            vent = lit.pop()
+            if vent not in self.vents_left:
+                continue
+            self.vents_left.discard(vent)
+            blast = self._gas_flares(vent)
+            near = {(x + dx, y + dy) for x, y in blast for dx in (-1, 0, 1) for dy in (-1, 0, 1)}
+            lit += [other for other in self.vents_left if other in near]
+
+    def _gas_flares(self, vent: tuple[int, int]) -> tuple[tuple[int, int], ...]:
+        """The gas at ``vent`` bursts into flame: three by three cells. Returns the cells of the blast."""
+        cells = tuple(cell for cell in cells_of_blast(vent) if self.local.inside(*cell) and self.local.can_stand(*cell))
+        on_land = tuple(cell for cell in cells if self.local.ground_at(*cell) not in WATER)
+        on_water = tuple(cell for cell in cells if self.local.ground_at(*cell) in WATER)
+        self.events.publish(GasFlared(vent, cells, cells))
+        now = self.timeline.now
+        if on_land:
+            self.fires.append(Fire(vent, on_land, now + GAS_BURNS_TICKS))
+        if on_water:
+            self.fires.append(Fire(vent, on_water, now + GAS_BURNS_ON_WATER_TICKS))
+        if self.local_visible[vent] or max(abs(vent[0] - self.local_x), abs(vent[1] - self.local_y)) <= HEARD_WITHIN:
+            self._tell_again(GAS_FLARES)
+        least, most = GAS_DAMAGE
+        for creature in [creature for creature in map(self.creature_at_place, cells) if creature is not None]:
+            self._set_alight(creature, told=False)
+            self._fire_takes(creature, int(self.dice.integers(least, most + 1)), blast=True)
+        self._keep_the_fire_burning()
+        return cells
 
     def burns_at(self, place: tuple[int, int]) -> bool:
         """True when the ground of this cell burns."""
@@ -937,6 +1007,9 @@ class Game:
                     creature.burning -= 1
                 self._fire_takes(creature, BURN_TAKES, blast=False)
         self.fires = [fire for fire in self.fires if fire.out_at > self.timeline.now]
+        if self.vents_left and self.fires:
+            # Burning ground next to a vent sets the gas alight.
+            self._gas_catches_fire(self.burning_cells)
         self._fire_ticks = False
         if self.fires or any(creature.burning for creature in (self.hero, *self.monsters)):
             self._keep_the_fire_burning()
@@ -1377,6 +1450,16 @@ class Game:
             visible |= far & lit
         self.local_visible = visible
         self.local.explored |= self.local_visible
+        # Close by, the player sees how deep the water under the duckweed is, and remembers it.
+        if self.local.duckweed.any():
+            reach = DUCKWEED_HIDES_BEYOND
+            x0, y0 = max(self.local_x - reach, 0), max(self.local_y - reach, 0)
+            near = (slice(x0, self.local_x + reach + 1), slice(y0, self.local_y + reach + 1))
+            self.depth_known[near] |= visible[near]
+
+    def depth_shows(self) -> np.ndarray:
+        """True in every cell where the player can tell how deep the water is: everywhere but unknown duckweed."""
+        return ~self.local.duckweed | self.depth_known
 
     @property
     def world_now(self) -> World:

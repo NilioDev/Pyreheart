@@ -948,6 +948,29 @@ def draw_local(
     target["bg"][..., :3] = np.round(ground).astype(np.uint8)
 
 
+def ground_shows(
+    local: LocalMap, cells: LocalLook, camera_x: int, camera_y: int, width: int, height: int,
+    see_through_at: tuple[int, int] | None = None, no_crowns: bool = False,
+) -> np.ndarray:  # fmt: skip
+    """Where ``draw_local`` shows the ground and not a crown, for the same arguments: True there.
+
+    For what is painted over the ground afterwards (the duckweed of a swamp), so it stays under the crowns.
+    """
+    shown_width = min(width, local.width - camera_x)
+    shown_height = min(height, local.height - camera_y)
+    source = (slice(camera_x, camera_x + shown_width), slice(camera_y, camera_y + shown_height))
+    open_sky = local.canopy[source] < 0
+    if no_crowns:
+        return np.ones(open_sky.shape, dtype=bool)
+    if see_through_at is None:
+        return open_sky
+    xs = np.arange(camera_x, camera_x + shown_width)[:, np.newaxis]
+    ys = np.arange(camera_y, camera_y + shown_height)[np.newaxis, :]
+    distance = np.hypot(xs - see_through_at[0], ys - see_through_at[1])
+    fade = (SEE_THROUGH_OUTER - distance) / (SEE_THROUGH_OUTER - SEE_THROUGH_INNER)
+    return open_sky | (np.clip(fade, 0.0, 1.0) * cells.crown[source] > 0.5)
+
+
 # The player carries a lantern. At night it lights this many cells around
 # them, brightest close by. By day it adds nothing.
 LANTERN_REACH = 6.5

@@ -117,6 +117,19 @@ class FireballBurst:
 
 
 @dataclass(frozen=True)
+class GasFlared:
+    """Swamp gas that bubbled up at ``vent`` caught fire and burst: a blast of flame like a ball of fire.
+
+    ``cells`` are the cells of the blast; ``burning`` those of them that burn on a while.
+    For everyone the blast hit, a ``Burned`` follows.
+    """
+
+    vent: tuple[int, int]
+    cells: tuple[tuple[int, int], ...]
+    burning: tuple[tuple[int, int], ...]
+
+
+@dataclass(frozen=True)
 class Burned:
     """Fire took life from a creature that stood on ``at_place``.
 

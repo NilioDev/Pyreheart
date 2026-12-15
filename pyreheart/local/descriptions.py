@@ -223,6 +223,26 @@ CORPSE = "It will not get up again."
 UNDER_A_CROWN = "Below it:"
 
 
+# Duckweed lies over still water in a swamp: from afar it hides how deep the water is.
+DUCKWEED = "Duckweed"
+DUCKWEED_NAMES = {Ground.SHALLOWS: "Duckweed, shallow", Ground.DEEP_WATER: "Duckweed, deep"}
+DUCKWEED_WORDS = "A green carpet on still water. From here you cannot tell how deep it is under it."
+DUCKWEED_KNOWN_WORDS = {
+    Ground.SHALLOWS: "Duckweed on knee-deep water. You can wade here.",
+    Ground.DEEP_WATER: "Duckweed on deep water: a darker hole in the carpet. Nobody wades here.",
+}
+DUCKWEED_DOES = "Shallow or deep: come closer."
+
+
+def duckweed_name(ground: Ground, known: bool) -> str:
+    """The name of water under duckweed: whether it is shallow or deep shows only when the player knows it."""
+    return DUCKWEED_NAMES.get(ground, DUCKWEED) if known else DUCKWEED
+
+
+def duckweed_words(ground: Ground, known: bool) -> str:
+    return DUCKWEED_KNOWN_WORDS.get(ground, DUCKWEED_WORDS) if known else DUCKWEED_WORDS
+
+
 def what_it_does(ground: Ground) -> str:
     """What a kind of ground does in the game, in a few words: 'Blocks the way. Gives cover.'"""
     rule = GROUND_RULES[ground]

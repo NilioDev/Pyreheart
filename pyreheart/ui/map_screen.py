@@ -41,19 +41,24 @@ from pyreheart.game.weather import Weather, weather_at
 from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
-from pyreheart.local.landscape import CHARACTER_NAMES, TROPICAL_CHARACTERS, Character
+from pyreheart.local.landscape import CHARACTER_NAMES, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local import descriptions as about
 from pyreheart.local.local_map import Ground
 from pyreheart.local.sight import cells_between
 from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, fire, spell_colours
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_jungle import drips_only, paint_cloud, paint_night_life
+from pyreheart.render.local_swamp import (
+    RING_SECONDS, paint_duckweed, paint_gas, paint_wisps, quake_mat, sway_papyrus, wisps_of,
+)  # fmt: skip
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_sun import sun_at
 from pyreheart.render.local_water import paint_water
 from pyreheart.render.local_wildlife import FLIGHT_SECONDS, STILL_AT, paint_wildlife
 from pyreheart.render.local_weather import paint_local_sky_lights, paint_local_weather
-from pyreheart.render.local_view import draw_corpses, draw_creatures, draw_local, light_local, local_cells
+from pyreheart.render.local_view import (
+    draw_corpses, draw_creatures, draw_local, ground_shows, light_local, local_cells,
+)  # fmt: skip
 from pyreheart.render.weather_look import FRAMES_PER_SECOND as WEATHER_FRAMES_PER_SECOND
 from pyreheart.render.weather_look import paint_aurora, paint_lightning, paint_weather
 from pyreheart.render.world_view import VIEWS, camera_for, describe_terrain, draw_world, terrain_cells
@@ -265,6 +270,9 @@ class MapScreen:
         self.looking = False
         # While the player holds V the crowns of the trees are not drawn: they look at the ground under them.
         self.crowns_hidden = False
+        # Steps on a floating mat, as (x, y, real time): a ring runs out from each (see local_swamp.py).
+        self._mat_steps: list[tuple[int, int, float]] = []
+        self._mat_steps_seen: dict[int, tuple[int, int]] = {}
         # The local map whose look was worked out last, and that look (see ``_local_cells``).
         self._local_cells_of = None
         self._local_cells_drawn: tuple | None = None
@@ -730,7 +738,9 @@ class MapScreen:
             area.x, area.y, area.width, area.height, see_through_at=(game.local_x, game.local_y),
             no_crowns=self.crowns_hidden,
         )  # fmt: skip
-        self._paint_water(console)
+        swamp = local.character in SWAMP_CHARACTERS
+        covered = self._paint_swamp(console) if swamp else None
+        self._paint_water(console, covered)
         # Blood belongs to the ground: it gets the weather and the light of the ground.
         self.combat_look.paint_stains(
             console, local, (game.local_x, game.local_y), self.local_camera_x, self.local_camera_y,
@@ -769,6 +779,14 @@ class MapScreen:
             paint_night_life(
                 console, local, game.local_visible, game.daylight_here, self.local_camera_x, self.local_camera_y,
                 area.x, area.y, area.width, area.height, self._real_time() if self.animate else 0.0,
+            )  # fmt: skip
+        if swamp:
+            # Over the water of a swamp pale wisps wander at night; they shun the player and seek the dead.
+            seconds = self._real_time() if self.animate else 0.0
+            bodies = [corpse.place for corpse in game.corpses if local.explored[corpse.place]]
+            paint_wisps(
+                console, local, wisps_of(local, game.hero.place, bodies, seconds), game.hero.place,
+                game.daylight_here, self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height,
             )  # fmt: skip
         paint_local_sky_lights(
             console, self.world, weather, self.local_camera_x, self.local_camera_y,
@@ -854,7 +872,33 @@ class MapScreen:
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
         )  # fmt: skip
 
-    def _paint_water(self, console: tcod.console.Console) -> None:
+    def _paint_swamp(self, console: tcod.console.Console) -> np.ndarray:
+        """What moves in a swamp, under the light: duckweed, gas, papyrus, the mat (see local_swamp.py).
+
+        Returns where duckweed lies on the screen: the water there does not ripple.
+        """
+        game, area = self.game, MAP_AREA
+        local = game.local
+        seconds = self._real_time() if self.animate else 0.0
+        place = (self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height)
+        shows = ground_shows(
+            local, self._local_cells(), self.local_camera_x, self.local_camera_y, area.width, area.height,
+            see_through_at=(game.local_x, game.local_y), no_crowns=self.crowns_hidden,
+        )  # fmt: skip
+        covered = paint_duckweed(console, local, shows, game.depth_shows(), game.torn_open(), *place, seconds)
+        sway_papyrus(console, local, shows, float(game.weather_here.wind_speed[0, 0]), *place, seconds)
+        # Every step on a floating mat sends a ring out over it.
+        now = self._real_time()
+        for creature in (game.hero, *game.monsters_in_sight):
+            if self._mat_steps_seen.get(id(creature)) != creature.place:
+                self._mat_steps_seen[id(creature)] = creature.place
+                self._mat_steps.append((*creature.place, now))
+        self._mat_steps = [step for step in self._mat_steps if now - step[2] < RING_SECONDS]
+        quake_mat(console, local, shows, self._mat_steps if self.animate else [], *place, now)
+        paint_gas(console, local, game.vents_left, game.local_visible, *place, seconds)
+        return covered
+
+    def _paint_water(self, console: tcod.console.Console, covered: np.ndarray | None = None) -> None:
         """The water flows, foams and glints, and mist rises from it at dawn (see local_water.py)."""
         game, area = self.game, MAP_AREA
         local = game.local
@@ -866,7 +910,7 @@ class MapScreen:
             sun_strength=self._local_sun.strength * (1.0 - float(weather.cloud[0, 0])),
             hours_after_sunrise=game.clock.hours - day.sunrise, weather_mist=float(weather.mist[0, 0]),
             wind_speed=float(weather.wind_speed[0, 0]), raining=float(weather.rain[0, 0]) > 0.05,
-            wind_east=bool(weather.wind_east[0, 0]), visible=game.local_visible,
+            wind_east=bool(weather.wind_east[0, 0]), visible=game.local_visible, covered=covered,
         )  # fmt: skip
 
     def _local_cells(self) -> tuple:
@@ -1218,9 +1262,9 @@ class MapScreen:
             first, second = tree.name, "Trunk"
         elif corpse is not None:
             what = "Burnt" if corpse.burnt else "Dead"
-            first, second = f"{what} {corpse.kind.name.lower()}", about.ground_name(local, local.ground_at(x, y))
+            first, second = f"{what} {corpse.kind.name.lower()}", self._ground_name(x, y)
         else:
-            first = about.ground_name(local, local.ground_at(x, y))
+            first = self._ground_name(x, y)
             second = ""
             if game.burns_at((x, y)) and game.local_visible[x, y]:
                 second = "On fire"
@@ -1375,6 +1419,14 @@ class MapScreen:
         console.print(x, top + 1 + LOOK_ROWS, does[: LOOK_WIDTH], fg=TEXT)
         console.print(x, top + 2 + LOOK_ROWS, LOOK_KEYS[: LOOK_WIDTH], fg=DIM)
 
+    def _ground_name(self, x: int, y: int) -> str:
+        """The name of the ground of a cell of the local map, as far as the player can tell it."""
+        game, local = self.game, self.game.local
+        ground = local.ground_at(x, y)
+        if local.duckweed[x, y]:
+            return about.duckweed_name(ground, bool(game.depth_known[x, y]))
+        return about.ground_name(local, ground)
+
     def _look_words(self, x: int, y: int) -> tuple[str, str, str]:
         """What the player can tell about a cell: its name, a few words about it, and what it does."""
         game, local = self.game, self.game.local
@@ -1394,7 +1446,7 @@ class MapScreen:
             words = about.CARCASS_WORDS.format(hunter=carcass.hunter.lower(), prey=carcass.prey.lower())
             return "Remains", words, ""
         if (x, y) == (game.local_x, game.local_y):
-            name, words = "You", "You stand on " + about.ground_name(local, ground).lower() + "."
+            name, words = "You", "You stand on " + self._ground_name(x, y).lower() + "."
             return name, words, about.what_it_does(ground)
         corpse = game.corpse_at(x, y)
         if corpse is not None:
@@ -1405,8 +1457,14 @@ class MapScreen:
             name, words = tree.name, about.TREE_WORDS[tree.kind]
             if ground == Ground.TRUNK:
                 return name, words, about.what_it_does(ground)
-            return name, words, f"{about.UNDER_A_CROWN} {about.ground_name(local, ground).lower()}."
-        name, words = about.ground_name(local, ground), about.ground_words(local, ground)
+            return name, words, f"{about.UNDER_A_CROWN} {self._ground_name(x, y).lower()}."
+        name, words = self._ground_name(x, y), about.ground_words(local, ground)
+        if local.duckweed[x, y]:
+            # Duckweed hides how deep the water is, until the player has seen it from close by.
+            known = bool(game.depth_known[x, y])
+            words = about.duckweed_words(ground, known)
+            if not known:
+                return (name if in_sight else f"{name} {about.REMEMBERED}"), words, about.DUCKWEED_DOES
         place = about.place_at(local.places, x, y)
         if place is not None and ground in PLAIN_GROUND:
             # Open ground inside a place with a story tells the story of the place.
