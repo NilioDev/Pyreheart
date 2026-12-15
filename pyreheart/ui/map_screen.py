@@ -41,6 +41,7 @@ from pyreheart.game.weather import Weather, weather_at
 from pyreheart.game.wildlife import IN_A_TREE
 from pyreheart.local import can_be_entered
 from pyreheart.local.brief import brief_of
+from pyreheart.game.tide import tide_line
 from pyreheart.local.landscape import CHARACTER_NAMES, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local import descriptions as about
 from pyreheart.local.local_map import Ground
@@ -66,6 +67,7 @@ from pyreheart.sound import SilentSoundscape, SoundDirector, Soundscape
 from pyreheart.ui.message_log import MessageLog, print_message
 from pyreheart.ui.panels import BACKGROUND, DIM, FRAME, TEXT, TITLE, Rect, draw_panel
 from pyreheart.ui.playtest_screen import PlaytestScreen
+from pyreheart.worldgen.biomes import Biome
 from pyreheart.worldgen.world import World
 
 MAP_AREA = Rect(0, 0, 80, 35)
@@ -1248,7 +1250,7 @@ class MapScreen:
         if can_be_entered(self.game.world, x, y):
             # A forest or a jungle says what kind it is.
             terrain = CHARACTER_NAMES[brief_of(self.game.world, x, y).character]
-        return [
+        lines = [
             terrain,
             f"Region {x}, {y}",
             f"Height {float(world.elevation[x, y]):+.2f}",
@@ -1257,6 +1259,9 @@ class MapScreen:
             f"Sun    {describe_hour(sun.sunrise)}-{describe_hour(sun.sunset)}",
             travel,
         ]
+        if world.biome[x, y] == Biome.MANGROVE:
+            lines.append(tide_line(self.game.clock.minutes, self.game.world.seed))  # the tide decides the way in
+        return lines
 
     def _local_location_lines(self) -> list[str]:
         """Tell about the cell under the mouse on a local map, or else where the player stands."""
@@ -1294,7 +1299,7 @@ class MapScreen:
             CHARACTER_NAMES[Character(local.character)],
             f"Region {local.region_x}, {local.region_y}",
             f"Cell   {x}, {y}",
-        ]
+        ] + ([tide_line(game.clock.minutes, game.world.seed)] if local.tide_height is not None else [])
 
     def _monster_shown(self) -> Creature | None:
         """The monster the last panel is about: the one the mouse points at, or else the one struck last."""

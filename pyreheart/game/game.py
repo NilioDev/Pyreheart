@@ -56,6 +56,7 @@ from pyreheart.game.minds import NOTICE_TICKS, sees, take_turn
 from pyreheart.game.seasons import season_weights, world_in_season
 from pyreheart.game.sun import Daylight, daylight_now, sunlight, warmth_of_year
 from pyreheart.game.timeline import TICKS_PER_BEAT, Rank, Timeline, actions_before
+from pyreheart.game.tide import TIDE_MOVES, tide_level
 from pyreheart.game.travel import (
     can_enter,
     minutes_to_cross,
@@ -74,7 +75,8 @@ from pyreheart.game.wetness import wetness_at
 from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
 from pyreheart.local.landscape import SWAMP_CHARACTERS, Character, landscape_of
-from pyreheart.local.local_map import WATER, Ground, walking_graph
+from pyreheart.local.local_map import GROUND_RULES, WATER, Ground, walking_graph
+from pyreheart.local.mangrove import at_tide
 from pyreheart.local.sight import (
     DAY_SIGHT, FIRE_SEEN_FROM, FIRE_SHOWS_BELOW_DAYLIGHT, NOTICE_SIGHT, field_of_view, line_of_fire, sight_radius, weather_sight,
 )
@@ -91,6 +93,7 @@ ICE_BREAKS = "The ice breaks! You swim ashore."
 YOUR_JOURNEY_BEGINS = "Your journey begins."
 YOU_ENTER = "You enter the {biome}."
 YOU_WALK_INTO = "You walk into the {biome}."
+YOU_LEAVE = "You leave the {biome}."
 NO_WAY_IN_YET = "No way in here yet. Find a wood."
 # A step on a local map is a few metres and takes a few seconds: one beat
 # of the timeline (see timeline.py). How many seconds of the clock a beat
@@ -228,6 +231,8 @@ class Game:
     _blood_ticks: bool = field(default=False, repr=False, compare=False)
     # True while leeches cling to the player (see ``leeches_drink``).
     leeches: bool = field(default=False, repr=False, compare=False)
+    # The level of the tide the mangrove under the player was last laid at (see ``_retide``).
+    _tide_was: float | None = field(default=None, repr=False, compare=False)
     # The monster the player aims at, while it lives: the one they picked, or else the one
     # they struck or shot last. The bar shows how it is doing, and the crossbow shoots at it.
     target: Creature | None = field(default=None, repr=False, compare=False)
@@ -386,7 +391,7 @@ class Game:
         self.timeline = None
         self.dice = None
         self._steps_to_hero = {}
-        message = "You leave the forest."
+        message = YOU_LEAVE.format(biome=_biome_name(self.world, self.player_x, self.player_y))
         self._tell(message)
         return message
 
@@ -405,7 +410,7 @@ class Game:
         if not local.inside(x, y):
             message = self.leave_region()
             return Step(moved=True, minutes=0, message=message)
-        if not local.can_stand(x, y):
+        if not local.can_stand(x, y) and not self._wades_out(x, y):
             tree = local.tree_at(x, y)
             if tree is not None:
                 article = "An" if tree.name[0] in "AEIOU" else "A"
@@ -427,7 +432,9 @@ class Game:
         if local.ground_at(x, y) == Ground.BRAMBLES and self.dice is not None and self.dice.random() < THORNS_CHANCE:
             self._thorns_scratch()
         self._leeches_may_cling(x, y)
-        minutes = self._hero_acted(round(self.hero.step_ticks * local.step_cost_at(x, y)))
+        # Wading out of water the tide made deep is as slow as wading.
+        cost = GROUND_RULES[Ground.SHALLOWS].step if local.ground[x, y] == Ground.DEEP_WATER else local.step_cost_at(x, y)
+        minutes = self._hero_acted(round(self.hero.step_ticks * cost))
         return Step(moved=True, minutes=minutes, message=None)
 
     def _thorns_scratch(self) -> None:
@@ -495,6 +502,8 @@ class Game:
         ones that live on the map (see encounters.py). Tests give their own.
         """
         self.local = local
+        self._tide_was = None
+        self._retide()  # a mangrove: the water stands as high as the tide is now
         self.hero = Creature(PLAYER, *local.arrival)
         self.timeline = Timeline()
         self.dice = np.random.default_rng(derive_seed(local.seed, "creatures"))
@@ -588,9 +597,42 @@ class Game:
         self._ticks += ticks
         minutes, self._ticks = divmod(self._ticks, TICKS_PER_MINUTE)
         self._pass_turn(minutes)
+        self._retide()
         self._notice_the_sun(sun_was_up)
         self._notice_the_weather(weather_was)
         return minutes
+
+    # ----- The tide, in a mangrove -----
+
+    @property
+    def tide_level(self) -> float:
+        """How high the tide stands now: 0.0 at low tide, 1.0 at high tide (see tide.py)."""
+        return tide_level(self.clock.minutes, self.world.seed)
+
+    def _retide(self) -> None:
+        """In a mangrove, let the water stand as high as the tide is now, once it rose or fell enough to see.
+
+        Only the water moves. Whoever stands where it turns deep may wade out (see ``_wades_out``).
+        """
+        local = self.local
+        if local is None or local.tide_height is None:
+            return
+        level = self.tide_level
+        if self._tide_was is not None and abs(level - self._tide_was) < TIDE_MOVES:
+            return
+        local.ground[:] = at_tide(local.dry_ground, local.tide_height, level)
+        self._tide_was = level
+        self._steps_to_hero = {}
+
+    def _wades_out(self, x: int, y: int) -> bool:
+        """True when the player stands in water the tide made deep and steps to (x, y), no deeper in.
+
+        Nobody drowns: from water that turned deep you may wade out, not further in.
+        """
+        local, here = self.local, self.hero.place
+        if local.tide_height is None or local.ground[here] != Ground.DEEP_WATER:
+            return False
+        return local.ground[x, y] == Ground.DEEP_WATER and local.tide_height[x, y] >= local.tide_height[here]
 
     def _movers(self) -> dict:
         """Who the animals keep away from: the player and the monsters, by where they stand."""
