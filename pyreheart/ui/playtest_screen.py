@@ -4,7 +4,8 @@ F1 opens this screen over the game and closes it again. On the left stands
 the list of tests of this build (see playtest.py), on the right what to do
 for the chosen test and what the tester wrote about it.
 
-- Up and Down choose a test.
+- Up and Down choose a test; a list longer than the screen scrolls along,
+  and so does the mouse wheel.
 - Tab marks it: good, problem, or open again.
 - Whatever is typed is written with the chosen test, where the cursor
   stands. Left, Right, Home and End move the cursor; Backspace and Delete
@@ -35,6 +36,8 @@ _KEY = tcod.event.KeySym
 SCREEN = Rect(0, 0, config.GRID_WIDTH, config.GRID_HEIGHT)
 LIST = Rect(2, 5, 31, 30)  # the tests
 LIST_STEP = 2  # every test has a row and an empty row below it, so the list reads easily
+LIST_ROWS = LIST.height // LIST_STEP  # tests shown at once; a longer list scrolls
+MORE_ABOVE, MORE_BELOW = "\u25b2 more", "\u25bc more"  # shown when tests lie above or below the shown part
 DETAIL = Rect(35, 5, 43, 33)  # the chosen test: what to do, and what was found
 STEPS_ROWS = 18  # rows for what to do
 NOTES_ROWS = 11  # rows for what was found
@@ -79,6 +82,7 @@ class PlaytestScreen:
         self.copy_text = copy_text
         self.progress = load(tests, self.path, package)
         self.chosen = 0
+        self.top = 0  # the first test shown in the list; the list scrolls to keep the chosen test in view
         self.cursor = len(self.progress.notes[0]) if tests else 0  # where in the notes the next character comes
         self.told: list[str] = []  # the last thing the screen told the tester, a row each
         self._characters: frozenset[int] | None = None
@@ -114,6 +118,8 @@ class PlaytestScreen:
                 self.copy()
         elif isinstance(event, tcod.event.TextInput):
             self.type(event.text)
+        elif isinstance(event, tcod.event.MouseWheel):
+            self.scroll(int(event.y) if event.flipped else -int(event.y))
         elif isinstance(event, tcod.event.MouseButtonDown) and event.button == tcod.event.MouseButton.LEFT:
             return self.click(int(event.position[0]), int(event.position[1]))
         return True
@@ -122,6 +128,14 @@ class PlaytestScreen:
         """Choose a test of the list; past either end the first or the last stays chosen."""
         self.chosen = min(max(number, 0), len(self.tests) - 1)
         self.cursor = len(self.progress.notes[self.chosen])
+        if self.chosen < self.top:
+            self.top = self.chosen
+        elif self.chosen >= self.top + LIST_ROWS:
+            self.top = self.chosen - LIST_ROWS + 1
+
+    def scroll(self, rows: int) -> None:
+        """Scroll the list by this many tests (down when positive) without choosing another."""
+        self.top = min(max(self.top + rows, 0), max(len(self.tests) - LIST_ROWS, 0))
 
     def mark_next(self) -> None:
         """Give the chosen test its next mark: open, good, problem, and open again."""
@@ -171,7 +185,7 @@ class PlaytestScreen:
 
     def click(self, x: int, y: int) -> bool:
         """React to a click on a cell of the screen. Returns False when the screen should close."""
-        row = (y - LIST.y) // LIST_STEP
+        row = self.top + (y - LIST.y) // LIST_STEP
         if LIST.contains(x, y) and row < len(self.tests):
             self.choose(row)
             if x >= LIST.x + LIST.width - len(PROBLEM):
@@ -199,8 +213,11 @@ class PlaytestScreen:
         count = f" {marked} of {to_mark} done "
         colour = STATUS_COLOURS[GOOD] if marked == to_mark else TITLE
         console.print(SCREEN.width - 2 - len(count), 0, count, fg=colour, bg=BACKGROUND)
-        for number, (test, status) in enumerate(zip(self.tests, self.progress.statuses)):
-            row = LIST.y + number * LIST_STEP
+        shown_tests = zip(self.tests, self.progress.statuses)
+        for number, (test, status) in enumerate(shown_tests):
+            if not self.top <= number < self.top + LIST_ROWS:
+                continue
+            row = LIST.y + (number - self.top) * LIST_STEP
             chosen = number == self.chosen
             back = CHOSEN_BACK if chosen else BACKGROUND
             if chosen:
@@ -209,6 +226,10 @@ class PlaytestScreen:
             console.print(LIST.x, row, f"{shown} {test.title}", fg=TITLE if chosen else TEXT, bg=back)
             if test.counts:
                 console.print(LIST.x + LIST.width - len(status), row, status, fg=STATUS_COLOURS[status], bg=back)
+        if self.top > 0:
+            console.print(LIST.x + LIST.width - len(MORE_ABOVE), LIST.y - 1, MORE_ABOVE, fg=DIM)
+        if self.top + LIST_ROWS < len(self.tests):
+            console.print(LIST.x + LIST.width - len(MORE_BELOW), LIST.y + LIST.height - 1, MORE_BELOW, fg=DIM)
         self._draw_chosen(console)
         console.print(COPY_BUTTON_X, BUTTONS_ROW, COPY_BUTTON, fg=BUTTON)
         console.print(BACK_BUTTON_X, BUTTONS_ROW, BACK_BUTTON, fg=BUTTON)

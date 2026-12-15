@@ -10,7 +10,7 @@ from pyreheart.ui import playtest_screen
 from pyreheart.ui.map_screen import KEY_HELP, PLAYTEST_HINT, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.ui.playtest_screen import (
-    BACK_BUTTON_X, BUTTONS_ROW, COPIED, COPY_BUTTON_X, DETAIL, INTRODUCTION, LIST, LIST_STEP, NOT_COPIED,
+    BACK_BUTTON_X, BUTTONS_ROW, COPIED, COPY_BUTTON_X, DETAIL, INTRODUCTION, LIST, LIST_ROWS, LIST_STEP, NOT_COPIED,
     NOTES_ROWS, STEPS_ROWS, PlaytestScreen, rows_of_steps, rows_of_text,
 )  # fmt: skip
 from pyreheart.ui.window import _wants_to_quit
@@ -269,3 +269,26 @@ def test_the_cursor_goes_back_into_the_text_to_change_it(tmp_path):
     screen.handle_event(key(KEY.HOME))
     screen.handle_event(typed("y"))
     assert len(screen.progress.notes[0]) == NOTES_AT_MOST and not screen.progress.notes[0].startswith("y")
+
+
+def test_a_long_list_scrolls_to_keep_the_chosen_test_in_view(tmp_path):
+    many = tuple(PlayTest(f"Test {number}", ("Do it.",)) for number in range(1, 26))
+    screen = PlaytestScreen(many, "Test package 1", tmp_path)
+    console = new_console()
+    screen.draw(console)
+    assert "Test 1 " in text_on(console, LIST.y)
+    assert "more" in text_on(console, LIST.y + LIST.height - 1)  # more tests below
+    for _ in range(LIST_ROWS):
+        screen.handle_event(key(KEY.DOWN))
+    assert screen.chosen == LIST_ROWS and screen.top == 1
+    screen.draw(console)
+    assert f"Test {LIST_ROWS + 1} " in text_on(console, LIST.y + (LIST_ROWS - 1) * LIST_STEP)
+    assert "more" in text_on(console, LIST.y - 1)  # and now above too
+    # A click picks the test that is shown there, not the one that stood there before scrolling.
+    screen.handle_event(click(LIST.x + 1, LIST.y))
+    assert screen.chosen == 1
+    # The wheel scrolls without choosing, and stops at the ends.
+    screen.handle_event(tcod.event.MouseWheel(x=0, y=-100, flipped=False))
+    assert screen.top == len(many) - LIST_ROWS and screen.chosen == 1
+    screen.handle_event(tcod.event.MouseWheel(x=0, y=100, flipped=False))
+    assert screen.top == 0

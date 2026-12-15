@@ -193,6 +193,8 @@ MONSTER_WORDS = {
     "Knell": "A knell, old and bald, its throat a bell. Break its song before it ends.",
     "Fevered": "One of the lost column, burning with fever. It still knows how to aim.",
     "Swollen": "A swollen giant, dragging an anchor. You see its blow coming, if you look.",
+    "Kept": "One of the Kept: a body the peat kept, brown as old leather. They hunt as a pack.",
+    "Wick": "A drowned one with a pale flame for a head. It hums. Break its chant before it ends.",
 }
 
 ANIMAL_WORDS = {
@@ -214,6 +216,14 @@ ANIMAL_WORDS = {
     "Caiman": "A caiman on the bank, still as a log, its eyes half shut.",
     "Howler monkey": "A howler monkey in the crown. If it roars, the whole jungle knows where you are.",
     "Macaw": "A macaw, red as blood against the green.",
+    "Sitatunga": "A sitatunga, a shy antelope with long splayed hooves made for the mud.",
+    "Hippo": "A hippo, half under water, ears flicking. It grunts and sinks away when you come close.",
+    "Shoebill": "A shoebill, grey and still as a post, its bill like a clog. It waits for a fish.",
+    "Heron": "A heron, grey and patient, one foot raised. It lifts off slowly when you come.",
+    "Otter": "An otter, sleek and quick. It slips into the water without a sound.",
+    "Crocodile": "A crocodile on the bank, longer than two men. It watches you with one eye.",
+    "Turtle": "A turtle sunning on a log. It drops into the water at the first sound.",
+    "Water snake": "A water snake, olive and thick, swimming with its head just above the weed.",
 }
 CARCASS_WORDS = "What a {hunter} left of a {prey}. Flies already, and the crows will come."
 

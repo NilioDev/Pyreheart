@@ -31,7 +31,7 @@ from dataclasses import dataclass, field, replace
 
 import numpy as np
 
-from pyreheart.local.landscape import TROPICAL_CHARACTERS, Character
+from pyreheart.local.landscape import SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.local_map import WATER, Ground, LocalMap
 from pyreheart.local.places import BATTLEFIELD, BONES, CAVE, GALLOWS, GRAVES, PLAGUE_PIT, STRUCK_TREE
 
@@ -150,8 +150,43 @@ MACAW = AnimalKind(
     "Macaw", "v", (220, 60, 48), group=(1, 1), shy=4, walk_ticks=10**9, run_ticks=10**9,
     about=frozenset((DAWN, DAY, DUSK)), likes=IN_A_TREE, flies=True,
 )  # fmt: skip
+# The animals of the swamp (Niels chose 8 yes). Most of them keep to the water's edge.
+SITATUNGA = AnimalKind(
+    "Sitatunga", "a", (150, 108, 70), group=(1, 3), shy=7, walk_ticks=320, run_ticks=60,
+    about=frozenset((DAWN, DUSK, NIGHT)), likes=BY_WATER, calm="browsing",
+)  # fmt: skip
+# A hippo lies by the water and wallows in it. It does not attack (yet): it sinks away when someone comes.
+HIPPO = AnimalKind(
+    "Hippo", "H", (128, 104, 110), group=(1, 3), shy=3, walk_ticks=500, run_ticks=120,
+    about=ALWAYS, likes=BY_WATER, calm="wallowing",
+)  # fmt: skip
+SHOEBILL = AnimalKind(
+    "Shoebill", "b", (132, 146, 158), group=(1, 1), shy=4, walk_ticks=900, run_ticks=60,
+    about=frozenset((DAWN, DAY, DUSK)), likes=BY_WATER, calm="waiting", bursts_up=True,
+)  # fmt: skip
+HERON = AnimalKind(
+    "Heron", "h", (176, 182, 186), group=(1, 2), shy=6, walk_ticks=700, run_ticks=50,
+    about=frozenset((DAWN, DAY, DUSK)), likes=BY_WATER, calm="fishing", bursts_up=True,
+)  # fmt: skip
+OTTER = AnimalKind(
+    "Otter", "o", (112, 86, 62), group=(1, 3), shy=6, walk_ticks=180, run_ticks=40,
+    about=frozenset((DAWN, DUSK, NIGHT)), likes=BY_WATER, calm="playing",
+)  # fmt: skip
+# A crocodile lies by the water and slides into it when someone comes. It does not attack (yet).
+CROCODILE = AnimalKind(
+    "Crocodile", "c", (96, 108, 70), group=(1, 2), shy=3, walk_ticks=600, run_ticks=80,
+    about=ALWAYS, likes=BY_WATER, calm="basking",
+)  # fmt: skip
+TURTLE = AnimalKind(
+    "Turtle", "u", (110, 116, 84), group=(1, 3), shy=3, walk_ticks=900, run_ticks=300,
+    about=frozenset((DAY,)), likes=BY_WATER, calm="basking",
+)  # fmt: skip
+WATER_SNAKE = AnimalKind(
+    "Water snake", "s", (84, 96, 64), group=(1, 1), shy=4, walk_ticks=250, run_ticks=60,
+    about=ALWAYS, likes=BY_WATER, calm="hunting",
+)  # fmt: skip
 ANIMALS = (DEER, ELK, BOAR, IBEX, HARE, FOX, LYNX, OWL, RAT, PHEASANT, TAPIR, PECCARY, AGOUTI, OCELOT, JAGUAR, CAIMAN,
-           HOWLER, MACAW)
+           HOWLER, MACAW, SITATUNGA, HIPPO, SHOEBILL, HERON, OTTER, CROCODILE, TURTLE, WATER_SNAKE)
 
 # How many groups of every kind live in a region of every character, in summer.
 ANIMALS_OF = {
@@ -167,14 +202,14 @@ ANIMALS_OF = {
     Character.CLOUD_FOREST: {TAPIR: 1, AGOUTI: 2, OCELOT: 1, HOWLER: 2, MACAW: 1, OWL: 1},
     Character.BROKEN_JUNGLE: {PECCARY: 2, AGOUTI: 3, OCELOT: 1, HOWLER: 2, MACAW: 3},
     Character.KARST: {PECCARY: 1, AGOUTI: 2, JAGUAR: 1, HOWLER: 3, MACAW: 2},
-    # The swamp borrows the animals of the jungle until it gets its own (frogs, herons, hippos ...).
-    Character.GHOST_FOREST: {CAIMAN: 2, MACAW: 1},
-    Character.REED_SEA: {CAIMAN: 3, TAPIR: 1, MACAW: 1},
-    Character.CYPRESS_SWAMP: {CAIMAN: 3, TAPIR: 1, HOWLER: 2, MACAW: 1},
-    Character.PEAT_SWAMP: {TAPIR: 1, PECCARY: 1, HOWLER: 2, MACAW: 1},
-    Character.PALM_SWAMP: {CAIMAN: 2, TAPIR: 2, HOWLER: 1, MACAW: 3},
-    Character.FLOOD_PLAIN: {CAIMAN: 2, TAPIR: 1, PECCARY: 2, MACAW: 2},
-    Character.QUAKING_BOG: {TAPIR: 1, MACAW: 1},
+    # The swamp. Its warning is the frogs, which fall silent around anything that moves.
+    Character.GHOST_FOREST: {HERON: 2, CROCODILE: 2, WATER_SNAKE: 1, TURTLE: 1},
+    Character.REED_SEA: {SITATUNGA: 2, HIPPO: 2, SHOEBILL: 1, HERON: 1, CROCODILE: 1, OTTER: 1},
+    Character.CYPRESS_SWAMP: {HERON: 2, OTTER: 2, CROCODILE: 2, TURTLE: 2, WATER_SNAKE: 1, HOWLER: 1},
+    Character.PEAT_SWAMP: {SITATUNGA: 1, OTTER: 1, WATER_SNAKE: 2, TURTLE: 1, HOWLER: 2},
+    Character.PALM_SWAMP: {TAPIR: 2, CAIMAN: 2, HERON: 1, TURTLE: 2, MACAW: 2},
+    Character.FLOOD_PLAIN: {SITATUNGA: 3, HIPPO: 1, SHOEBILL: 1, HERON: 2, CROCODILE: 2},
+    Character.QUAKING_BOG: {SITATUNGA: 1, SHOEBILL: 1, WATER_SNAKE: 1},
 }
 # The share of those groups there is in every season.
 IN_SEASON = {SPRING: 1.0, SUMMER: 1.0, AUTUMN: 0.8, WINTER: 0.5}
@@ -190,6 +225,7 @@ ROOSTS = {  # how many hidden flocks of small birds sit in the crowns, by charac
     Character.PALM_SWAMP: 10, Character.FLOOD_PLAIN: 6, Character.QUAKING_BOG: 3,
 }  # fmt: skip
 ROOSTS_IN_WINTER = 0.5
+FROGS_PER_ROOST = 3  # a swamp has this many times as many places where frogs call as a wood has roosts
 FLUSH_REACH = 3  # birds fly up when anyone comes this close
 BIRDS_IN_A_FLOCK = (3, 6)
 # Crows circle the dead and the bones of these places, and every kill and slain monster.
@@ -232,6 +268,7 @@ EATS_FOR = 36000  # an hour
 # What birds that fly up out of sight tell the player, with the way they go.
 BIRDS_FLY_UP = "Birds take flight, {way}."
 MONKEYS_ROAR = "Howler monkeys roar, {way}."
+FROGS_FALL_SILENT = "The frogs fall silent, {way}."
 WAYS = {
     (0, -1): "north", (1, -1): "north-east", (1, 0): "east", (1, 1): "south-east",
     (0, 1): "south", (-1, 1): "south-west", (-1, 0): "west", (-1, -1): "north-west",
@@ -325,6 +362,8 @@ class Wildlife:
     _drink_mask: np.ndarray | None = None  # ... as a grid
     scavenger: AnimalKind = CROW  # who comes to the dead: crows, or vultures in the jungle
     alarm: str = BIRDS_FLY_UP  # what the player hears when something is disturbed out of sight
+    # In a swamp the roosts are frogs at the water's edge, not birds in the crowns: they fall silent, they fly nowhere.
+    frogs: bool = False
 
     def animal_at(self, x: int, y: int) -> Animal | None:
         for animal in self.animals:
@@ -553,6 +592,8 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
     character = Character(local.character)
     if character in TROPICAL_CHARACTERS:
         wild.scavenger, wild.alarm = VULTURE, MONKEYS_ROAR
+    if character in SWAMP_CHARACTERS:
+        wild.alarm = FROGS_FALL_SILENT
     free = _free_ground(local, monsters)
     share = IN_SEASON[season]
     group = 0
@@ -577,7 +618,15 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
             group += 1
             _put_group(wild, RAT, place.x, place.y, group, local.walkable.copy(), season, dice)
     roosts = int(round(ROOSTS[character] * (ROOSTS_IN_WINTER if season == WINTER else 1.0)))
-    if len(trunks):
+    if character in SWAMP_CHARACTERS:
+        # The frogs call at the water's edge, in their places; around anything that moves they fall silent.
+        wild.frogs = True
+        edge = _water_edge(local)
+        cells = np.argwhere(edge)
+        if len(cells):
+            for index in dice.choice(len(cells), size=min(roosts * FROGS_PER_ROOST, len(cells)), replace=False):
+                wild.roosts.append((int(cells[index][0]), int(cells[index][1])))
+    elif len(trunks):
         for index in dice.choice(len(trunks), size=min(roosts, len(trunks)), replace=False):
             wild.roosts.append((int(trunks[index][0]), int(trunks[index][1])))
     for place in local.places:
@@ -588,6 +637,21 @@ def wildlife_of(local: LocalMap, monsters: list, season: int, dice) -> Wildlife:
             bats = int(dice.integers(BAT.group[0], BAT.group[1], endpoint=True))
             wild.circles.append(Circle(place.x, place.y, bats, kind=BAT))
     return wild
+
+
+def _water_edge(local: LocalMap) -> np.ndarray:
+    """The cells one can stand on right next to water: where frogs sit."""
+    water = np.isin(local.ground, list(WATER))
+    near = water.copy()
+    near[1:, :] |= water[:-1, :]
+    near[:-1, :] |= water[1:, :]
+    near[:, 1:] |= water[:, :-1]
+    near[:, :-1] |= water[:, 1:]
+    edge = near & local.walkable & ~water
+    edge[:4, :] = edge[-4:, :] = edge[:, :4] = edge[:, -4:] = False
+    ax, ay = local.arrival
+    xs, ys = np.indices(edge.shape)
+    return edge & (np.hypot(xs - ax, ys - ay) > FLUSH_REACH + 2)
 
 
 def _put_group(wild: Wildlife, kind: AnimalKind, x: int, y: int, group: int, free, season: int, dice) -> None:

@@ -248,6 +248,13 @@ SWOLLEN = replace(
     heavy_blow=replace(TROLL.heavy_blow, weapon="anchor"),
 )  # fmt: skip
 JUNGLE_SKINS = {WOLF: SHRIKE, SHAMAN: KNELL, ARCHER: FEVERED, TROLL: SWOLLEN}
+# In the swamp the wolves and the shaman wear a skin of their own (Niels chose 9B); the
+# Fevered and the Swollen are the same as in the jungle. Who the Kept were, the lore leaves open.
+# The Kept: dead the peat preserved, brown as leather, that hunt together as a pack.
+KEPT = replace(WOLF, name="Kept", letter="k", colour=(150, 110, 74), blow="claws", call="rasps. Its pack comes.")
+# A drowned one with a pale flame for a head: its chant hums like gas in the reeds. Wisps give it away at night.
+WICK = replace(SHAMAN, name="Wick", letter="w", colour=(190, 255, 226), blow="burns", call="flares for its pack.")
+SWAMP_SKINS = {WOLF: KEPT, SHAMAN: WICK, ARCHER: FEVERED, TROLL: SWOLLEN}
 
 
 def _normal_speeds() -> dict[Speed, int]:
