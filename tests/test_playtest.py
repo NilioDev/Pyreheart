@@ -216,7 +216,7 @@ def test_a_click_chooses_a_test_marks_it_copies_and_goes_back(tmp_path):
 
 
 def test_the_list_of_this_build_fits_the_screen(tmp_path):
-    assert len(TESTS) * LIST_STEP <= LIST.height
+    # A list longer than the screen scrolls (see test_a_long_list_scrolls_to_keep_the_chosen_test_in_view).
     for line in (playtest_screen.KEY_HELP, INTRODUCTION):
         assert len(line) <= config.GRID_WIDTH - 4
     assert LIST.x + LIST.width < DETAIL.x and DETAIL.x + DETAIL.width <= config.GRID_WIDTH - 2
@@ -233,7 +233,7 @@ def test_the_list_of_this_build_fits_the_screen(tmp_path):
         screen.choose(number)
         screen.draw(console)
         assert test.title in text_on(console, DETAIL.y)
-        assert test.title in text_on(console, LIST.y + number * LIST_STEP)
+        assert test.title in text_on(console, LIST.y + (number - screen.top) * LIST_STEP)
 
 
 def test_the_cursor_goes_back_into_the_text_to_change_it(tmp_path):

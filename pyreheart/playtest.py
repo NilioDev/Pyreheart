@@ -18,8 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-PACKAGE = "Test package 48"
-FILE_NAME = "playtest-48"  # the name of the file the findings of this package are kept in
+PACKAGE = "Test package 53"
+FILE_NAME = "playtest-53"  # the name of the file the findings of this package are kept in
 
 OPEN, GOOD, PROBLEM = "open", "good", "problem"
 STATUSES = (OPEN, GOOD, PROBLEM)  # in the order one key walks through them
@@ -86,6 +86,100 @@ TESTS = (
         (
             "At night (W to wait) fungi glow under the roof, fireflies blink in gaps.",
             "When it rains, it pours in the gaps and only drips under the roof.",
+        ),
+    ),
+    PlayTest(
+        "Into the swamp",
+        (
+            "Find a swamp on the world map, along big rivers and lakes in the south.",
+            "Seven kinds: ghost forest, reed sea, cypress, peat and palm swamp, flood plain, quaking bog.",
+            "Each has its own water: black, dark green, blue-grey, grey, brown.",
+            "Does it move calmly enough (papyrus in the wind, duckweed drifting)?",
+        ),
+    ),
+    PlayTest(
+        "Swamp ground",
+        (
+            "Sucking mud is three times as slow; you see it by its sheen.",
+            "Papyrus hides you and what is behind it, and is slow.",
+            "Floating mats carry you over deep water; cypress knees are slow.",
+            "Old trackways of planks are quick, but in the open.",
+        ),
+    ),
+    PlayTest(
+        "Duckweed",
+        (
+            "In a cypress swamp duckweed covers the water.",
+            "Further than 3 cells you cannot tell how deep it is; close by, deep shows as a dark hole.",
+            "Where anyone waded it is torn open, and closes slowly: a track.",
+            "Is this fair and not too frustrating, but felt?",
+        ),
+    ),
+    PlayTest(
+        "Swamp gas",
+        (
+            "In peat and cypress swamps gas bubbles up out of the mud.",
+            "Throw a fireball (1) near a vent: it flares up around it.",
+            "A torch or lantern does not light it.",
+        ),
+    ),
+    PlayTest(
+        "Wisps",
+        (
+            "At night pale wisps wander over the water.",
+            "They back away from you, and gather over the dead.",
+        ),
+    ),
+    PlayTest(
+        "Swamp life",
+        (
+            "Frogs call at the water's edge (a note sign, now and then).",
+            "Near anything that moves they fall silent; out of sight you read where.",
+            "Animals: sitatunga, hippo, shoebill, heron, otter, crocodile, turtle, water snake.",
+            "Monsters: Kept (k, pack) and Wick (w), with fevered and swollen.",
+        ),
+    ),
+    PlayTest(
+        "Leeches",
+        (
+            "Wade through swamp water or mud: now and then leeches cling to you.",
+            "The YOU panel then says Leeches. They take 1 life now and then, never your last.",
+            "Wait a turn (.) on firm ground: you pull them off.",
+            "Felt, but fair?",
+        ),
+    ),
+    PlayTest(
+        "Into the mangrove",
+        (
+            "Find a mangrove on the coast of the south (its name shows on the world map).",
+            "Four kinds: creek maze, tidal fringe, river mouth, salt flats.",
+            "Red mangroves stand on cages of stilt roots: you see through, you cannot walk or shoot through.",
+            "The water is grey-green; at a river mouth it is silty.",
+        ),
+    ),
+    PlayTest(
+        "The tide",
+        (
+            "The panel says when the tide is high or low next (also on the world map).",
+            "Wait (W) a few hours and watch the water come and go. Only the water moves.",
+            "At high tide creeks are too deep; at low tide you cross on the mud or an oyster bar.",
+            "Standing in water that turns deep, you can wade out, not further in.",
+        ),
+    ),
+    PlayTest(
+        "Mangrove life",
+        (
+            "At low tide fiddler crabs sit on the mud: red dots.",
+            "Near anything that moves they go down their holes; out of sight you read where.",
+            "Animals: scarlet ibis, proboscis monkey, flying fox, sea cow, heron, otter, crocodile.",
+            "Monsters: Robber (r, a big crab, pack) and Drummer (D), with fevered and swollen.",
+        ),
+    ),
+    PlayTest(
+        "Mangrove night",
+        (
+            "At night, wade through water: a glowing wake follows you, and the monsters too.",
+            "Fireflies blink in the crowns along the creeks.",
         ),
     ),
     PlayTest(

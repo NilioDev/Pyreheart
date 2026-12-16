@@ -46,6 +46,11 @@ class Character(IntEnum):
     PALM_SWAMP = 15  # between jungles: moriche and sago palms in shallow water brown as tea
     FLOOD_PLAIN = 16  # by savanna or grassland: flooded grass, round islands on termite mounds
     QUAKING_BOG = 17  # deep in a wide swamp: a floating mat over deep water, with holes in it
+    # The mangrove (see mangrove.py).
+    CREEK_MAZE = 18  # a wide mangrove: a maze of creeks between red mangroves on their stilt roots
+    TIDAL_FRINGE = 19  # a thin belt along the sea: bare mudflats, bars of sand and shells
+    RIVER_MOUTH = 20  # a river of the world map runs out into the sea: a deep brown stream, nipa palms
+    SALT_FLATS = 21  # next to dry land: only the highest tides come, the sun leaves salt and dead trees
 
 
 CHARACTER_NAMES = {
@@ -67,11 +72,17 @@ CHARACTER_NAMES = {
     Character.PALM_SWAMP: "Palm swamp",
     Character.FLOOD_PLAIN: "Flood plain",
     Character.QUAKING_BOG: "Quaking bog",
+    Character.CREEK_MAZE: "Creek maze",
+    Character.TIDAL_FRINGE: "Tidal fringe",
+    Character.RIVER_MOUTH: "River mouth",
+    Character.SALT_FLATS: "Salt flats",
 }
 JUNGLE_CHARACTERS = frozenset(range(Character.DEEP_JUNGLE, Character.KARST + 1))
 SWAMP_CHARACTERS = frozenset(range(Character.GHOST_FOREST, Character.QUAKING_BOG + 1))
 # The warm, wet lands: under their trees it is twilight, the rain only drips, and they share their monsters.
 TROPICAL_CHARACTERS = JUNGLE_CHARACTERS | SWAMP_CHARACTERS
+# The mangrove is warm too, but its roof is low and open to the sky: no twilight under it.
+MANGROVE_CHARACTERS = frozenset(range(Character.CREEK_MAZE, Character.SALT_FLATS + 1))
 
 
 @dataclass(frozen=True)
@@ -249,10 +260,15 @@ SWAMP = {
     Character.FLOOD_PLAIN: _swamp(((TreeKind.RAFFIA_PALM, 50), (TreeKind.WATER_TUPELO, 50)), _DROWNED),
     Character.QUAKING_BOG: _swamp(((TreeKind.RAMIN, 50), (TreeKind.SCREW_PINE, 50)), _DROWNED),
 }
+# The mangrove lays its own land too (see mangrove.py); its places come in a later step.
+_MANGROVE = _swamp(((TreeKind.RED_MANGROVE, 60), (TreeKind.GREY_MANGROVE, 40)), ())
+MANGROVE = {character: _MANGROVE for character in Character if character >= Character.CREEK_MAZE}
 
 
 def landscape_of(character: Character) -> Landscape:
-    """The ingredients of a forest, a jungle or a swamp of this character."""
+    """The ingredients of a forest, a jungle, a swamp or a mangrove of this character."""
     if character in SWAMP_CHARACTERS:
         return SWAMP[character]
+    if character in MANGROVE_CHARACTERS:
+        return MANGROVE[character]
     return JUNGLE[character] if character in JUNGLE_CHARACTERS else FOREST[character]

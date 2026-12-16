@@ -20,9 +20,9 @@ each other, so the player can take them on one at a time.
 import numpy as np
 
 from pyreheart.game.creatures import (
-    ARCHER, JUNGLE_SKINS, SHAMAN, SWAMP_SKINS, TROLL, WOLF, Creature, Kind, form_pack,
+    ARCHER, JUNGLE_SKINS, MANGROVE_SKINS, SHAMAN, SWAMP_SKINS, TROLL, WOLF, Creature, Kind, form_pack,
 )  # fmt: skip
-from pyreheart.local.landscape import JUNGLE_CHARACTERS, SWAMP_CHARACTERS
+from pyreheart.local.landscape import JUNGLE_CHARACTERS, MANGROVE_CHARACTERS, SWAMP_CHARACTERS
 from pyreheart.local.local_map import LocalMap
 
 WOLVES_IN_A_PACK = 3
@@ -45,6 +45,8 @@ def monsters_of(local: LocalMap, dice: np.random.Generator) -> list[Creature]:
     skins = {}
     if local.character in JUNGLE_CHARACTERS:
         skins = JUNGLE_SKINS
+    elif local.character in MANGROVE_CHARACTERS:
+        skins = MANGROVE_SKINS
     elif local.character in SWAMP_CHARACTERS:
         skins = SWAMP_SKINS
 

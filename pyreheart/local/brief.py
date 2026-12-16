@@ -28,6 +28,10 @@ OPEN_LAND = frozenset({
 FORESTS = frozenset({Biome.FOREST, Biome.DEEP_FOREST})
 JUNGLES = frozenset({Biome.JUNGLE})
 SWAMPS = frozenset({Biome.SWAMP})
+MANGROVES = frozenset({Biome.MANGROVE})
+# A mangrove beside these lies on the dry side of the coast: salt flats.
+SALT_FLAT_LANDS = frozenset({Biome.DESERT, Biome.SCRUBLAND, Biome.SAVANNA, Biome.GRASSLAND})
+OPEN_SEA = 3  # a mangrove with at least this many neighbours of open sea is a thin belt along it
 # A swamp next to these lies where the sea came in: its trees died of the salt.
 SALT_WATER = frozenset({Biome.OCEAN, Biome.MANGROVE})
 GRASSLANDS = frozenset({Biome.SAVANNA, Biome.GRASSLAND})  # a swamp beside them is a flooded plain
@@ -96,6 +100,8 @@ def brief_of(world: World, region_x: int, region_y: int) -> RegionBrief:
         character = _jungle_character(elevation, above_around, rainfall, river, neighbours, limestone)
     elif biome in SWAMPS:
         character = _swamp_character(river, neighbours, _palms(world.seed, region_x, region_y))
+    elif biome in MANGROVES:
+        character = _mangrove_character(river, neighbours)
     else:
         character = _character(biome, elevation, above_around, rainfall, river, neighbours)
     return RegionBrief(
@@ -170,6 +176,24 @@ def _swamp_character(river: bool, neighbours: list[Biome], palms: bool) -> Chara
     return Character.CYPRESS_SWAMP if river else Character.PEAT_SWAMP
 
 
+def _mangrove_character(river: bool, neighbours: list[Biome]) -> Character:
+    """The character of a mangrove region, from what the world says about it.
+
+    Nearly every mangrove lies on the coast. The first rule that fits wins:
+    with a river through it, a river mouth; beside dry land, salt flats; with
+    no other mangrove beside it, or much open sea, a thin tidal fringe; else
+    a wide mangrove, a maze of creeks.
+    """
+    if river:
+        return Character.RIVER_MOUTH
+    if set(neighbours) & SALT_FLAT_LANDS:
+        return Character.SALT_FLATS
+    mangroves = sum(neighbour in MANGROVES for neighbour in neighbours)
+    if not mangroves or sum(neighbour == Biome.OCEAN for neighbour in neighbours) >= OPEN_SEA:
+        return Character.TIDAL_FRINGE
+    return Character.CREEK_MAZE
+
+
 def _jungle_character(
     elevation: float, above_around: float, rainfall: float, river: bool, neighbours: list[Biome], limestone: bool
 ) -> Character:
@@ -194,9 +218,10 @@ def _jungle_character(
 
 
 def characters_of_world(world: World) -> np.ndarray:
-    """The character of every forest, jungle and swamp region of the world, -1 elsewhere. For tools and tests."""
+    """The character of every forest, jungle, swamp and mangrove region of the world, -1 elsewhere. For tools and tests."""
     found = np.full((world.width, world.height), -1, dtype=np.int8)
-    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in FORESTS | JUNGLES | SWAMPS]))
+    kinds = FORESTS | JUNGLES | SWAMPS | MANGROVES
+    xs, ys = np.nonzero(np.isin(world.biome, [int(biome) for biome in kinds]))
     for x, y in zip(xs.tolist(), ys.tolist()):
         found[x, y] = int(brief_of(world, x, y).character)
     return found
