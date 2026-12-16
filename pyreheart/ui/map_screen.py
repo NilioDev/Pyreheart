@@ -49,7 +49,7 @@ from pyreheart.render.combat_look import DANGER_RIM, Canvas, CombatLook, blood, 
 from pyreheart.render.light import light_the_map
 from pyreheart.render.local_jungle import drips_only, paint_cloud, paint_night_life
 from pyreheart.render.local_swamp import (
-    RING_SECONDS, paint_duckweed, paint_gas, paint_wisps, quake_mat, sway_papyrus, wisps_of,
+    RING_SECONDS, paint_duckweed, paint_frogs, paint_gas, paint_wisps, quake_mat, sway_papyrus, wisps_of,
 )  # fmt: skip
 from pyreheart.render.local_season import season_of_region
 from pyreheart.render.local_sun import sun_at
@@ -866,9 +866,15 @@ class MapScreen:
                 # In a picture that does not move, the birds are shown just after they flew up.
                 self._flights.append((flight, seconds if self.animate else seconds - STILL_AT))
         self._flights = [(flight, began) for flight, began in self._flights if seconds - began <= FLIGHT_SECONDS]
+        if wild.frogs:
+            # The frogs do not fly up: they fall silent. Those still calling are heard and shown.
+            paint_frogs(
+                console, game.local, wild.roosts, game.local_visible, self.local_camera_x, self.local_camera_y,
+                area.x, area.y, area.width, area.height, seconds if self.animate else 0.0,
+            )  # fmt: skip
         paint_wildlife(
             console, wild.animals, wild.circles_now(game.part_of_day), wild.carcasses, game.part_of_day,
-            self._flights, game.local_visible,
+            [] if wild.frogs else self._flights, game.local_visible,
             self.local_camera_x, self.local_camera_y, area.x, area.y, area.width, area.height, seconds,
         )  # fmt: skip
 
@@ -1167,7 +1173,11 @@ class MapScreen:
         amount = f"{life}/{hero.kind.life}"
         # While the player is alight, the panel says so where it says "Life", in the colour of fire.
         # While they bleed it says that, in the colour of blood.
-        state, colour = ("Burning", ON_FIRE) if hero.burning else ("Bleeding", BLEEDS) if hero.bleeding else ("Life", TITLE)
+        # Leeches that cling to them are told the same way.
+        state, colour = (
+            ("Burning", ON_FIRE) if hero.burning else ("Bleeding", BLEEDS) if hero.bleeding
+            else ("Leeches", BLEEDS) if game.leeches else ("Life", TITLE)
+        )  # fmt: skip
         console.print(x, y, state, fg=colour)
         console.print(x + width - len(amount), y, amount, fg=TEXT)
         colours = (ON_FIRE, ON_FIRE_LOST) if hero.burning else (LIFE, LIFE_LOST)

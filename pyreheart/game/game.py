@@ -73,7 +73,7 @@ from pyreheart.game.weather import (
 from pyreheart.game.wetness import wetness_at
 from pyreheart.game.wildlife import HEARD_WITHIN, Moment, Wildlife, birds_fly_up, way_from, wildlife_of
 from pyreheart.local import LocalMap, can_be_entered, generate_forest
-from pyreheart.local.landscape import Character, landscape_of
+from pyreheart.local.landscape import SWAMP_CHARACTERS, Character, landscape_of
 from pyreheart.local.local_map import WATER, Ground, walking_graph
 from pyreheart.local.sight import (
     DAY_SIGHT, FIRE_SEEN_FROM, FIRE_SHOWS_BELOW_DAYLIGHT, NOTICE_SIGHT, field_of_view, line_of_fire, sight_radius, weather_sight,
@@ -112,6 +112,16 @@ NOT_NOW = "Not with danger in sight."
 THORNS_CHANCE = 0.15  # the chance per step into brambles
 THORNS_TAKE = 1  # the life a scratch costs
 THORNS_TEAR = "Thorns tear at you."
+# Leeches: in the water and mud of a swamp they may cling to the player's legs. They drink a
+# little life now and then, never the last of it, until the player takes a turn on firm ground
+# to pull them off: felt, and fair (choice 7B of the swamp design).
+LEECH_CHANCE = 0.08  # the chance per step into the water or mud of a swamp
+LEECH_GROUND = frozenset({Ground.SHALLOWS, Ground.BROOK, Ground.SUCKING_MUD})
+LEECHES_DRINK_EVERY = 4 * TICKS_PER_BEAT
+LEECHES_TAKE = 1
+LEECHES_CLING = "Leeches cling to your legs."
+LEECHES_DRINK = "The leeches drink your blood."
+LEECHES_OFF = "You pull the leeches off."
 YOU_RELOAD = "You reload your crossbow."
 NOTHING_TO_SHOOT = "You see nothing to shoot at."
 NO_CLEAR_SHOT = "You have no clear shot."
@@ -215,6 +225,8 @@ class Game:
     _fire_lit: bool = field(default=False, repr=False, compare=False)
     # True while the bleeding is on the timeline to take its toll (see ``blood_runs``).
     _blood_ticks: bool = field(default=False, repr=False, compare=False)
+    # True while leeches cling to the player (see ``leeches_drink``).
+    leeches: bool = field(default=False, repr=False, compare=False)
     # The monster the player aims at, while it lives: the one they picked, or else the one
     # they struck or shot last. The bar shows how it is doing, and the crossbow shoots at it.
     target: Creature | None = field(default=None, repr=False, compare=False)
@@ -289,6 +301,7 @@ class Game:
         if self.fallen:
             return Step(moved=False, minutes=0, message=None)
         if self.local is not None:
+            self._pull_off_leeches()
             self._hero_acted(self.hero.step_ticks)
             return Step(moved=False, minutes=0, message=None)
         before = _landscape(self.world_now, self.player_x, self.player_y)
@@ -315,6 +328,7 @@ class Game:
         It ends when a monster comes into sight, a fight starts or the player is hurt.
         """
         life = self.hero.life
+        self._pull_off_leeches()
         self._hero_acted(self.hero.step_ticks)
         if self.fallen or self.monsters_in_sight or self.in_a_fight or self.hero.life < life:
             self._tell(WATCH_BROKEN)
@@ -365,6 +379,7 @@ class Game:
         self.fires = []
         self._fire_ticks = False
         self._blood_ticks = False
+        self.leeches = False
         self.target = None
         self.fallen = False
         self.timeline = None
@@ -410,6 +425,7 @@ class Game:
         # Wading through water takes longer than a step on dry ground.
         if local.ground_at(x, y) == Ground.BRAMBLES and self.dice is not None and self.dice.random() < THORNS_CHANCE:
             self._thorns_scratch()
+        self._leeches_may_cling(x, y)
         minutes = self._hero_acted(round(self.hero.step_ticks * local.step_cost_at(x, y)))
         return Step(moved=True, minutes=minutes, message=None)
 
@@ -422,6 +438,35 @@ class Game:
         if not hero.is_alive and not self.fallen:
             self.fallen = True
             self._tell(YOU_FALL)
+
+    # ----- Leeches, in the swamp -----
+
+    def _leeches_may_cling(self, x: int, y: int) -> None:
+        """The player stepped onto (x, y): in the water or mud of a swamp leeches may cling to them."""
+        local = self.local
+        if self.leeches or self.dice is None or Character(local.character) not in SWAMP_CHARACTERS:
+            return
+        if local.ground_at(x, y) in LEECH_GROUND and self.dice.random() < LEECH_CHANCE:
+            self.leeches = True
+            self._tell(LEECHES_CLING)
+            self.timeline.put(_the_leeches_drink, LEECHES_DRINK_EVERY, Rank.HAPPENING)
+
+    def _pull_off_leeches(self) -> None:
+        """The player takes a turn where they stand: on firm ground that is time to pull the leeches off."""
+        if self.leeches and self.local.ground_at(*self.hero.place) not in LEECH_GROUND:
+            self.leeches = False
+            self._tell(LEECHES_OFF)
+
+    def leeches_drink(self) -> None:
+        """The leeches drink a little life, though never the last of it, and come back to drink again."""
+        hero = self.hero
+        if not self.leeches or hero is None:
+            return
+        if hero.life > LEECHES_TAKE and not self.fallen:
+            hero.life -= LEECHES_TAKE
+            self.events.publish(Bled(hero, hero.place, LEECHES_TAKE, False))
+            self._tell_again(LEECHES_DRINK)
+        self.timeline.put(_the_leeches_drink, LEECHES_DRINK_EVERY, Rank.HAPPENING)
 
     # ----- Who is next on the local map (see timeline.py) -----
 
@@ -459,6 +504,7 @@ class Game:
         self.fires = []
         self._fire_ticks = False
         self._blood_ticks = False
+        self.leeches = False
         self.target = None
         self.fallen = False
         self._steps_to_hero = {}
@@ -1606,6 +1652,11 @@ class Game:
 def _the_blood_runs(game: Game) -> None:
     """The happening on the timeline that lets the bleeding take its toll (see ``Game.blood_runs``)."""
     game.blood_runs()
+
+
+def _the_leeches_drink(game: Game) -> None:
+    """The happening on the timeline that lets the leeches drink (see ``Game.leeches_drink``)."""
+    game.leeches_drink()
 
 
 def _the_fire_burns(game: Game) -> None:

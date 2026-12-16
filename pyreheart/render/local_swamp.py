@@ -250,3 +250,28 @@ def quake_mat(
         colours = cells[layer][..., :3].astype(np.float64)
         colours[mat] *= (1.0 + RING_SWELL * np.clip(swell, 0.0, 1.0)[mat])[:, np.newaxis]
         cells[layer][..., :3] = np.clip(np.round(colours), 0, 255).astype(np.uint8)
+
+
+# Frogs: the sign, the colour, and how much of the time each calls (it shows while it calls).
+FROG = "♪"
+FROG_COLOUR = np.array((176, 226, 110))
+FROG_CALLS = 0.45
+FROG_ROUND = 2.5  # seconds
+
+
+def paint_frogs(
+    console: tcod.console.Console, local: LocalMap, frogs: list[tuple[int, int]], visible: np.ndarray,
+    camera_x: int, camera_y: int, x: int, y: int, width: int, height: int, seconds: float,
+) -> None:  # fmt: skip
+    """The frogs at the water's edge that still call, each now and then. Those that fell silent are gone."""
+    source, xs, ys = _part(local, camera_x, camera_y, width, height)
+    cells = console.rgb[x : x + xs.shape[0], y : y + xs.shape[1]]
+    seed = derive_seed(local.seed, "frogs")
+    for frog_x, frog_y in frogs:
+        column, row = frog_x - camera_x, frog_y - camera_y
+        if not (0 <= column < xs.shape[0] and 0 <= row < xs.shape[1]) or not visible[frog_x, frog_y]:
+            continue
+        phase = (float(hash01(seed, frog_x, frog_y)[0]) * FROG_ROUND * 5 + seconds) % FROG_ROUND / FROG_ROUND
+        if phase < FROG_CALLS:
+            cells["ch"][column, row] = ord(FROG)
+            cells["fg"][column, row, :3] = FROG_COLOUR
