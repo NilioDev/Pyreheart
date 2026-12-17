@@ -42,6 +42,37 @@ def render_glyph(font: ImageFont.FreeTypeFont, codepoint: int) -> np.ndarray:
     return np.asarray(image, dtype=np.uint8)
 
 
+# The font has the half blocks ▀ ▄ ▌ ▐ but not the quarter blocks. We make
+# those ourselves out of the font's own halves, so they sit on exactly the same
+# pixels: the top-left quarter is where ▀ and ▌ overlap, and so on. With them a
+# line of half blocks can turn a corner (see the drops in local_view.py).
+TOP, BOTTOM, LEFT, RIGHT = "▀", "▄", "▌", "▐"
+QUARTER_BLOCKS = {
+    "▘": ((TOP, LEFT),),
+    "▝": ((TOP, RIGHT),),
+    "▖": ((BOTTOM, LEFT),),
+    "▗": ((BOTTOM, RIGHT),),
+    "▚": ((TOP, LEFT), (BOTTOM, RIGHT)),
+    "▞": ((TOP, RIGHT), (BOTTOM, LEFT)),
+    "▛": ((TOP, LEFT), (TOP, RIGHT), (BOTTOM, LEFT)),
+    "▜": ((TOP, LEFT), (TOP, RIGHT), (BOTTOM, RIGHT)),
+    "▙": ((TOP, LEFT), (BOTTOM, LEFT), (BOTTOM, RIGHT)),
+    "▟": ((TOP, RIGHT), (BOTTOM, LEFT), (BOTTOM, RIGHT)),
+}
+
+
+def quarter_blocks(font: ImageFont.FreeTypeFont) -> dict[int, np.ndarray]:
+    """The quarter blocks, each an 8 x 8 grid of 0 or 255, made from the font's own half blocks."""
+    half = {character: render_glyph(font, ord(character)) > 0 for character in (TOP, BOTTOM, LEFT, RIGHT)}
+    blocks = {}
+    for character, quarters in QUARTER_BLOCKS.items():
+        ink = np.zeros((config.TILE_SIZE, config.TILE_SIZE), dtype=bool)
+        for across, down in quarters:
+            ink |= half[across] & half[down]
+        blocks[ord(character)] = np.where(ink, 255, 0).astype(np.uint8)
+    return blocks
+
+
 @lru_cache(maxsize=None)
 def load_tileset(font_path: Path = config.FONT_PATH) -> tcod.tileset.Tileset:
     """Build the tileset for the game font.
@@ -54,11 +85,17 @@ def load_tileset(font_path: Path = config.FONT_PATH) -> tcod.tileset.Tileset:
         str(font_path), size, layout_engine=ImageFont.Layout.BASIC
     )
     tileset = tcod.tileset.Tileset(size, size)
-    for codepoint in font_codepoints(font_path):
+    own = font_codepoints(font_path)
+    for codepoint in own:
         # A tile has four values per pixel: red, green, blue and alpha (how
         # solid the pixel is). The colour is white; tcod tints it later. The
         # shape of the character goes into alpha.
         tile = np.full((size, size, 4), 255, dtype=np.uint8)
         tile[:, :, 3] = render_glyph(font, codepoint)
         tileset[codepoint] = tile
+    for codepoint, ink in quarter_blocks(font).items():
+        if codepoint not in own:  # the font's own, if it ever has them
+            tile = np.full((size, size, 4), 255, dtype=np.uint8)
+            tile[:, :, 3] = ink
+            tileset[codepoint] = tile
     return tileset

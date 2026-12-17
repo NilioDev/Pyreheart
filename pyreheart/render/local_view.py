@@ -37,7 +37,7 @@ import numpy as np
 import tcod.console
 
 from pyreheart.game.clock import Clock
-from pyreheart.local.height import above_around, slopes
+from pyreheart.local.height import above_around, levels, slopes
 from pyreheart.local.landscape import MANGROVE_CHARACTERS, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.forest import _distance_to
 from pyreheart.local.local_map import Ground, LocalMap
@@ -210,6 +210,21 @@ DROP_TOP = 1.25  # the high ground right at the edge is this much lighter
 UNDER_THE_DROP = (0.58, 0.8)  # how dark the ground one and two cells below the edge is
 # The character of an edge that drops away to the north, east, south or west.
 DROP_CHARACTERS = {(0, -1): "▀", (1, 0): "▐", (0, 1): "▄", (-1, 0): "▌"}
+# Where an edge turns a corner or steps aslant, its dark part is made of quarters:
+# top-left, top-right, bottom-left, bottom-right. The quarter blocks are not in
+# the font; tileset.py makes them out of the font's own half blocks.
+TOP_LEFT, TOP_RIGHT, BOTTOM_LEFT, BOTTOM_RIGHT = 1, 2, 4, 8
+QUARTERS_OF_A_SIDE = {
+    (0, -1): TOP_LEFT | TOP_RIGHT, (1, 0): TOP_RIGHT | BOTTOM_RIGHT,
+    (0, 1): BOTTOM_LEFT | BOTTOM_RIGHT, (-1, 0): TOP_LEFT | BOTTOM_LEFT,
+}  # fmt: skip
+QUARTER_OF_A_CORNER = {(-1, -1): TOP_LEFT, (1, -1): TOP_RIGHT, (-1, 1): BOTTOM_LEFT, (1, 1): BOTTOM_RIGHT}
+BLOCK_OF_QUARTERS = {
+    1: "▘", 2: "▝", 3: "▀", 4: "▖", 5: "▌", 6: "▞", 7: "▛",
+    8: "▗", 9: "▚", 10: "▐", 11: "▜", 12: "▄", 13: "▙", 14: "▟", 15: "█",
+}  # fmt: skip
+# The floor on which the inside corner of an edge may be drawn: the plant's colour stays, its character goes.
+CORNER_FLOOR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.HEATHER, Ground.FERNS, Ground.TALL_GRASS)
 ROCK_LIT = (1.1, 0.8)  # a rock on a slope towards the light, and away from it
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
@@ -672,9 +687,45 @@ def _draw_drops(
     for (way_x, way_y), character in DROP_CHARACTERS.items():
         here = edge & (step_x == way_x) & (step_y == way_y)
         characters[here] = ord(character)
-    text[edge] = DROP_EDGE
+    quarters, inside_corner = _quarters_of_the_edges(local, edge)
+    for number, character in BLOCK_OF_QUARTERS.items():
+        characters[quarters == number] = ord(character)
+    text[edge | inside_corner] = DROP_EDGE
     ground_colour[edge] = np.clip(ground_colour[edge] * DROP_TOP, 0, 255)
     return step_x, step_y
+
+
+def _neighbour(cells: np.ndarray, dx: int, dy: int, outside) -> np.ndarray:
+    """For every cell, the value of its neighbour dx east and dy south; ``outside`` beyond the map."""
+    padded = np.pad(cells, 1, constant_values=outside)
+    width, height = cells.shape
+    return padded[1 + dx : 1 + dx + width, 1 + dy : 1 + dy + height]
+
+
+def _quarters_of_the_edges(local: LocalMap, edge: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Which quarters of every cell are dark, so the edge of a drop runs on as one line.
+
+    A cell of the edge is dark on every side where the land lies a level lower,
+    so at a corner it gets an L. Where the lower land lies only aslant, it gets
+    one quarter in that corner. And a cell of open floor in the inside of a step,
+    between two cells of the edge, gets a quarter that closes the gap.
+    Returns the quarters (0 where the edge keeps its half block) and those inside corners.
+    """
+    level = levels(local.elevation)
+    quarters = np.zeros(edge.shape, dtype=np.int16)
+    for (dx, dy), part in QUARTERS_OF_A_SIDE.items():
+        quarters[edge & (_neighbour(level, dx, dy, np.inf) < level)] |= part
+    floor = np.isin(local.ground, CORNER_FLOOR)
+    inside_corner = np.zeros(edge.shape, dtype=bool)
+    for (dx, dy), part in QUARTER_OF_A_CORNER.items():
+        lower = _neighbour(level, dx, dy, np.inf) < level
+        both_sides_level = (_neighbour(level, dx, 0, -np.inf) >= level) & (_neighbour(level, 0, dy, -np.inf) >= level)
+        quarters[edge & lower & both_sides_level] |= part
+        between = _neighbour(edge, dx, 0, False) & _neighbour(edge, 0, dy, False)
+        corner = ~edge & floor & lower & both_sides_level & between
+        quarters[corner] |= part
+        inside_corner |= corner
+    return quarters, inside_corner
 
 
 def _light_the_hills(

@@ -34,6 +34,8 @@ WIDE_PART, MIDDLE_PART, RIDGE_PART = 0.30, 0.14, 0.22
 LEVELS = 7.0
 # A drop shorter than this many cells is left out: a short one looks like a hole, not an edge.
 SHORTEST_DROP = 5
+# A gap of at most this many cells in the edge of a level, between two pieces of a drop, is closed.
+LONGEST_GAP = 3
 # From how steep a slope loose rocks lie on it.
 ROCKS_FROM = 0.022
 # How many times as many rocks lie within two cells of a drop.
@@ -93,13 +95,88 @@ def drops(height: np.ndarray, landscape: Landscape) -> np.ndarray:
     """
     if landscape.drops_from is None:
         return np.zeros(height.shape, dtype=bool)
-    level = np.floor(height * LEVELS)
+    higher = level_edges(height)
+    drop = without_small_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
+    return _without_gaps(drop, higher & ~drop)
+
+
+def levels(height: np.ndarray) -> np.ndarray:
+    """The level of every cell: the land cut in steps, LEVELS of them per unit of height."""
+    return np.floor(height * LEVELS)
+
+
+def level_edges(height: np.ndarray) -> np.ndarray:
+    """True for every cell on a higher level than one of its four neighbours."""
+    level = levels(height)
     higher = np.zeros(height.shape, dtype=bool)
     higher[1:, :] |= level[1:, :] > level[:-1, :]
     higher[:-1, :] |= level[:-1, :] > level[1:, :]
     higher[:, 1:] |= level[:, 1:] > level[:, :-1]
     higher[:, :-1] |= level[:, :-1] > level[:, 1:]
-    return without_small_pieces(higher & (steepness(height) > landscape.drops_from), SHORTEST_DROP)
+    return higher
+
+
+_AROUND = [(dx, dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1) if dx or dy]
+
+
+def _without_gaps(drop: np.ndarray, gap: np.ndarray) -> np.ndarray:
+    """Close the gaps in a drop, so its edge runs on as one line.
+
+    ``gap`` holds the cells on the edge of a level that are not quite steep
+    enough to be a drop. The steepness changes a little from cell to cell, so a
+    long edge could lose a cell here and there and fall apart in loose pieces.
+
+    A stretch of ``gap`` of at most LONGEST_GAP cells between two different
+    pieces of the drop becomes drop. A real end, where the slope gets gentle
+    and the drop stops, is kept: there is no piece on the other side.
+    """
+    if not drop.any():
+        return drop
+    width, size = drop.shape
+    # Number the pieces of the drop.
+    piece_of = np.full(drop.shape, -1, dtype=np.int32)
+    for number, (start_x, start_y) in enumerate(np.argwhere(drop).tolist()):
+        if piece_of[start_x, start_y] >= 0:
+            continue
+        piece_of[start_x, start_y] = number
+        todo = [(start_x, start_y)]
+        for x, y in todo:
+            for dx, dy in _AROUND:
+                nx, ny = x + dx, y + dy
+                if 0 <= nx < width and 0 <= ny < size and drop[nx, ny] and piece_of[nx, ny] < 0:
+                    piece_of[nx, ny] = number
+                    todo.append((nx, ny))
+
+    def pieces_next_to(x: int, y: int) -> set[int]:
+        around = piece_of[max(x - 1, 0) : x + 2, max(y - 1, 0) : y + 2]
+        return set(around[around >= 0].tolist())
+
+    closed = drop.copy()
+    for start_x, start_y in np.argwhere(gap).tolist():
+        start = (start_x, start_y)
+        first = pieces_next_to(*start)
+        if not first:
+            continue
+        # Walk along the edge of the level, at most LONGEST_GAP cells, to another piece of the drop.
+        came_from = {start: None}
+        front = [start]
+        for _ in range(LONGEST_GAP):
+            following = []
+            for x, y in front:
+                for dx, dy in _AROUND:
+                    cell = (x + dx, y + dy)
+                    if cell in came_from or not (0 <= cell[0] < width and 0 <= cell[1] < size) or not gap[cell]:
+                        continue
+                    came_from[cell] = (x, y)
+                    following.append(cell)
+            reached = next((cell for cell in [start] + following if pieces_next_to(*cell) - first), None)
+            if reached is not None:
+                while reached is not None:
+                    closed[reached] = True
+                    reached = came_from[reached]
+                break
+            front = following
+    return closed
 
 
 def above_around(height: np.ndarray, around: int) -> np.ndarray:
