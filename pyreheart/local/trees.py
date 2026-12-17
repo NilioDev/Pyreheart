@@ -9,7 +9,10 @@ The shape of a crown is drawn with characters, one row per line:
 
 - ``T`` is the trunk, with crown above it.
 - ``█`` is a cell that is all crown.
-- ``▄ ▀ ▌ ▐`` are cells that are half crown. They round the corners.
+- ``▄ ▀ ▌ ▐`` are cells that are half crown, and the quarter blocks
+  ``▘ ▝ ▖ ▗ ▛ ▜ ▙ ▟`` cells that are a quarter or three quarters crown.
+  They round the edge. The shapes below are drawn with half blocks only;
+  ``rounder`` smooths them on a grid of quarters (see there).
 - ``▒`` is thin crown: the ground shows through.
 - a space is no crown.
 
@@ -136,6 +139,68 @@ _STILT = (" ▄ ", "▐T▌", " ▀ ")
 _OLD_STILT = (" ▄█▄ ", "▄███▄", "██T██", "▀███▀", " ▀█▀ ")
 _NIPA = ("▒ ▒", " T ", "▒ ▒")
 
+# A cell is cut in four quarters: top-left, top-right, bottom-left, bottom-right.
+_QUARTERS = {
+    " ": 0, "▘": 1, "▝": 2, "▀": 3, "▖": 4, "▌": 5, "▛": 7,
+    "▗": 8, "▐": 10, "▜": 11, "▄": 12, "▙": 13, "▟": 14, "█": 15,
+}  # fmt: skip
+_BLOCK_OF = {quarters: block for block, quarters in _QUARTERS.items()}
+# How far around a quarter is looked to smooth the edge, in quarters, and how much of it must be crown.
+_SMOOTH_REACH = 2
+_SMOOTH_FILL = 0.45
+
+
+def rounder(shape: tuple[str, ...]) -> tuple[str, ...]:
+    """Make the edge of a crown round, so its steps of half blocks become a smooth curve.
+
+    The shape is blown up to a grid of quarters, two by two per cell. A quarter
+    is crown when at least _SMOOTH_FILL of the quarters in a small round
+    window around it are crown: sharp outer corners are cut off and inner
+    corners filled, and the crown keeps its size. Then every cell becomes the
+    block of its quarters again. The trunk and thin crown (``▒``) stay as they are.
+    """
+    width = max(len(line) for line in shape) + 2  # an empty cell all round, so the edge can grow a little
+    rows = [" " * width] + [" " + line.ljust(width - 2) + " " for line in shape] + [" " * width]
+    full = {"T", "▒"}
+    grid = [[False] * (width * 2) for _ in range(len(rows) * 2)]
+    for y, line in enumerate(rows):
+        for x, block in enumerate(line):
+            quarters = 15 if block in full else _QUARTERS[block]
+            for bit, (dy, dx) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))):
+                grid[2 * y + dy][2 * x + dx] = bool(quarters & (1 << bit))
+    reach = _SMOOTH_REACH
+    window = [(dy, dx) for dy in range(-reach, reach + 1) for dx in range(-reach, reach + 1) if dx * dx + dy * dy <= reach * reach + 1]
+    height2, width2 = len(grid), len(grid[0])
+    smooth = [
+        [
+            sum(grid[y + dy][x + dx] for dy, dx in window if 0 <= y + dy < height2 and 0 <= x + dx < width2)
+            >= _SMOOTH_FILL * len(window)
+            for x in range(width2)
+        ]
+        for y in range(height2)
+    ]
+    out = []
+    for y, line in enumerate(rows):
+        cells = ""
+        for x, block in enumerate(line):
+            if block in full:
+                cells += block
+                continue
+            quarters = sum(1 << bit for bit, (dy, dx) in enumerate(((0, 0), (0, 1), (1, 0), (1, 1))) if smooth[2 * y + dy][2 * x + dx])
+            cells += _BLOCK_OF.get(quarters, " ")  # two quarters aslant (▚ ▞) read as noise: left out
+        out.append(cells)
+    while not out[0].strip():
+        out.pop(0)
+    while not out[-1].strip():
+        out.pop()
+    left = min(len(line) - len(line.lstrip()) for line in out if line.strip())
+    right = max(len(line.rstrip()) for line in out)
+    return tuple(line[left:right].ljust(right - left) for line in out)
+
+
+# Crowns that are meant to be pointed or thin keep their shape: the stars of spruces, palms, ferns.
+_POINTED = {_STAR, _SMALL_STAR, _PALM, _PALM_SMALL, _FERN, _THIN, _THIN_SMALL, _SCREW, _NIPA, _STILT, _UMBRELLA_THIN}
+
 # The crowns each kind of tree can have. A tree picks one of them. Many
 # shapes and sizes, lobed and lopsided too, so that in a closed forest one
 # crown can be told from the next.
@@ -167,6 +232,9 @@ CROWNS = {
     TreeKind.BUTTONWOOD: (_ROUND, _LOBED, _SMALL_ROUND),
     TreeKind.NIPA_PALM: (_PALM_SMALL, _NIPA),
     TreeKind.COCONUT_PALM: (_PALM, _PALM_SMALL),
+}
+CROWNS = {
+    kind: tuple(shape if shape in _POINTED else rounder(shape) for shape in shapes) for kind, shapes in CROWNS.items()
 }
 
 FULL_BLOCKS = "█T"  # cells that are all crown

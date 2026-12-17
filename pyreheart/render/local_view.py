@@ -588,7 +588,7 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
     return LocalLook(*with_crowns, *bare, clears, edge, spill)
 
 
-HALF_BLOCKS = "▄▀▌▐"
+HALF_BLOCKS = "▄▀▌▐▘▝▖▗▛▜▙▟"  # the blocks at the edge of a crown
 # Under the closed roof of a jungle it is twilight. The floor in the see-through
 # circle is this bright and a little green; light from the open sky spills in
 # under the edge of the roof over TWILIGHT_SPILL cells and lifts the gloom by up

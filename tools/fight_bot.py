@@ -41,6 +41,9 @@ DRINK_AT = 14  # the bot drinks when it has this much life left, or less
 AROUND = ((0, -1), (1, 0), (0, 1), (-1, 0), (-1, -1), (1, -1), (1, 1), (-1, 1))
 
 
+MOST_WAITS = 30  # turns in a row the bot waits for a hunter before it goes to it
+
+
 def far(a: tuple[int, int], b: tuple[int, int]) -> int:
     """How many steps two places are apart."""
     return max(abs(a[0] - b[0]), abs(a[1] - b[1]))
@@ -60,9 +63,11 @@ class Bot:
         self.screen, self.game = screen, screen.game
         self.drinks, self.camp_first, self.shoots = drinks, camp_first, shoots
         self.did: dict[str, int] = {}
+        self.waited = 0  # turns in a row it waited for a fast hunter to come
 
     def turn(self) -> str:
         what = self._turn()
+        self.waited = self.waited + 1 if what == "wait" else 0
         self.did[what] = self.did.get(what, 0) + 1
         return what
 
@@ -152,7 +157,10 @@ class Bot:
             screen.fire()
             return "reload"
         hunters = [monster for monster in game.monsters if monster.mood is not Mood.WANDERING]
-        if any(monster.kind.step_ticks < 100 and far(monster.place, hero.place) <= 12 for monster in hunters):
+        # A fast hunter close by comes to the player: wait for it. But not for ever: one that is
+        # stuck (in a narrow pocket, behind another monster) does not come, so then go to it.
+        fast_and_close = any(monster.kind.step_ticks < 100 and far(monster.place, hero.place) <= 12 for monster in hunters)
+        if fast_and_close and self.waited < MOST_WAITS:
             screen.wait()
             return "wait"
         goals = seen or hunters
