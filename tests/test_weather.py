@@ -350,7 +350,7 @@ def test_the_journey_panel_tells_the_weather():
     ]
     text = "\n".join("".join(chr(code) for code in row) for row in cells["ch"].T)
     assert screen.game.weather_in_words in text
-    assert "Turn 0" in text and "Seed 4" in text
+    assert "Turn" not in text and "Seed" not in text  # those are behind F3
     # A new game from the screen gets weather of its own again.
     screen.new_game(5)
     assert screen.game.weather_number != NUMBER

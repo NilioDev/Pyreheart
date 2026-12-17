@@ -9,7 +9,8 @@ from pyreheart.game.creatures import PLAYER, TROLL, WOLF, Creature, Mood, Speed
 from pyreheart.game.events import CombatEnded, CombatStarted
 from pyreheart.game.game import BACK_WHERE_YOU_CAME_IN, NO_MONSTER_LEFT, YOU_FALL
 from pyreheart.local import LocalMap
-from pyreheart.ui.map_screen import MAP_AREA, MapScreen
+from pyreheart.ui.hud import TARGET_PANEL, YOU_PANEL
+from pyreheart.ui.map_screen import LIFE, MAP_AREA, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -164,6 +165,16 @@ def text_of(console, x, y, width, height) -> str:
     return "\n".join("".join(chr(code) for code in console.rgb["ch"][x : x + width, row]) for row in range(y, y + height))
 
 
+def filled(console, panel, row=0) -> int:
+    """How many cells of the bar of life in a panel are full: they have the colour of life behind them.
+
+    The bar is on the first row under the empty row below the title (``row`` 0), or the next one.
+    """
+    inner = panel.inner
+    y = inner.y + 1 + row
+    return sum(tuple(console.rgb["bg"][x, y][:3]) == LIFE for x in range(inner.x, inner.x + inner.width))
+
+
 def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     now = [100.0]  # the seconds of the real world; the look of a blow takes a moment of them
     screen = MapScreen(seed=1, weather_number=1, real_time=lambda: now[0])
@@ -181,8 +192,8 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
 
     console = drawn()
     you = text_of(console, 0, 35, 20, 10)
-    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you and "Crossbow: loaded" in you
-    full_bar = you.count("█")
+    assert "YOU" in you and f"{PLAYER.life}/{PLAYER.life}" in you
+    full_bar = filled(console, YOU_PANEL)
 
     # A blow on a wolf: the last panel is about the monster the player struck.
     wolf = Creature(WOLF, *east, mood=Mood.HUNTING)
@@ -191,8 +202,8 @@ def test_the_screen_shows_life_the_target_a_corpse_and_the_fall():
     console = drawn()
     target = text_of(console, 58, 35, 22, 10)
     assert "TARGET" in target and "Wolf" in target and "Hunts you" in target and "A blow: 0.8 beats" in target
-    assert 0 < target.count("█") < 18  # its bar is no longer full
-    assert text_of(console, 0, 35, 20, 10).count("█") < full_bar  # and neither is the player's: it bit back
+    assert 0 < filled(console, TARGET_PANEL, row=1) < TARGET_PANEL.inner.width  # its bar is no longer full
+    assert filled(console, YOU_PANEL) < full_bar  # and neither is the player's: it bit back
     assert "The wolf bites you." in text_of(console, 0, 0, 80, 4)
 
     # A dead monster leaves a "%" where it fell.

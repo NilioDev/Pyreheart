@@ -193,7 +193,7 @@ def test_the_screen_shows_the_blow_that_is_on_its_way():
         assert red > green + 60
     assert chr(before.rgb["ch"][on_screen(hero.x, hero.y + 1)]) == "2"
     # The row of who is next shows when it lands, and the last panel what the troll is doing.
-    assert "@ @ ! @ T" in text_of(before, 0, 35, 20, 10)
+    assert "@ @ ! @ T" in text_of(before, 0, 35, 80, 1)  # loose over the bottom row of the map
     screen.look = east
     panel = text_of(drawn(), 58, 35, 22, 10)
     assert "Raises its club" in panel and "Lands in 2 actions" in panel and "Club: 2.0 beats" in panel

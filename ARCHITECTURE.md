@@ -44,6 +44,8 @@ and bots check it and how screenshots are made.
 - `pyreheart/ui/test_screen.py`: a screen that shows the font and colours, for checking (`python -m pyreheart --test-screen`).
 - `pyreheart/playtest.py`: the test list of this build: what the tester should try, what they marked and wrote, the list as plain text, and the small file that keeps it.
 - `pyreheart/ui/message_log.py`: the message log (`M`): all messages the game has kept, to scroll back through.
+- `pyreheart/ui/hud.py`: the bar below a local map (you, the tiles of the skills, the target) and the words loose over the map.
+- `pyreheart/ui/help_screen.py`: the help (`?`): every key, and what every skill does.
 - `pyreheart/ui/playtest_screen.py`: the test list in the game (`F1`): mark a test, write what you found, copy the whole list.
 - `pyreheart/ui/clipboard.py`: puts a text on the clipboard of the desktop.
 - `pyreheart/__main__.py`: the starting point of the program.
@@ -140,4 +142,4 @@ python -m venv .venv
 .venv/bin/python tools/world_previews.py                 # remake the world pictures
 ```
 
-Keys in the window: `F11` or `Alt+Enter` for fullscreen, `F1` for the test list of the build, `Esc` to quit.
+Keys in the window: `F11` or `Alt+Enter` for fullscreen, `F1` for the test list of the build, `?` for the help with all keys, `F3` for developer info, `Esc` to quit.

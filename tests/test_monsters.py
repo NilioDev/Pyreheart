@@ -276,8 +276,8 @@ def test_the_screen_shows_a_monster_in_sight_and_who_is_next():
         screen.draw(console)
         letters = console.rgb["ch"]
         cell = (wolf.x - screen.local_camera_x, wolf.y - screen.local_camera_y)
-        text = "".join(chr(code) for row in range(36, 44) for code in letters[:20, row])
-        return MAP_AREA.contains(*cell) and letters[cell] == ord("w"), "Who is next" in text
+        text = "".join(chr(code) for code in letters[:, 35])  # the bottom row of the local map
+        return MAP_AREA.contains(*cell) and letters[cell] == ord("w"), "Next @" in text
 
     # Out of sight the wolf is not drawn.
     wolf.x, wolf.y = game.hero.x + 5, game.hero.y

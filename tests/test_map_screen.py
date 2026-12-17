@@ -18,7 +18,7 @@ from pyreheart.ui.map_screen import (
     SCROLL_MARGIN,
     MapScreen,
 )
-from pyreheart.ui.panels import new_console
+from pyreheart.ui.panels import Rect, new_console
 from pyreheart.worldgen.biomes import Biome
 
 
@@ -143,7 +143,13 @@ def test_screen_shows_the_player_the_time_and_the_messages(screen):
     screen.walk(0, -1)
     screen.draw(console)
     assert game.clock.describe_time() in text_in(console, JOURNEY_PANEL)
-    assert "Turn 1" in text_in(console, JOURNEY_PANEL)
+    # The turn, the seed and where exactly the player is are for developers: F3 shows them over the map.
+    assert "Turn" not in text_in(console, JOURNEY_PANEL) and "Region" not in text_in(console, LOCATION_PANEL)
+    screen.handle_event(key(tcod.event.KeySym.F3))
+    screen.draw(console)
+    top_left = text_in(console, Rect(0, 0, 24, 6))
+    assert "Turn 1" in top_left and "Seed 1" in top_left and f"Region {game.player_x}, {game.player_y}" in top_left
+    screen.handle_event(key(tcod.event.KeySym.F3))
     # Every view can be drawn.
     for view in VIEWS:
         screen.view = view

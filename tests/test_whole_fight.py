@@ -13,7 +13,9 @@ from pyreheart.game.timeline import Rank
 from pyreheart.local import Ground, LocalMap, generate_forest
 from pyreheart.local.forest import CAMP_FROM_ARRIVAL, CAMP_SEATS, ENTERABLE_BIOMES, reachable_from
 from pyreheart.local.sight import NOTICE_SIGHT
-from pyreheart.ui.map_screen import JOURNEY_PANEL, MAP_AREA, KEYS_PANEL, POTION, POTION_FULL, MapScreen
+from pyreheart.ui.help_screen import rows_of_help
+from pyreheart.ui.hud import SKILLS_PANEL, YOU_PANEL
+from pyreheart.ui.map_screen import MAP_AREA, POTION, POTION_FULL, MapScreen
 from pyreheart.ui.panels import new_console
 from pyreheart.worldgen import generate_world
 
@@ -292,7 +294,7 @@ def drawn(screen):
 
 def potions_shown(console) -> list[bool]:
     """The potions next to the bar of the player's life: True for each that is still there."""
-    inner = JOURNEY_PANEL.inner
+    inner = YOU_PANEL.inner
     row = inner.y + 1
     cells = [x for x in range(inner.x, inner.x + inner.width) if chr(console.rgb["ch"][x, row]) == POTION]
     return [tuple(int(part) for part in console.rgb["fg"][x, row, :3]) == POTION_FULL for x in cells]
@@ -316,15 +318,18 @@ def test_the_q_key_drinks_a_potion_and_the_panel_shows_how_many_are_left():
 def test_the_bar_of_life_and_the_potions_share_a_row_and_the_help_names_the_key():
     screen = screen_in_the_forest()
     console = drawn(screen)
-    inner = JOURNEY_PANEL.inner
-    row = "".join(chr(code) for code in console.rgb["ch"][inner.x + 1 : inner.x + inner.width - 1, inner.y + 1])
-    assert row.endswith(" " + POTION * 3) and len(row) == 16
-    panel = KEYS_PANEL
-    text = "\\n".join(
-        "".join(chr(code) for code in console.rgb["ch"][panel.x : panel.x + panel.width, y])
-        for y in range(panel.y, panel.y + panel.height)
-    )
-    assert "Q potion" in text and "Backspace leave" in text
+    inner = YOU_PANEL.inner
+    row = "".join(chr(code) for code in console.rgb["ch"][inner.x : inner.x + inner.width, inner.y + 1])
+    assert row.startswith(" Life") and row.endswith(" " + POTION * 3) and len(row) == 20
+    # The keys are not on the screen but in the help, which opens with "?".
+    assert "? help" in "".join(chr(code) for code in console.rgb["ch"][:, SKILLS_PANEL.y + SKILLS_PANEL.height - 1])
+    screen.handle_event(key(tcod.event.KeySym.SLASH))
+    rows = rows_of_help(on_local_map=True, skills=screen._skills_for_help())
+    assert screen.help_open and ("Q", "drink a potion", "line") in rows and ("Backspace", "leave the region", "line") in rows
+    text = "".join(chr(code) for code in drawn(screen).rgb["ch"].T.flatten())
+    assert "HELP" in text and "drink a potion" in text
+    screen.handle_event(key(tcod.event.KeySym.ESCAPE))
+    assert not screen.help_open
 
 
 def test_the_screen_shows_the_campfire_and_at_night_its_light():

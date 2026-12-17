@@ -277,9 +277,9 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
         return tuple(int(part) for part in drawn().rgb["bg"][cell][:3])
 
     console = drawn()
-    assert "Crossbow: loaded" in text_of(console, 0, 35, 20, 10)
-    assert "F crossbow  1 fireball  2 sweep" in text_of(console, 20, 35, 38, 10)
-    assert "Tab aim" in text_of(console, 20, 35, 38, 10)
+    # The crossbow has a tile of its own in the panel of the skills, on F; the keys are in the help.
+    assert "F → Crossbow" in text_of(console, 20, 35, 38, 10)
+    assert "? help" in text_of(console, 20, 35, 38, 10)
     # Tab aims: the last panel shows the monster, and it stands on a ground of its own.
     screen.handle_event(key(tcod.event.KeySym.TAB))
     assert game.target is near and ground_under(near) == TARGET_BACK and ground_under(far) != TARGET_BACK
@@ -291,9 +291,9 @@ def test_f_shoots_tab_aims_and_the_screen_shows_the_crossbow_and_the_target():
     assert screen.crosshair == far.place and far.life == TROLL.life
     screen.handle_event(key(tcod.event.KeySym.F))
     assert far.life < TROLL.life and near.life == TROLL.life
-    assert "Crossbow: empty" in text_of(drawn(), 0, 35, 20, 10)
+    assert "F → Reload" in text_of(drawn(), 20, 35, 38, 10)  # empty: F now reloads
     screen.handle_event(key(tcod.event.KeySym.F))
-    assert "Crossbow: loaded" in text_of(drawn(), 0, 35, 20, 10) and far.life + near.life > TROLL.life
+    assert "F → Crossbow" in text_of(drawn(), 20, 35, 38, 10) and far.life + near.life > TROLL.life
 
 
 def test_the_last_panel_tells_whether_an_archer_can_shoot():
