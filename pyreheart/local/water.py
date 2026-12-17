@@ -38,8 +38,10 @@ SEEKS_LOW = 24.0
 WANDERS = 16.0
 WANDER_SIZE = 7.0  # how many cells across a bend of the water is, about
 # The valley the water digs: how deep at the water, and how many cells wide on each side.
-VALLEY_DEPTH = {"brook": 0.10, "river": 0.22}
-VALLEY_REACH = 6
+# A river digs a wide, low valley: the banks slope gently, with a steep bank only here and there
+# (Niels 2026-12-17: a gorge along every river is not how it is in the real world).
+VALLEY_DEPTH = {"brook": 0.10, "river": 0.12}
+VALLEY_REACH = {"brook": 6, "river": 10}
 # Where a river crosses an edge: never closer than this to a corner.
 CROSSING_MARGIN = 20
 # A deep river has a ford about every this many cells along its course.
@@ -112,7 +114,7 @@ def lay_water(
     water = _grow(middle, half) if kind == "river" else _brook_width(middle, seed)
     deep = _grow(middle, half - 1) if half >= 2 else np.zeros_like(water)
     if kind is not None:
-        _dig(height, water, VALLEY_DEPTH[kind])
+        _dig(height, water, VALLEY_DEPTH[kind], VALLEY_REACH[kind])
     # A brook runs ankle deep; a river is knee deep at its sides and deep in its middle.
     ground[water] = Ground.BROOK if kind == "brook" else Ground.SHALLOWS
     ground[deep] = Ground.DEEP_WATER
@@ -247,14 +249,14 @@ def _brook_width(middle: np.ndarray, seed: int) -> np.ndarray:
     return grown
 
 
-def _dig(height: np.ndarray, water: np.ndarray, depth: float) -> None:
+def _dig(height: np.ndarray, water: np.ndarray, depth: float, reach: int) -> None:
     """Lower the land along the water: the water lies in a valley, deepest at the water."""
     ring = water.copy()
     height[water] -= depth
-    for distance in range(1, VALLEY_REACH + 1):
+    for distance in range(1, reach + 1):
         grown = _grow(ring, 1)
         new = grown & ~ring
-        share = 1.0 - distance / (VALLEY_REACH + 1)
+        share = 1.0 - distance / (reach + 1)
         height[new] -= depth * share * share
         ring = grown
 

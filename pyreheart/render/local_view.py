@@ -41,6 +41,7 @@ from pyreheart.local.height import above_around, levels, slopes
 from pyreheart.local.landscape import MANGROVE_CHARACTERS, SWAMP_CHARACTERS, TROPICAL_CHARACTERS, Character
 from pyreheart.local.forest import _distance_to
 from pyreheart.local.local_map import Ground, LocalMap
+from pyreheart.local.water import VALLEY_REACH
 from pyreheart.local.sight import sight_radius
 from pyreheart.local.trees import FULL_BLOCKS, STILT_TREES, TreeKind
 from pyreheart.render.light import light_of_cells, lit
@@ -225,6 +226,10 @@ BLOCK_OF_QUARTERS = {
 }  # fmt: skip
 # The floor on which the inside corner of an edge may be drawn: the plant's colour stays, its character goes.
 CORNER_FLOOR = (Ground.GRASS, Ground.UNDERGROWTH, Ground.MOSS, Ground.HEATHER, Ground.FERNS, Ground.TALL_GRASS)
+# The valley of a river is shown by colour: the land gets darker towards the water, the most
+# by this share at the bank, fading out over the width of the valley (see water.py).
+VALLEY_SHADE = 0.38
+RIVER_WATER = (Ground.SHALLOWS, Ground.DEEP_WATER, Ground.STEPPING_STONES)
 ROCK_LIT = (1.1, 0.8)  # a rock on a slope towards the light, and away from it
 LOG_NORTH_SOUTH = "║"  # a fallen tree that lies from north to south
 # The ground that changes colour through the year (see local_season.py).
@@ -588,7 +593,7 @@ def local_cells(local: LocalMap, season: LocalSeason = SUMMER, sun: Sun = FIXED_
     return LocalLook(*with_crowns, *bare, clears, edge, spill)
 
 
-HALF_BLOCKS = "▄▀▌▐"
+HALF_BLOCKS = "▄▀▌▐▘▝▖▗▛▜▙▟"  # the blocks at the edge of a crown
 # Under the closed roof of a jungle it is twilight. The floor in the see-through
 # circle is this bright and a little green; light from the open sky spills in
 # under the edge of the roof over TWILIGHT_SPILL cells and lifts the gloom by up
@@ -655,6 +660,7 @@ def _cells(
     under_characters, under_text = characters.copy(), text.copy()
     _draw_trees(local, characters, text, ground_colour, crisp, crowns, season, sun)
     _light_the_hills(local, text, ground_colour, sun, low_side)
+    _shade_the_valley(local, text, ground_colour)
     if crowns and SHOWS_THROUGH:
         through = (local.canopy >= 0) & np.isin(local.ground, SHOWS_THROUGH)
         characters[through] = under_characters[through]
@@ -726,6 +732,36 @@ def _quarters_of_the_edges(local: LocalMap, edge: np.ndarray) -> tuple[np.ndarra
         quarters[corner] |= part
         inside_corner |= corner
     return quarters, inside_corner
+
+
+def _shade_the_valley(local: LocalMap, text: np.ndarray, ground_colour: np.ndarray) -> None:
+    """Make the land darker towards a river, so you see that the river lies lowest.
+
+    The valley the river dug (water.py) is low and wide; its banks slope gently, so
+    there are hardly any drops to show it. Its colour does: the closer to the
+    water, the darker, in the same curve as the valley itself.
+    """
+    if local.current is None or not local.elevation.any():
+        return  # no river, or flat land (a swamp, a mangrove): no valley
+    river = np.isin(local.ground, RIVER_WATER) & local.current.any(axis=2)
+    if not river.any():
+        return
+    reach = VALLEY_REACH["river"]
+    # Straight steps (four ways), as the river digs its valley.
+    distance = np.full(river.shape, reach + 1, dtype=np.int32)
+    ring = river.copy()
+    for step in range(1, reach + 1):
+        grown = ring.copy()
+        grown[1:, :] |= ring[:-1, :]
+        grown[:-1, :] |= ring[1:, :]
+        grown[:, 1:] |= ring[:, :-1]
+        grown[:, :-1] |= ring[:, 1:]
+        distance[grown & ~ring] = step
+        ring = grown
+    share = np.clip(1.0 - distance / (reach + 1), 0.0, 1.0) ** 2
+    shade = 1.0 - VALLEY_SHADE * np.where(river, 0.0, share)
+    ground_colour *= shade[..., np.newaxis]
+    text *= shade[..., np.newaxis]
 
 
 def _light_the_hills(
