@@ -189,7 +189,7 @@ def test_backspace_leaves_the_region_from_wherever_the_player_stands():
     console = new_console()
     screen.draw(console)
     text = "".join(chr(code) for row in range(36, 44) for code in console.rgb["ch"][:20, row])
-    assert "Seed" in text  # the bar of the world map is back
+    assert "Spring, day 1" in text  # the bar of the world map is back
     # While the player lies fallen, only trying again works.
     screen.handle_event(key(tcod.event.KeySym.RETURN))
     game.fallen = True

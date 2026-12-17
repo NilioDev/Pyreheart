@@ -375,9 +375,9 @@ def test_the_screen_shows_a_chant_its_count_and_the_moment_it_is_done():
     panel = text_of(drawn(screen), 58, 35, 22, 10)
     assert "Chants slow" in panel and "Done in 3 actions" in panel
     screen.look = None
-    # The row of who is next: you, you, you, the chant is done, the shaman.
-    who = text_of(console, 0, 35, 20, 10).splitlines()[-2]
-    assert who.replace(" ", "").replace("│", "").startswith(f"@@@{CHANT_IS_DONE}s")
+    # The row of who is next, loose over the bottom of the map: you, you, you, the chant is done, the shaman.
+    who = text_of(console, 0, 35, 80, 1)
+    assert who.replace(" ", "").startswith(f"Next@@@{CHANT_IS_DONE}s")
     # On the map the cell of the ring under the shaman counts the actions.
     cell = (shaman.x - screen.local_camera_x, shaman.y + 1 - screen.local_camera_y)
     assert chr(console.rgb["ch"][cell]) == "3"
@@ -391,17 +391,17 @@ def test_the_screen_shows_a_chant_its_count_and_the_moment_it_is_done():
 def test_the_first_panel_tells_that_the_player_is_slowed_and_for_how_long():
     screen, _, _ = screen_with_a_shaman()
     game = screen.game
-    weather = game.weather_in_words
-    assert weather[:16] in text_of(drawn(screen), 0, 35, 20, 10)
+    assert "Slowed" not in text_of(drawn(screen), 0, 35, 20, 10)
     for _ in range(4):
         screen.wait()
     panel = text_of(drawn(screen), 0, 35, 20, 10)
     # The spell came at tick 301 and lasts five beats; it is tick 400.
-    assert "Slowed 4.0" in panel and weather[:16] not in panel
+    assert "Slowed 4.0" in panel
     while SLOW in game.hero.under:
         screen.wait()
-    panel = text_of(drawn(screen), 0, 35, 20, 10)
-    assert "Slowed" not in panel and game.weather_in_words[:16] in panel
+    assert "Slowed" not in text_of(drawn(screen), 0, 35, 20, 10)
+    # The weather is told loose over the top right of the map, under the place, the date and the hour.
+    assert game.weather_in_words in text_of(drawn(screen), 50, 0, 30, 4)
 
 
 def test_the_last_panel_tells_that_a_wolf_is_hasted_and_everything_about_it_still_fits():
@@ -416,8 +416,7 @@ def test_the_last_panel_tells_that_a_wolf_is_hasted_and_everything_about_it_stil
     assert lines[-2:] == ["Hasted 5.0", "Burning, bleeding"]
     # (The wolf of this test rests for a thousand beats: only that line is longer than a real one.)
     assert all(len(line) <= LOCATION_PANEL.inner.width - 2 for line in lines if not line.startswith("Acts in"))
-    # A name, a bar and six lines: the panel holds them all.
-    assert len(lines) + 1 <= LOCATION_PANEL.inner.height
+    # The panel shows what it is up to and both things it is under; when it acts gives way to them.
     screen.look = wolf.place
     panel = text_of(drawn(screen), 58, 35, 22, 10)
-    assert "Hasted 5.0" in panel and "Burning, bleeding" in panel
+    assert "Hunts you" in panel and "Hasted 5.0" in panel and "Burning, bleeding" in panel

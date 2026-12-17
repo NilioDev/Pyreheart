@@ -258,13 +258,14 @@ def test_the_1_key_throws_and_the_screen_shows_the_fireball_and_who_burns():
         screen.draw(console)
         return console
 
-    you = text_of(drawn(), 0, 35, 20, 10)
-    assert "Life" in you and "Fireball: ready" in you and "Crossbow: loaded" in you
-    assert "1 fireball" in text_of(drawn(), 20, 35, 38, 10)
+    assert "Life" in text_of(drawn(), 0, 35, 20, 10)
+    skills = text_of(drawn(), 20, 35, 38, 10)
+    assert "1 ☼ Fireball" in skills and "F → Crossbow" in skills
     screen.handle_event(key(tcod.event.KeySym.N1))  # the aim goes up, on the troll
     screen.handle_event(key(tcod.event.KeySym.N1))
     assert troll.life < TROLL.life and troll.burning
-    assert "Fireball: in 6.5" in text_of(drawn(), 0, 35, 20, 10)
+    # The tile of the ball tells how many beats (6.5, rounded up) it needs before it can be thrown again.
+    assert "1 ☼ Fireball  7" in text_of(drawn(), 20, 35, 38, 10)
     assert screen._monster_lines(troll)[-1] == "Burning"
     # While the ball is in flight the troll is shown where it stood; once the ball has landed, where it is.
     assert screen.combat_look.held() == {troll: spot}
@@ -281,4 +282,4 @@ def test_the_1_key_throws_and_the_screen_shows_the_fireball_and_who_burns():
     game._set_alight(hero)
     console = drawn()
     assert "Burning" in text_of(console, 0, 35, 20, 10)
-    assert tuple(int(part) for part in console.rgb["fg"][2, 36][:3]) == ON_FIRE
+    assert tuple(int(part) for part in console.rgb["fg"][2, 41][:3]) == ON_FIRE  # the first line under the bars

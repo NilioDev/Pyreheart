@@ -196,7 +196,7 @@ def test_the_2_key_sweeps_and_the_screen_says_who_bleeds():
         screen.draw(console)
         return console
 
-    assert "2 sweep" in text_of(drawn(), 20, 35, 38, 10)
+    assert "2 Θ Sweep" in text_of(drawn(), 20, 35, 38, 10)
     screen.handle_event(key(tcod.event.KeySym.N2))
     assert troll.life < TROLL.life and troll.bleeding
     assert screen._monster_lines(troll)[-1] == "Bleeding"
